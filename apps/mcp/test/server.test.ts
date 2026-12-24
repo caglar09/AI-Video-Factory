@@ -1030,7 +1030,7 @@ describe("apps/mcp server and jobs", () => {
         job: { status: string };
       };
       expect(footPayload.uploads).toHaveLength(2);
-      expect(footPayload.uploads[0]!.key).toMatch(/^uploads\/footage\/[0-9a-f]{24}\.mp4$/);
+      expect(footPayload.uploads[0]!.key).toMatch(/^uploads\/footage\/[0-9a-f]{24}-[0-9a-f]{8}\.mp4$/);
       expect(await store.get(footPayload.uploads[0]!.key)).toEqual(mp4Bytes);
       expect(footPayload.job.status).toBe("running");
       children.at(-1)!.emit("exit", 0, null);

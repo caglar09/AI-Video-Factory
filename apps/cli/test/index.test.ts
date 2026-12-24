@@ -656,6 +656,13 @@ describe("üretim komutları", () => {
     expect(resumed.code).toBe(0);
     expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
     expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
+    // Sonucu bilinmeyen çizim işareti yalnız açık bayrakla kalkar.
+    completed.input = { ...completed.input, unknownDraws: { right: { jobId: "job-7", at: now } } };
+    await new ProjectRepo(store).saveWork(completed);
+    await cli("character", "run", project.id, completed.id);
+    expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.unknownDraws).toBeTruthy();
+    await cli("character", "run", project.id, completed.id, "--retry-unknown");
+    expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.unknownDraws).toBeUndefined();
   });
 
   it("çizim karakterinde character new onaysız başlamaz; --photo-look ile başlar", async () => {
@@ -709,7 +716,9 @@ describe("üretim komutları", () => {
     expect(added.code, added.fail).toBe(0);
     expect((await characters.getIdentityCard(character.id))!.slots!.map((slot) => slot.slotId)).toContain("custom-1");
     const accepted = await cli("character", "accept", project.id, workId, "--slot", "back");
-    expect(JSON.parse(accepted.out)).toMatchObject({ workId, waitingFor: "review" });
+    const backId = (await characters.getIdentityCard(character.id))!.slots!.find((slot) => slot.slotId === "back")!.itemId;
+    expect(JSON.parse(accepted.out)).toMatchObject({ workId, waitingFor: "review", accepted: { slotId: "back", itemId: backId } });
+    expect((await cli("character", "accept", project.id, workId, "--slot", "back", "--item", "eski")).fail).toContain("başka bir resim");
     const approved = await cli("character", "approve", project.id, workId);
     expect(JSON.parse(approved.out)).toMatchObject({ done: { review: expect.any(String) } });
     expect((await characters.getIdentityCard(character.id))!.approvedAt).toBeTruthy();

@@ -21,6 +21,8 @@ const motion = () => within(part("hareket") as HTMLElement);
 const openMotion = () => fireEvent.click(motion().getAllByRole("button")[0]!);
 const chosen = () => motion().getAllByRole("button")[0]!.textContent!.replace("Hareketli çekim", "");
 const estimated = () => waitFor(() => expect(part("klip-tutari")).toBeTruthy());
+/** Girdi değişince eski tutar silinir; yenisi gelene kadar beklenir. */
+const quoted = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 350)));
 
 describe("Video paneli: hareketli çekim", () => {
   it("üç görünüş kutusu hep görünür; Animasyon 'Önemli anlar', Gerçekçi 'Hepsi' ile gelir, tek basışla değişir", async () => {
@@ -34,6 +36,7 @@ describe("Video paneli: hareketli çekim", () => {
     expect(chosen()).toBe("Önemli anlar");
     expect(part("klip-tutari")!.textContent).toBe("Hareketli çekimler: Yaklaşık $0,80");
     fireEvent.click(radio(/^Gerçekçi/));
+    await quoted();
     // Tutar düğmeye basmadan görünür; ötekilerin tutarı satırı açınca yanlarında yazar.
     expect(chosen()).toBe("Hepsi");
     expect(part("klip-tutari")!.textContent).toBe("Hareketli çekimler: Yaklaşık $4,00");
@@ -84,6 +87,7 @@ describe("Video paneli: hareketli çekim", () => {
     const total = () => part("panel-alti")!.textContent;
     expect(total()).toContain("yaklaşık $5,00");
     type("Nasıl hareket etsin?", NOTE);
+    await quoted();
     expect(part("klip-tutari")!.textContent).toBe("Hareketli çekimler: En çok $4,00");
     expect(total()).toContain("en çok $5,00");
     expect(screen.getByText("En çok $4,00. Kesin tutar çekimler belli olunca yazılır.")).toBeTruthy();
@@ -99,13 +103,16 @@ describe("Video paneli: hareketli çekim", () => {
     videoApi({ estimate: () => json(videoEstimates({ animated: { rows, usd: 0, totalUsd: 0, priceKnown: false, unknownProviders: ["yeni:model"] } })) });
     panel();
     fireEvent.click(radio(/^Gerçekçi/));
+    await quoted();
     await estimated();
     expect(part("klip-tutari")!.textContent).not.toContain("$0");
     expect(part("klip-tutari")!.textContent).toContain("yeni:model");
     type("Nasıl hareket etsin?", NOTE);
+    await quoted();
     expect(screen.getByText("Hangi çekimlerin hareketli olacağı, çekimler belli olunca yazılır.")).toBeTruthy();
     advanced();
     type("Harcama sınırı ($)", "3");
+    await quoted();
     expect(within(part("gelismis") as HTMLElement).getByText(/yeni:model/)).toBeTruthy();
   });
 
@@ -123,6 +130,7 @@ describe("Video paneli: hareketli çekim", () => {
     expect(part("klip-tutari")).toBeNull();
     expect(screen.getByText("Önce senaryoyu okur, onaylarsın")).toBeTruthy();
     fireEvent.click(radio(/^Gerçekçi/));
+    await quoted();
     expect(screen.getByText("Resim çizebilen bağlı servis yok.")).toBeTruthy();
     expect(screen.getByText("bağlı servis yok")).toBeTruthy();
     // Uyarı işi durdurmaz: seçim yine gider, kararı kullanıcı verir.
@@ -140,13 +148,17 @@ describe("Video paneli: hareketli çekim", () => {
     advanced();
     const over = "Yaklaşık tutar bu sınırı aşıyor.";
     type("Harcama sınırı ($)", "3");
+    await quoted();
     expect(screen.getByText(over)).toBeTruthy();
     type("Harcama sınırı ($)", "9");
+    await quoted();
     expect(screen.queryByText(over)).toBeNull();
     expect(screen.queryByLabelText("Önemli anların payı")).toBeNull();
     fireEvent.click(radio(/^Animasyon/));
+    await quoted();
     expect(valueOf("Önemli anların payı")).toBe("0.2");
     fireEvent.click(radio(/^Çizgi/));
+    await quoted();
     expect(part("panel-alti")!.textContent).toContain("ek tutar yok");
   });
 

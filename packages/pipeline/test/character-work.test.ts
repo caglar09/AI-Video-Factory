@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { approveCard, CharacterWorkInput, isCardApproved, isCardUsable, LocalizedError, msg, withCardSlots } from "@ys/core";
-import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
+import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, NoProviderError, SubmittedJobError, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import { applyCharacterWorkAction, CHARACTER_CARD_IMAGES, characterDrawCount, CharacterWorkModule, isCharacterWorkAction, MAIN_CANDIDATES, settleCharacterReviews, type CharacterWorkAction } from "../src/character-work.ts";
 import { CharacterRepository } from "../src/characters.ts";
@@ -1195,6 +1195,20 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     await expect(runWork(t.s, stopped, t.module)).rejects.toThrow();
   });
 
+  it("benzerlik ajanı çalışırken yazılan tarif korunur", async () => {
+    okGate();
+    const t = await stepped({}, "");
+    const photo = await addGalleryItem(t.s, new Uint8Array([9]), { media: "image", mimeType: "image/jpeg", source: { kind: "photo", projectId: t.project.id, workId: "u", stage: "generate" }, characterIds: [], tags: [] });
+    const characters = new CharacterRepository(t.s);
+    await characters.update(t.character.id, { referenceItemIds: [photo.id] });
+    describeAgent.mockImplementationOnce(async () => {
+      await characters.update(t.character.id, { description: "kullanıcının tarifi" });
+      return { description: "Face: oval.", distinctive: ["round glasses"] };
+    });
+    await runWork(t.s, t.work, t.module, { until: "brief" });
+    expect((await characters.get(t.character.id))!.description).toBe("kullanıcının tarifi");
+  });
+
   it("fotoğraf verilip tarif boşsa görünüşü benzerlik ajanı yazar; birden çok kişide tarif seçme ipucu olur", async () => {
     okGate();
     const t = await stepped({}, "");
@@ -1319,5 +1333,180 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     expect(t.generate.mock.calls.length - before).toBe(MAIN_CANDIDATES + 1);
     expect((await t.card()).slots!.find((slot) => slot.slotId === "front")).toMatchObject({ itemId: flawedFront });
     expect((await t.card()).slots!.find((slot) => slot.slotId === "front")?.issues).toBeUndefined();
+  });
+});
+
+// ---------------- inceleme bulguları (4-karakter.md) ----------------
+
+const unknownResult = () => new SubmittedJobError(msg("gw.submitted", { job: "job-7", error: "body: secret" }), "job-7");
+
+describe("sonucu bilinmeyen ücretli çizim kendiliğinden tekrar gönderilmez", () => {
+  const refsFor = async (s: FsAssetStore, projectId: string) => {
+    const seed = await new ProjectRepo(s).createWork(projectId, "character", {});
+    const refs: string[] = [];
+    for (const byte of [103, 104]) refs.push((await addGalleryItem(s, new Uint8Array([byte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId, workId: seed.id, stage: "generate" }, characterIds: [], tags: [] })).id);
+    return refs;
+  };
+
+  it("iki referanslı istek tek referansla yeniden gönderilmez; iş kimliği saklanır, başka eylem de göndermez", async () => {
+    okGate();
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Unknown");
+    const referenceItemIds = await refsFor(s, project.id);
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket", referenceItemIds });
+    const ok = counting(s);
+    let failing = false;
+    const generate = vi.fn(async (request: Req, run: Run) => {
+      if (failing && run.refId?.startsWith("identity-side")) throw unknownResult();
+      return ok(request, run);
+    });
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, slots: [], budgetUsd: 2 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    const sides = () => generate.mock.calls.filter(([, run]) => run.refId?.startsWith("identity-side")).length;
+    const act = async (body: CharacterWorkAction) => {
+      const applied = await applyCharacterWorkAction(s, (await repo.getWork(project.id, work.id))!, body);
+      await repo.saveWork(applied.work);
+      return runWork(s, applied.work, module);
+    };
+    await runWork(s, work, module);
+    await act({ action: "select-main", itemId: (work.input.mainCandidates as string[])[0] });
+    failing = true;
+    const before = generate.mock.calls.length;
+    await expect(act({ action: "generate-slots", slots: ["right"] })).rejects.toMatchObject({ text: msg("err.character.drawUnknown", { slot: "right", job: "job-7" }) });
+    expect(generate.mock.calls.length).toBe(before + 1);
+    expect((await repo.getWork(project.id, work.id))!.input.unknownDraws).toMatchObject({ right: { jobId: "job-7" } });
+    expect(JSON.stringify((await repo.getWork(project.id, work.id))!.lastError)).not.toContain("secret");
+    // Başka bir kutu istemek belirsiz kutuyu yeniden göndermez: öbürü çizilir, iş yine aynı soruyla durur.
+    failing = false;
+    await expect(act({ action: "generate-slots", slots: ["back"] })).rejects.toMatchObject({ text: msg("err.character.drawUnknown", { slot: "right", job: "job-7" }) });
+    expect(sides()).toBe(1);
+    expect((await new CharacterRepository(s).getIdentityCard(character.id))!.views.back).toBeTruthy();
+    // Kutuyu adıyla istemek kullanıcının kararıdır.
+    await act({ action: "generate-slots", slots: ["right"] });
+    expect(sides()).toBe(2);
+    expect((await repo.getWork(project.id, work.id))!.input.unknownDraws).toEqual({});
+  });
+
+  it("servis iş kimliği vermese de durur; kimlik yerine soru işareti yazar", async () => {
+    okGate();
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Unknown no id");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = vi.fn(async (): Promise<never> => { throw new SubmittedJobError(msg("gw.submitted", { job: "?", error: "x" })); });
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, slots: [], budgetUsd: 2 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await expect(runWork(s, work, module)).rejects.toMatchObject({ text: msg("err.character.drawUnknown", { slot: "main", job: "?" }) });
+    expect(work.input.unknownDraws).toMatchObject({ main: { at: expect.any(String) } });
+    expect(Object.keys((work.input.unknownDraws as Record<string, object>).main!)).toEqual(["at"]);
+  });
+
+  it("ana resim adayında ve kutusuz işin ön görünümünde de durur; devam (işaret silinince) yeniden gönderir", async () => {
+    okGate();
+    for (const input of [{ slots: [] }, {}]) {
+      const s = store();
+      const repo = new ProjectRepo(s);
+      const project = await repo.create("Unknown main");
+      const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+      const ok = counting(s);
+      let failing = true;
+      const generate = vi.fn(async (request: Req, run: Run) => {
+        if (failing) throw unknownResult();
+        return ok(request, run);
+      });
+      const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, ...input, budgetUsd: 2 }));
+      const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+      await expect(runWork(s, work, module)).rejects.toMatchObject({ text: { key: "err.character.drawUnknown" } });
+      failing = false;
+      await expect(runWork(s, work, module)).rejects.toMatchObject({ text: { key: "err.character.drawUnknown" } });
+      expect(generate).toHaveBeenCalledTimes(1);
+      delete work.input.unknownDraws;
+      await repo.saveWork(work);
+      await runWork(s, work, module);
+      expect(generate.mock.calls.length).toBeGreaterThan(1);
+    }
+  });
+
+  it("başka aday istemek ya da eldeki adayı seçmek ana resmin işaretini kaldırır", async () => {
+    okGate();
+    for (const action of ["redraw-main", "select-main"] as const) {
+      const t = await stepped({ budgetUsd: 2 });
+      t.generate.mockImplementationOnce(t.generate.getMockImplementation()!);
+      t.generate.mockImplementationOnce(async () => { throw unknownResult(); });
+      await expect(runWork(t.s, t.work, t.module)).rejects.toMatchObject({ text: { key: "err.character.drawUnknown" } });
+      const candidate = (t.work.input.mainCandidates as string[])[0]!;
+      await t.act({ action, itemId: candidate });
+      expect(t.work.input.unknownDraws).toEqual({});
+      expect(t.work.lastError).toBeUndefined();
+    }
+  });
+});
+
+describe("eski işten yan görünüm güncel ana resmi geri almaz", () => {
+  const two = async () => {
+    okGate();
+    const t = await stepped({ budgetUsd: 2 });
+    await runWork(t.s, t.work, t.module);
+    const [a] = t.work.input.mainCandidates as string[];
+    await t.act({ action: "select-main", itemId: a });
+    await t.act({ action: "generate-slots", slots: ["right"] });
+    // Başka bir iş yeni ana resmi seçip onaylar.
+    const b = (await addGalleryItem(t.s, new Uint8Array([200]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: t.project.id, workId: "b", stage: "generate" }, characterIds: [t.character.id], tags: [] })).id;
+    const characters = new CharacterRepository(t.s);
+    const card = await t.card();
+    await characters.saveIdentityCard(t.character.id, approveCard(withCardSlots(card, card.slots!.map((slot) => (slot.slotId === "front" ? { ...slot, itemId: b } : slot)), new Date().toISOString()), new Date().toISOString()));
+    return { ...t, a: a!, b };
+  };
+
+  it("yeniden çizim güncel kartı kullanır ve kartın ilerlediğini söyler", async () => {
+    const t = await two();
+    const applied = await t.act({ action: "redraw-slots", slots: ["right"] });
+    expect(applied.mainMoved).toBe(true);
+    expect((await t.card()).views.front).toBe(t.b);
+    expect(t.work.input.mainItemId).toBe(t.b);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text?.key === "log.character.mainMoved")).toBe(true);
+    const again = await t.act({ action: "generate-slots", slots: ["back"] });
+    expect(again.mainMoved).toBeUndefined();
+    expect((await t.card()).views.front).toBe(t.b);
+  });
+
+  it("eski işin devamı da (eylemsiz) eski ana resmi yazmaz; işaretsiz eski kayıtta da", async () => {
+    const t = await two();
+    for (const marked of [true, false]) {
+      if (!marked) delete t.work.input.mainApplied;
+      t.work.input.mainItemId = t.a;
+      delete t.work.done.generate;
+      delete t.work.done.review;
+      await t.repo.saveWork(t.work);
+      await runWork(t.s, t.work, t.module);
+      expect((await t.card()).views.front).toBe(t.b);
+      expect(isCardApproved(await t.card())).toBe(true);
+      expect(t.work.input.mainItemId).toBe(t.b);
+    }
+  });
+});
+
+describe("“Bunu kullan” yalnız görülen resmi kabul eder", () => {
+  const flaggedRight = async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Accept");
+    const { id, ids } = await putSlotCard(s, "Mina", [{ id: "front", color: "#c33" }, { id: "right", color: "#3c3", flawed: true }]);
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: id, slots: [] }));
+    const card = async () => (await new CharacterRepository(s).getIdentityCard(id))!;
+    return { s, work, ids, card };
+  };
+
+  it("kutuda başka resim varsa reddeder; kimlik verilmezse hangisini kabul ettiğini söyler", async () => {
+    const t = await flaggedRight();
+    await expect(applyCharacterWorkAction(t.s, t.work, { action: "accept-slot", slotId: "right", itemId: "eski-resim" })).rejects.toMatchObject({ text: msg("err.character.slotChanged", { slot: "right" }), ysHttpStatus: 409 });
+    expect((await t.card()).slots!.find((slot) => slot.slotId === "right")!.acceptedAt).toBeUndefined();
+    await expect(applyCharacterWorkAction(t.s, t.work, { action: "accept-slot", slotId: "right", itemId: t.ids.right })).resolves.toMatchObject({ accepted: { slotId: "right", itemId: t.ids.right } });
+    await expect(applyCharacterWorkAction(t.s, t.work, { action: "accept-slot", slotId: "right" })).resolves.toMatchObject({ accepted: { slotId: "right", itemId: t.ids.right } });
+  });
+
+  it("onay eylemi hangi resimleri onayladığını söyler", async () => {
+    const t = await flaggedRight();
+    await expect(applyCharacterWorkAction(t.s, t.work, { action: "approve" })).resolves.toMatchObject({ approved: [t.ids.front, t.ids.right] });
   });
 });

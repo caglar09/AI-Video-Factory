@@ -102,6 +102,26 @@ export class EpisodeRepo {
 }
 
 /** Bölümün depodaki kendi dosyaları: inceleme kareleri, efekt ve müzik izleri; durum ve çalışma kilidi en sonda. */
+const pendingUploads = (state: EpisodeState | null): string[] =>
+  [...(state?.input?.footage?.pending ?? []), ...(state?.input?.motion?.pending ?? [])].map((p) => p.key);
+
+/**
+ * Geçici yüklemeleri siler; başka bir bölümün hâlâ beklediği kalır, onu son alan (ya da son silinen) bölüm siler.
+ * Çağıran kendi kaydından anahtarı düşürdükten sonra çağırır: aynı anda alan iki bölümden en az biri ötekini
+ * beklemiyor görür. Bir bölümün durumu okunamıyorsa hiçbiri silinmez.
+ */
+export async function releaseUploads(store: AssetStore, keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const waiting = new Set<string>();
+  for (const file of await store.list("episodes/")) {
+    if (!file.endsWith("/state.json")) continue;
+    const state = await getJson<EpisodeState>(store, file).catch(() => "unreadable" as const);
+    if (state === "unreadable") return;
+    for (const key of pendingUploads(state)) waiting.add(key);
+  }
+  for (const key of keys) if (!waiting.has(key)) await store.delete(key);
+}
+
 export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `episodes/${id}/`];
 
 /**
@@ -111,6 +131,8 @@ export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`
  * Render klasörü (yerel disk) çağıranın işidir.
  */
 export async function deleteEpisode(store: AssetStore, id: string, release?: () => Promise<void>): Promise<number> {
+  // Henüz alınmamış yüklemeler durum silinmeden okunur; okunamayan durum silmeyi engellemez.
+  const waiting = await getJson<EpisodeState>(store, stateKey(id)).then((s) => pendingUploads(s), () => []);
   let n = 0;
   const own = `episodes/${id}/`;
   for (const prefix of episodePrefixes(id)) {
@@ -130,12 +152,26 @@ export async function deleteEpisode(store: AssetStore, id: string, release?: () 
     await release().catch(() => undefined);
     await store.delete(lockFile);
   }
+  await releaseUploads(store, waiting);
   return n;
 }
 
-/** Bu aşamadan sonraki tüm aşamaların "bitti" işaretini kaldırır (çıktılar yeniden üretilecek). */
+/**
+ * `stage` yeniden üretilecek: o içeriği onaylayan kapıların onayı (ve bekleyen sorusu) düşer; yapımcı yenisini görmeden
+ * geçilmez. Kapıdan sonraki aşamalar (ör. yalnız render) onayı korur. Harcama onayı bir tavandır, ona dokunulmaz.
+ */
+export function dropApprovalsFrom(state: EpisodeState, stage: (typeof STAGES)[number]): void {
+  for (const gate of Object.keys(GATES) as Gate[]) {
+    if (STAGES.indexOf(stage) >= STAGES.indexOf(GATES[gate])) continue;
+    delete state.approvals?.[gate];
+    if (state.waitingFor === gate) delete state.waitingFor;
+  }
+}
+
+/** Bu aşamadan sonraki tüm aşamaların "bitti" işaretini ve değişecek içeriğin onaylarını kaldırır (yeniden üretilecek). */
 export function invalidateFrom(state: EpisodeState, stage: (typeof STAGES)[number]): void {
   for (const s of STAGES.slice(STAGES.indexOf(stage))) delete state.done[s];
+  dropApprovalsFrom(state, stage);
 }
 
 /** Select or remove an archive insert without destroying the generated frame, vector plan or clip. */
@@ -570,6 +606,7 @@ function viewOwner(state: EpisodeState, entityId: string, key: string, ok: boole
   const views = entityId.endsWith(sideAssetId("")) ? (state.sideViews ??= {}) : entityId.endsWith(reverseAssetId("")) ? (state.backgroundViews ??= {}) : undefined;
   if (!views) return false;
   views[entityId.slice(0, entityId.lastIndexOf("~"))] = { key, ok };
+  reviewAgain(state);
   if (state.done.timeline) invalidateFrom(state, "timeline");
   return true;
 }
@@ -590,6 +627,7 @@ function attach(state: EpisodeState, entityId: string | undefined, key: string):
   if (prop) {
     prop.key = key;
     delete prop.rejected;
+    reviewAgain(state);
     // Nesne çizildiyse sahneler zaten onu kullanıyor; yalnız kurgu ve render yenilenir.
     if (state.done.timeline) invalidateFrom(state, "timeline");
   }
@@ -610,6 +648,7 @@ function detach(state: EpisodeState, entityId: string | undefined, key: string):
   const prop = state.vectorProps?.[entityId];
   if (prop?.key === key) {
     delete prop.key;
+    reviewAgain(state);
     if (state.done.keyframes) invalidateFrom(state, "keyframes");
   }
 }

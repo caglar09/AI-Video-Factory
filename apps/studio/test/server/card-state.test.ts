@@ -94,3 +94,11 @@ it("does not blame an earlier provider failure for a local problem, and names th
   // Yazısız hatada son kayıt da başarısızsa neden odur; hatadan sonraki ve başka adımdaki denemeler sayılmaz.
   expect(explainStoredFailure(stored(undefined, "boom"), [tried({ httpStatus: 401, providerId: "svc-a" }), tried({ at: "2026-12-22T11:00:00.000Z", outcome: "ok" }), tried({ stage: "prompt", outcome: "ok" })], "en").sentence).toBe("svc-a rejected the key");
 });
+
+it("sonucu bilinmeyen ücretli çizimde hatanın kendi cümlesini ve yeniden dene eylemini verir", () => {
+  const failure = stored(msg("err.character.drawUnknown", { slot: "right", job: "job-7" }));
+  const explained = explainStoredFailure(failure, [tried({ providerId: "svc-a", code: "gw.submitted" })], "tr");
+  expect(explained).toMatchObject({ action: "retry", button: "Tekrar dene" });
+  expect(explained.sentence).toContain("job-7");
+  expect(explained.sentence).toContain("tekrar gönderilmedi");
+});

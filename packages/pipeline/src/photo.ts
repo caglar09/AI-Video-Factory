@@ -2,10 +2,10 @@ import { spendLimits } from "./cost-approval.ts";
 import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
-import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
+import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, photoDrawLimit, PhotoWorkInput, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
-import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
+import { addGalleryItem, galleryBlobKey, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
@@ -49,7 +49,8 @@ function outputsOf(state: WorkState): PhotoOutput[] {
       (value.attempts !== undefined && !Number.isInteger(value.attempts)) || (value.draws !== undefined && !Number.isInteger(value.draws)) || (value.passed !== undefined && typeof value.passed !== "boolean") ||
       (value.scores !== undefined && (!value.scores || typeof value.scores !== "object" || typeof value.scores.recognizable !== "number"));
   })) throw new LocalizedError(msg("err.photo.outputInvalid"));
-  return outputs as PhotoOutput[];
+  // Eski sürümün aynı kare için yazdığı ikinci kayıt sayılmaz.
+  return (outputs as PhotoOutput[]).filter((output, at, all) => all.findIndex((other) => other.index === output.index) === at);
 }
 
 function promptsFor(input: PhotoInput): string[] {
@@ -58,14 +59,18 @@ function promptsFor(input: PhotoInput): string[] {
 }
 
 async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
-  const current = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
-    .find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
+  const own = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
+    .filter((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
+  if (own.some((item) => item.id === output.galleryItemId)) return;
+  const bytes = await deps.store.get(output.fileKey);
+  if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+  // Yeni çizim eski (reddedilen) karenin kaydına bağlanmaz: eşleşme dosyanın içeriğiyledir.
+  const key = await galleryBlobKey(bytes, output.mimeType);
+  const current = own.find((item) => item.key === key);
   if (current) {
     output.galleryItemId = current.id;
     return;
   }
-  const bytes = await deps.store.get(output.fileKey);
-  if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
   const parent = input.mode === "variations" && output.index > 0 ? outputs.find((item) => item.index === 0)?.galleryItemId : undefined;
   const item = await addGalleryItem(deps.store, bytes, {
     media: "image",
@@ -181,6 +186,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           throw new LocalizedError(msg("err.photo.promptMissing"));
         }
         const outputs = outputsOf(state);
+        if (outputs.length) state.input.photoOutputs = outputs;
         const outputOfIndex = (index: number) => outputs.find((output) => output.index === index);
         const repo = new ProjectRepo(deps.store);
         const characterTargets: CharacterGateTarget[] = [];
@@ -226,7 +232,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
-          if (best && !hasCharacters && !generationRefs.length) {
+          if (best && !hasCharacters) {
             await persistGalleryItem(deps, state, input, outputs, best, repo);
             continue;
           }
@@ -246,7 +252,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           // `attempts` en iyi görselin çekim sırasını, `draws` işte harcanan toplam çekimi tutar.
           let draws = best?.draws ?? best?.attempts ?? 0;
           let bestScores = best?.scores;
-          for (; hasCharacters && draws < QUALITY_GATE.maxDraws && !best?.passed;) {
+          for (; hasCharacters && draws < photoDrawLimit(state.input, index) && !best?.passed;) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             const attempt = draws + 1;
             const refs = generationRefs;

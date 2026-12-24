@@ -89,6 +89,8 @@ Komutlar:
                                     --slot yoksa iki yeni ana resim adayı çizer
   character add-view <proje> <iş> --label "at üstünde" [--desc "profilden"]  Özel görünüm ekler ve çizer
   character accept <proje> <iş> --slot id           Kusurlu görünümü olduğu gibi kabul eder
+  character run <proje> <iş> [--retry-unknown]      Karakter işini sürdürür; sonucu bilinmeyen ücretli çizim
+                                    yalnız --retry-unknown ile yeniden gönderilir
   character approve <proje> <iş>                    Kartı onaylar (eksik setle de; önden görünüm şart)
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   model3d new <proje> --prompt "..." [--style-pack <id> | --custom-style-id id] [--approve]
@@ -316,6 +318,7 @@ async function main(): Promise<void> {
       "background-color": { type: "string" },
       "max-cost-usd": { type: "string" },
       "retry-item": { type: "string", multiple: true },
+      "retry-unknown": { type: "boolean" },
       "dry-run": { type: "boolean", default: false },
       "style-lock": { type: "boolean", default: false },
       improve: { type: "boolean", default: false },
@@ -850,6 +853,11 @@ async function main(): Promise<void> {
       try {
         if (await characterWorkRunning(store, characterId, state ? { exceptWorkId: state.id } : {})) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
         const work = state ?? await repo.createWork(projectId, "character", input);
+        // Sonucu bilinmeyen (ücretlendirilmiş olabilecek) çizim yalnız açıkça istenince yeniden gönderilir.
+        if (values["retry-unknown"] && work.input.unknownDraws) {
+          delete work.input.unknownDraws;
+          await repo.saveWork(work);
+        }
         const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
         const completed = await withCliCancellation((signal) => runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only, signal }));
         console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: markUnpriced(completed.costRequest), identityCard: markUnpriced(await characters.getIdentityCard(characterId)) }, null, 2));
@@ -904,11 +912,11 @@ async function main(): Promise<void> {
         sub === "select" ? { action: "select-main", itemId: values.item?.[0] }
         : sub === "views" ? { action: "generate-slots", slots }
         : sub === "redraw" ? (slots.length ? { action: "redraw-slots", slots, note: values.note } : { action: "redraw-main", note: values.note })
-        : sub === "accept" ? { action: "accept-slot", slotId: slots[0] }
+        : sub === "accept" ? { action: "accept-slot", slotId: slots[0], itemId: values.item?.[0] }
         : { action: "approve" };
       const applied = await characterAction(projectId, workId, body);
       if (applied.run) await runCharacter(projectId, workId);
-      else console.log(JSON.stringify({ projectId, workId, done: applied.work.done, waitingFor: applied.work.waitingFor, identityCard: markUnpriced(await characters.getIdentityCard(String(applied.work.input.characterId))) }, null, 2));
+      else console.log(JSON.stringify({ projectId, workId, done: applied.work.done, waitingFor: applied.work.waitingFor, accepted: applied.accepted, approved: applied.approved, identityCard: markUnpriced(await characters.getIdentityCard(String(applied.work.input.characterId))) }, null, 2));
       return;
     }
     if (positionals[1] === "run") {

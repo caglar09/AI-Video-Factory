@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -240,6 +241,38 @@ describe("film hattı", () => {
     const id4 = await noFilm.seed(makeState(input()));
     await expect(noFilm.pipeline.run(id4, { only: "shots" })).rejects.toThrow("motionFilm");
     await expect(noFilm.pipeline.run(id4, { only: "timeline" })).rejects.toThrow("motionFilm");
+  });
+
+  it("yükleme, kayıt yazılmadan silinmez; yarım kalmış taşıma bölümdeki kopyadan sürer", async () => {
+    const bytes = new Uint8Array(PNG);
+    const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.png`;
+    const key = `uploads/footage/${name}`;
+    const h = harness();
+    h.store.map.set(key, bytes);
+    const id = await h.seed(makeState({ ...input(), motion: { colors: [], images: [], narration: false, pending: [{ key, name: "logo.png" }] } }));
+    // Bölüm kaydı, görsel bağlandıktan sonra yazılamıyor (süreç kapandı / disk hatası).
+    const put = h.store.put.bind(h.store);
+    const failing = vi.spyOn(h.store, "put").mockImplementation(async (...args: Parameters<typeof put>) => {
+      const [k, b] = args;
+      if (k.endsWith("/state.json") && JSON.parse(new TextDecoder().decode(b)).input.motion.images.length) throw new Error("disk dolu");
+      return put(...args);
+    });
+    await expect(h.pipeline.run(id, { only: "story" })).rejects.toThrow("disk dolu");
+    expect(await h.store.list("uploads/")).toEqual([key]);
+    failing.mockRestore();
+    expect((await h.pipeline.run(id, { only: "story" })).input.motion!.images.map((i) => i.name)).toEqual(["logo.png"]);
+    expect(await h.store.list("uploads/")).toEqual([]);
+
+    // Eski sürümün bıraktığı hal: geçici dosya silinmiş, kayıt hâlâ onu istiyor, kopya bölüm klasöründe.
+    const half = harness();
+    const id2 = await half.seed(makeState({ ...input(), motion: { colors: [], images: [], narration: false, pending: [{ key, name: "logo.png" }] } }));
+    half.store.map.set(`assets/motion/${id2}/img/${name}`, bytes);
+    expect((await half.pipeline.run(id2, { only: "story" })).input.motion!.images).toHaveLength(1);
+    // Kopya bozuksa kullanılmaz.
+    const broken = harness();
+    const id3 = await broken.seed(makeState({ ...input(), motion: { colors: [], images: [], narration: false, pending: [{ key, name: "logo.png" }] } }));
+    broken.store.map.set(`assets/motion/${id3}/img/${name}`, new Uint8Array(JPG));
+    await expect(broken.pipeline.run(id3, { only: "story" })).rejects.toThrow(key);
   });
 
   it("önizleme kareleri çıkarılamazsa günlüğe yazılır, timeline yine kurulur", async () => {

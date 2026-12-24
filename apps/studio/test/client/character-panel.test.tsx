@@ -119,6 +119,12 @@ describe("Karakter paneli", () => {
     expect(posts().map(([url]) => url)).toEqual(["/api/characters/studio", "/api/projects/p1/works", "/api/characters", "/api/characters"]);
   });
 
+  it("fotoğraf görünümünün tutarı alınamazsa bunu söyler", async () => {
+    api.mockImplementation(async () => json({}, 500));
+    panel({ prefill: { values: { name: "Mira", description: "Kısa saç", style: "flat-explainer", photo: true, drawn: false } } });
+    await waitFor(() => expect(screen.getByText("Tutar hesaplanamadı.")).toBeTruthy());
+  });
+
   it("ad gerçek kişiye benziyorsa sorar; evet denirse aranacak ad olur", async () => {
     replies["/api/characters"] = () => json({ job: {} }, 202);
     panel({ prefill: { values: { name: "Mira", description: "Kısa saç", style: "flat-explainer", photo: false, drawn: true } } });

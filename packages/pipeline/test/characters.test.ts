@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { approveCard, CharacterIdentityCard, formatText } from "@ys/core";
 import { getJson, putJson } from "@ys/storage";
-import { CharacterRepository, identityCardKey, libraryCharacterOf, shakyCardWarning } from "../src/characters.ts";
+import { CharacterRepository, identityCardKey, libraryCharacterOf, shakyCardWarning, keepFirstStyle } from "../src/characters.ts";
 import { listLibraryCharacters } from "../src/library.ts";
 import { FsAssetStore } from "@ys/storage";
 
@@ -234,5 +234,69 @@ describe("onaysız ya da eksik kart uyarısı (CLI ve MCP)", () => {
     // Kartı kalmış, kaydı silinmiş karakter kimliğiyle anılır.
     await store.delete(`library/characters/${partial}/character.json`);
     expect(formatText("tr", (await shakyCardWarning(store, { characterId: partial }))!)).toContain(partial);
+  });
+});
+
+describe("karakter kaydı okunan sürümün üstüne yazılır", () => {
+  /** Karakter dosyasının sıradaki yazımından hemen önce `during` çalışır. */
+  const beforeNextWrite = (s: FsAssetStore, during: () => Promise<unknown>) => {
+    const put = s.put.bind(s);
+    const swap = s.compareAndSwap.bind(s);
+    let done = false;
+    const run = async (key: string) => {
+      if (done || !key.endsWith("/character.json")) return;
+      done = true;
+      await during();
+    };
+    vi.spyOn(s, "put").mockImplementation(async (key, bytes) => { await run(key); return put(key, bytes); });
+    vi.spyOn(s, "compareAndSwap").mockImplementation(async (key, expected, bytes) => { await run(key); return swap(key, expected, bytes); });
+  };
+
+  it("kart yazılırken yapılan ad değişikliği kaybolmaz", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const { id: characterId } = await repo.create({ name: "Ada", description: "d" });
+    const now = new Date().toISOString();
+    const card = CharacterIdentityCard.parse({ id: "c", characterId, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    beforeNextWrite(s, () => new CharacterRepository(s).update(characterId, { name: "Mina" }));
+    await repo.saveIdentityCard(characterId, card);
+    expect(await repo.get(characterId)).toMatchObject({ name: "Mina", identityCardId: "c" });
+  });
+
+  it("değişiklik işlevi en yeni kayda uygulanır; hiçbir şey istemezse yazmaz", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const { id: characterId } = await repo.create({ name: "Ada", description: "d", referenceItemIds: ["a"] });
+    beforeNextWrite(s, () => new CharacterRepository(s).update(characterId, { referenceItemIds: ["a", "b"] }));
+    await repo.update(characterId, (current) => ({ referenceItemIds: [...current.referenceItemIds, "c"] }));
+    expect((await repo.get(characterId))!.referenceItemIds).toEqual(["a", "b", "c"]);
+    const before = (await repo.get(characterId))!;
+    expect(await repo.update(characterId, () => undefined)).toEqual(before);
+  });
+
+  it("ilk stil, yazım sırasında seçilmiş stilin üstüne yazılmaz", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const character = await repo.create({ name: "Ada", description: "d" });
+    beforeNextWrite(s, () => new CharacterRepository(s).update(character.id, { artStyle: "kara kalem" }));
+    await keepFirstStyle(s, character, { stylePackId: "flat-explainer" });
+    expect(await repo.get(character.id)).toMatchObject({ artStyle: "kara kalem" });
+    expect((await repo.get(character.id))!.stylePack).toBeUndefined();
+  });
+
+  it("silinen kayıt geri gelmez; hep çakışan yazım sonsuz denemez; CAS'sız depo reddedilir", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const { id: characterId } = await repo.create({ name: "Ada", description: "d" });
+    beforeNextWrite(s, () => new CharacterRepository(s).delete(characterId));
+    await expect(repo.update(characterId, { name: "Mina" })).rejects.toMatchObject({ text: { key: "err.character.notFound" } });
+    expect(await repo.get(characterId)).toBeNull();
+    vi.restoreAllMocks();
+    const other = await repo.create({ name: "Eda", description: "d" });
+    vi.spyOn(s, "compareAndSwap").mockResolvedValue(false);
+    await expect(repo.update(other.id, { name: "Mina" })).rejects.toMatchObject({ text: { key: "err.character.cardChanged" } });
+    vi.restoreAllMocks();
+    Object.assign(s, { compareAndSwap: undefined });
+    await expect(repo.update(other.id, { name: "Mina" })).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
   });
 });

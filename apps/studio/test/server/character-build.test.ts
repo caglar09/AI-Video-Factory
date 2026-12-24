@@ -65,6 +65,15 @@ async function addWork(characterId: string, input: Record<string, unknown>, patc
 }
 
 describe("sayfa verisi", () => {
+  it("eski karttaki kutusuz görünümler de onayla birlikte gönderilmek üzere sayfaya gelir", async () => {
+    const { id } = await characters.create({ name: "Eski", description: "d" });
+    await characters.saveIdentityCard(id, {
+      id: "card", characterId: id, views: { front: "f" }, expressions: [{ id: "e0", label: "e0", itemId: "gulus" }], poses: [], status: "draft", createdAt: "2026-12-23T00:00:00.000Z", updatedAt: "2026-12-23T00:00:00.000Z",
+    } as never);
+    const build = await load(id);
+    expect(build.hiddenItems).toEqual(["gulus"]);
+  });
+
   it("olmayan karakterde boş döner", async () => {
     expect(await loadCharacterBuild("yok", "tr")).toBeNull();
   });

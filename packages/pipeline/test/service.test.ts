@@ -1,3 +1,4 @@
+import { UPLOAD_KEY } from "../src/footage.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -614,7 +615,7 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "m" }, both)).toMatchObject({ providerId: "referansli" });
     expect(estimateProduction({ kind: "character" }, both)).toMatchObject({ providerId: "referansli" });
     // Görünüm de istenen işte resimlerin çoğu referansla çizilir.
-    expect(estimateProduction({ kind: "character", slots: ["right"] }, both)).toMatchObject({ providerId: "referansli" });
+    expect(estimateProduction({ kind: "character", slots: ["right"] }, both)).toMatchObject({ providerId: "yazidan, referansli" });
     const local = estimateProduction({ kind: "character", slots: [] }, ctx([image("comfy", ["t2i"], { local: true, price: { unit: "per_output", usd: 0 } })]));
     expect(local).toMatchObject({ billing: "free", local: true });
     expect(estimateProduction({ kind: "character", slots: [] }, ctx([]))).not.toHaveProperty("billing");
@@ -747,6 +748,10 @@ describe("@ys/pipeline/service edge cases", () => {
     delete process.env.YS_FOOTAGE_MAX_MB;
     await expect(storeFootageUpload(store, { name: "", bytes: png })).rejects.toThrow(/\?/);
     await expect(storeFootageUpload(store, { name: "noext", bytes: png })).rejects.toThrow();
+    // Aynı dosyanın iki yüklemesi ayrı anahtar alır ve ikisi de bölüm açarken kabul edilir.
+    const [one, two] = [await storeFootageUpload(store, { name: "ok.png", bytes: png }), await storeFootageUpload(store, { name: "ok.png", bytes: png })];
+    expect(one.key).not.toBe(two.key);
+    expect([one.key, two.key].every((k) => UPLOAD_KEY.test(k))).toBe(true);
 
     // createYoutubeEpisode & createMotionEpisode missing sub-object defaults
     await expect(createYoutubeEpisode({ store, repo, providers: [], startJob: async () => undefined }, {})).rejects.toThrow();

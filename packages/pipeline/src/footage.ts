@@ -43,7 +43,7 @@ export interface FootageInput {
 }
 
 /** Stüdyo'nun yükleme bekleme alanı: içerik adresli, izinli uzantı. */
-export const UPLOAD_KEY = /^uploads\/footage\/[0-9a-f]{24}\.(mp4|mov|webm|mkv|m4v|jpg|jpeg|png|webp)$/;
+export const UPLOAD_KEY = /^uploads\/footage\/[0-9a-f]{24}(-[0-9a-f]{8})?\.(mp4|mov|webm|mkv|m4v|jpg|jpeg|png|webp)$/;
 
 /** Kabul edilen kaynak türleri: uzantı → MIME. Başka biçim yüklenmez (ffmpeg'in her şeyi açması güvenlik yüzeyi). */
 export const FOOTAGE_TYPES = {

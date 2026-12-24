@@ -705,7 +705,7 @@ export function registerPhase3ToolsAndResources(
     "work_approve",
     {
       description:
-        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review (every item) or action approve-items {indices} (only these items go into the sheet); `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId}, approve, confirm-photo-look {look} (older unconfirmed work of a drawn character)).",
+        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review (every item) or action approve-items {indices} (only these items go into the sheet); `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId, itemId?} (answers `accepted`; pass the itemId you looked at to refuse a changed box), approve, confirm-photo-look {look} (older unconfirmed work of a drawn character)).",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
@@ -713,7 +713,7 @@ export function registerPhase3ToolsAndResources(
         action: z.enum(["approve", "rebuild", "approve-items", ...CHARACTER_WORK_ACTIONS.filter((a) => a !== "approve")]).optional(),
         approve: z.string().optional(),
         indices: z.array(z.number().int().min(0)).optional().describe("game-asset approve-items: item numbers (from 0) to keep"),
-        itemId: z.string().optional().describe("character select-main: one of the work's mainCandidates"),
+        itemId: z.string().optional().describe("character select-main: one of the work's mainCandidates; accept-slot: the picture you looked at"),
         look: z.enum(["drawing", "realistic"]).optional().describe("character confirm-photo-look: the style of the next pictures"),
         slots: z.array(z.string()).optional().describe("character generate-slots / redraw-slots: right, left, back, expression-1..4, pose-1..4, custom-N"),
         note: z.string().optional().describe("character redraw-main / redraw-slots: optional note for the image model"),

@@ -119,7 +119,7 @@ describe("Short seçimi", () => {
     for (const id of ["c1", "c2", "c3"]) fireEvent.click(box(id));
     expect(box("c1").getAttribute("aria-label")).toBe(tr("other-stops.youtube.pick", { title: "Soru" }));
     await act(async () => void fireEvent.click(make(3)));
-    expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1", "c2", "c3"], review: false, music: true });
+    expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1", "c2", "c3"], review: false, music: true, request: expect.any(String) });
     expect(make(0)).toBeTruthy();
   });
 
@@ -134,7 +134,7 @@ describe("Short seçimi", () => {
     fireEvent.click(screen.getByLabelText(tr("other-stops.youtube.review")));
     fireEvent.click(screen.getByLabelText(tr("other-stops.youtube.music")));
     await act(async () => void fireEvent.click(make(1)));
-    expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1"], review: true, music: false });
+    expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1"], review: true, music: false, request: expect.any(String) });
     expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(false);
     expect(screen.getByText(tr("other-stops.youtube.all", { scenes: 2, cuts: 1 }))).toBeTruthy();
     expect(screen.getByText("Tanışma")).toBeTruthy();
@@ -145,6 +145,28 @@ describe("Short seçimi", () => {
     expect(screen.getAllByTitle(tr("youtube.energy")).map((e) => e.textContent)).toEqual(["●●○○○", "●●●●●"]);
     expect(screen.getByText(tr("youtube.cut.intro_outro"))).toBeTruthy();
     expect(screen.getByText("jenerik")).toBeTruthy();
+  });
+
+  it("başarısız gönderimin kimliği tekrarda korunur, başarıda yenilenir; müzik analizin ayarıyla açılır", async () => {
+    let ok = false;
+    const sent: { request?: string; music?: boolean }[] = [];
+    const act$ = vi.fn(async (a: unknown) => {
+      sent.push(a as never);
+      return ok;
+    });
+    const data = makeData(ytState({ meta, frames, report }));
+    data.state.input.music = false;
+    renderIn(<ShortsStop data={data} busy={false} act={act$} />);
+    expect((screen.getByLabelText(tr("other-stops.youtube.music")) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(box("c1"));
+    await act(async () => void fireEvent.click(make(1)));
+    ok = true;
+    await act(async () => void fireEvent.click(make(1)));
+    fireEvent.click(box("c2"));
+    await act(async () => void fireEvent.click(make(1)));
+    expect(sent.map((s) => s.music)).toEqual([false, false, false]);
+    expect(sent[1]!.request).toBe(sent[0]!.request);
+    expect(sent[2]!.request).not.toBe(sent[0]!.request);
   });
 
   it("eylem reddedilirse seçim kalır; iş sürerken kapalı; aday yoksa bilgi ve günlük açık", async () => {

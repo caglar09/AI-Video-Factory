@@ -156,6 +156,13 @@ export const CharacterWorkInput = z.object({
   mainCandidates: z.array(z.string().min(1)).optional(),
   /** Ana resim (önden görünüm). Açılışta verilirse aday çizilmez: o görsel önden görünüm olur. */
   mainItemId: z.string().min(1).optional(),
+  /** Bu işin karta yazdığı ana resim: bir kez yazılır, sonradan kartta başkası seçildiyse geri alınmaz. İş yazar. */
+  mainApplied: z.string().optional(),
+  /**
+   * Sonucu bilinmeyen (ücretlendirilmiş olabilecek) çizimler: kutu kimliği ya da ana resim adayı için "main". Kullanıcı
+   * devam etmeden ya da kutuyu yeniden istemeden gönderilmez. İş yazar.
+   */
+  unknownDraws: z.record(z.string(), z.object({ jobId: z.string().optional(), at: z.string() })).optional(),
   /** Kaç aday olmalı: `redraw-main` iki artırır; iş yazar. */
   mainTarget: z.number().int().min(0).optional(),
   mainNote: SlotNote.optional(),
