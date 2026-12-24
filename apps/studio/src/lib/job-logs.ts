@@ -33,7 +33,7 @@ export async function allLogs(locale: Locale, { cursor, limit, errors }: { curso
     const log = await jobLog(store(), item.id, item.projectId, errors).catch(() => null);
     return {
       key, id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}), title: item.title, at: item.at,
-      attempts: log?.attempts ?? null, activity: log?.activity ?? [],
+      attempts: log?.attempts ?? null, activity: log?.activity ?? item.activity,
     };
   }));
   return { items: logs, ...(ordered.length > page.length ? { nextCursor: page.at(-1)!.key } : {}) };

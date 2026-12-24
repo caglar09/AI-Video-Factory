@@ -21,6 +21,8 @@ export interface CliJob {
   startedAt: string;
   endedAt?: string;
   log: string[];
+  /** Alt süreçten gelen log satırlarının anı (`log` ile aynı sırada); iptal ve çıkış satırlarında boş kalır. */
+  logAt?: string[];
   /** Kullanıcı iptal etti: süreç hata koduyla bitse de başarısızlık sayılmaz. */
   cancelled?: boolean;
   /** Karakter bankası çizim işinin formu (yalnız alanlar; model ve resim anahtarları yok): başarısız deneme formu yeniden doldurur. */
@@ -105,6 +107,7 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
     status: "running",
     startedAt: new Date().toISOString(),
     log: [],
+    logAt: [],
     ...(bankForm ? { bankForm } : {}),
     child,
   };
@@ -113,8 +116,11 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
     for (const line of chunk.toString("utf8").split(/\r?\n/)) {
       const clean = redactFailureRaw(line);
       if (!clean.trim()) continue;
-      job.log.push(clean);
-      if (job.log.length > MAX_JOB_LOG) job.log.splice(0, job.log.length - MAX_JOB_LOG);
+      job.logAt![job.log.push(clean) - 1] = new Date().toISOString();
+      if (job.log.length > MAX_JOB_LOG) {
+        job.logAt!.splice(0, job.log.length - MAX_JOB_LOG);
+        job.log.splice(0, job.log.length - MAX_JOB_LOG);
+      }
     }
   };
 
