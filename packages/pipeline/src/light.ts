@@ -12,6 +12,7 @@ export * from "./secrets.ts";
 export * from "./exec-candidates.ts";
 export * from "./comfy-workflows.ts";
 export * from "./library.ts";
+export * from "./drawings.ts";
 export * from "./samples.ts";
 export * from "./custom-styles.ts";
 export * from "./series.ts";

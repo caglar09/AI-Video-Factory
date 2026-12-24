@@ -45,6 +45,8 @@ export interface HubItem {
   /** Kaydedilmiş üretim hatasının kullanıcıya gösterilebilen açıklaması. */
   failureDetail?: string;
   at: string;
+  /** İşin çıktısı olmayan resmi (reddedilen karakter çizimi): kartta bu görünür. */
+  picture?: string;
   /** Kaydın açıldığı an (Stüdyo akışı en yeniyi önce gösterir). */
   createdAt?: string;
   /** Video işlerinde bölüm kimliği: durdurma ve tekrar deneme bölümün işine gider. */

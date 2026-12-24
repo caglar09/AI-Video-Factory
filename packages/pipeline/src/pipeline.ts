@@ -4,7 +4,8 @@ import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
-import { PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
+import {
+  type DrawingRequest, PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
 import { measureVoiceAudio } from "@ys/video/voice-audit";
 import {
   acpAllowed,
@@ -156,7 +157,8 @@ import { alignWords } from "./align.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository } from "./characters.ts";
-import { DEFAULT_REF_LIMIT, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, type CardCharacter } from "./card-refs.ts";
+import { DEFAULT_REF_LIMIT, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, shrinkRef, type CardCharacter } from "./card-refs.ts";
+import { drawingKey, readDrawing, recordRejectedDrawing } from "./drawings.ts";
 import { generateFlag, generateMap } from "./geo.ts";
 import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
@@ -218,8 +220,20 @@ export const levelOf = (message: string): ActivityEntry["level"] =>
  */
 /** "Hareketi dene" klibinin süresi (sn). */
 const TRIAL_CLIP_SEC = 5;
+/** Reddedilen çizimi sürdürme: aynı anahtara, son deneme ve kusurlarıyla. */
+interface DrawingResume {
+  key: string;
+  svg: string;
+  guess?: string;
+  defects: string[];
+  notes: string[];
+}
+
+/** Görsel kümesinin önbellek kimliği (sıra önemsiz). */
+export const identityOf = (images?: { key: string }[]): string | undefined => images?.map(({ key }) => key).sort().join("|") || undefined;
+
 /** Tasarım isteği: gerçek bir özneyse internetten referans görsel aranacak sorgu. */
-type AssetBrief = VectorAssetBrief & { reference?: string; referenceIdentity?: string; referenceImages?: AgentImage[]; /** Kadro ya da nesne kimliği. */ id?: string; /** Kadro durağında yazılan not; önbellek anahtarına girmez. */ humanNote?: string };
+type AssetBrief = VectorAssetBrief & { reference?: string; referenceIdentity?: string; referenceImages?: AgentImage[]; /** Örnek görsellerin kimliği: önbellek ve plan anahtarını ayırır. */ exampleIdentity?: string; resume?: DrawingResume; /** Kadro ya da nesne kimliği. */ id?: string; /** Kadro durağında yazılan not; önbellek anahtarına girmez. */ humanNote?: string };
 
 /** Harita/bayrak üreticisinin sürümü (kütüphane anahtarının parçası). */
 /** Manim tahtası betiği değişince eski klipler yeniden üretilsin. */
@@ -581,13 +595,70 @@ export class EpisodePipeline {
     reference?: string;
     referenceIdentity?: string;
     referenceImages?: AgentImage[];
+    /** Kullanıcının örnek görselleri (yalnız esin) ve önbellek kimliği. */
+    examples?: AgentImage[];
+    exampleIdentity?: string;
+    /** Kapıdan geçemezse çizimin yanına yazılan istek (düzeltme çizimi ve karaktere bağlama bunu okur). */
+    request?: Partial<Omit<DrawingRequest, "at">>;
+    /** Düzeltme: reddedilen çizimin üstünden, aynı anahtara. */
+    resume?: DrawingResume;
   }): Promise<LibraryCharacter> {
     await this.loadAgentSettingsNow();
     const state = virtualState(CHARACTER_BANK_ID, o.pack, o.name, o.lineStyle);
-    const ref = await this.designAsset(state, "concept", { kind: "character", name: o.name, description: o.description, reference: o.reference, referenceIdentity: o.referenceIdentity, referenceImages: o.referenceImages });
+    // Düzeltmede çizimin ilk seçilen modelleri sürer; bu çalıştırmaya verilen seçim (--models) yine üstündür.
+    if (o.request?.agentModels) state.input.agentModels = { ...o.request.agentModels, ...this.deps.agentDeps?.models };
+    // Büyük fotoğraflar sağlayıcı sınırına takılmasın (kart görselleriyle aynı küçültme).
+    const examples = o.examples && (await Promise.all(o.examples.map(async (image) => {
+      const { bytes, mimeType } = await shrinkRef(image.data);
+      return { mimeType, data: bytes };
+    })));
+    let ref: AssetRef;
+    try {
+      ref = await this.designAsset(state, "concept", { kind: "character", name: o.name, description: o.description, reference: o.reference, referenceIdentity: o.referenceIdentity, referenceImages: o.referenceImages, examples, exampleIdentity: o.exampleIdentity, resume: o.resume });
+    } catch (e) {
+      // Sanal bölümün durumu kaydedilmez: puanlar ve istek reddedilen çizimin yanında kalır.
+      const check = Object.values(state.assetChecks ?? {}).find((c) => c.rejectedKey);
+      if (check) await recordRejectedDrawing(this.deps.store, { ...check, rejectedKey: check.rejectedKey! }, { ...o.request, at: new Date().toISOString(), role: o.role?.trim() || undefined, notes: o.request?.notes ?? [] });
+      throw e;
+    }
     const meta = VectorAssetMeta.parse(await getJson(this.deps.store, `${ref.key}.json`));
     await putJson(this.deps.store, `${ref.key}.json`, { ...meta, identity: { ...meta.identity!, role: o.role?.trim() || undefined, bank: true } });
     return (await listLibraryCharacters(this.deps.store)).find((c) => c.key === ref.key)!;
+  }
+
+  /**
+   * "Notla düzelt": reddedilen banka çizimini son denemesi ve kusurlarıyla sürdürür (baştan çizmez). Kapı eşikleri
+   * aynıdır; geçemezse kayıt yeni en iyi denemeyle yenilenir, notlar birikir.
+   */
+  async fixBankDrawing(id: string, note?: string): Promise<{ character: LibraryCharacter; characterId?: string }> {
+    const drawing = await readDrawing(this.deps.store, id);
+    if (!drawing) throw new LocalizedError(msg("err.bank.drawingNotFound", { id }));
+    if (drawing.accepted) throw new LocalizedError(msg("err.bank.drawingAccepted"));
+    const svg = await this.deps.store.get(drawing.svgKey);
+    const request: Partial<DrawingRequest> = drawing.request ?? {};
+    const added = note?.trim();
+    const notes = [...(request.notes ?? []), ...(added ? [added] : [])];
+    const images = async (entries: DrawingRequest["references"]) =>
+      entries && Promise.all(entries.map(async ({ key, mimeType }) => {
+        const data = await this.deps.store.get(key);
+        if (!data) throw new LocalizedError(msg("err.character.referenceImageMissing", { id: key }));
+        return { mimeType, data };
+      }));
+    const character = await this.createBankCharacter({
+      name: drawing.name,
+      description: drawing.description,
+      role: drawing.role,
+      pack: drawing.pack!,
+      lineStyle: drawing.lineStyle,
+      reference: drawing.reference,
+      referenceImages: await images(request.references),
+      referenceIdentity: identityOf(request.references),
+      examples: await images(request.examples),
+      exampleIdentity: identityOf(request.examples),
+      request: { ...request, notes },
+      resume: { key: drawingKey(id), svg: new TextDecoder().decode(svg!), guess: drawing.check?.guess, defects: drawing.check?.defects ?? [], notes },
+    });
+    return { character, characterId: request.characterId };
   }
 
   /**
@@ -1161,6 +1232,8 @@ export class EpisodePipeline {
           ...(brief.reference ? [`ref:${brief.reference.trim().toLowerCase()}`] : []),
           // Kart görselleri, arama sorgusu olmadan da çizim önbelleğini ayırır.
           ...(brief.referenceIdentity ? [`ref-id:${brief.referenceIdentity}`] : []),
+          // Örnek görseller değişince eski çizim ve plan kullanılmaz.
+          ...(brief.exampleIdentity ? [`ex:${brief.exampleIdentity}`] : []),
         ]),
       )
       .digest("hex")
@@ -1195,6 +1268,7 @@ export class EpisodePipeline {
           guess,
           drawing,
           references,
+          examples: brief.examples,
           style: state.style && { artStyle: state.style.artStyle, palette: state.style.palette },
         },
         this.agentDepsFor(state),
@@ -1239,9 +1313,9 @@ export class EpisodePipeline {
     const baseKey = this.libraryKey(state, brief);
     const decisionOf = async (k: string) =>
       VectorAssetMeta.safeParse((await getJson(this.deps.store, `${k}.json`)) ?? {}).data?.check?.override ?? state.assetChecks?.[k]?.override;
-    let key = baseKey;
+    let key = brief.resume?.key ?? baseKey;
     let human = await decisionOf(key);
-    const humanNotes: string[] = [];
+    const humanNotes: string[] = brief.resume?.notes.map((note) => `- Human reviewer: ${note}`) ?? [];
     for (let i = 0; i < 20 && human?.decision === "rejected"; i++) {
       if (human.note) humanNotes.push(`- Human reviewer: ${human.note}`);
       key = `${baseKey.slice(0, baseKey.lastIndexOf("/") + 1)}${createHash("sha256").update(`${key}|${human.at}`).digest("hex").slice(0, 32)}.svg`;
@@ -1250,6 +1324,12 @@ export class EpisodePipeline {
     const asked = brief.humanNote && `- Human reviewer: ${brief.humanNote}`;
     if (asked && !humanNotes.includes(asked)) humanNotes.push(asked);
     const humanFix = humanNotes.length ? humanNotes.join("\n") : undefined;
+    // Sürdürülen çizimin son kusurları ve izleyici tahmini ilk yeniden çizime gider.
+    const resumedFix = brief.resume && [
+      ...(humanFix ? [humanFix] : []),
+      ...(brief.resume.guess ? [`- Viewers who did not know the name saw: "${brief.resume.guess}". It must read clearly as: ${brief.name}.`] : []),
+      ...brief.resume.defects.map((defect) => `- ${defect}`),
+    ].join("\n");
     const ref = { key, mimeType: "image/svg+xml" };
     let query = brief.reference ?? (brief.kind === "prop" ? searchQuery(brief.description) : undefined);
     let refs: References | undefined;
@@ -1266,7 +1346,7 @@ export class EpisodePipeline {
       return refs?.images.length ? refs.images : undefined;
     };
     // Çizim planı varlık başına bir kez hazırlanır ve kütüphanede durur: yeniden çizimler ve devamlar aynı planı kullanır.
-    const planKey = baseKey.replace(/\.svg$/, ".plan.json");
+    const planKey = (brief.resume?.key ?? baseKey).replace(/\.svg$/, ".plan.json");
     let plan = (await getJson<AssetPlan>(this.deps.store, planKey)) ?? undefined;
     const makePlan = async (references: AgentImage[] | undefined) => {
       if (plan) return plan;
@@ -1329,7 +1409,7 @@ export class EpisodePipeline {
     // Kütüphanedeki çizim de denetlenmeden kullanılmaz (kapıdan önce çizilmiş eski varlıklar ilk kullanımda denetlenir).
     const cached = await this.deps.store.get(key);
     const meta = cached ? VectorAssetMeta.parse((await getJson(this.deps.store, `${key}.json`)) ?? {}) : undefined;
-    let fix = humanFix;
+    let fix = resumedFix || humanFix;
     // Sadakati atlanmış (gerçeklik kapalı bölümde geçmiş) kayıt, gerçeklik açık bölümde güvenilmez: yeniden denetlenir.
     const trusted =
       meta?.check?.passed && (meta.check.override?.decision === "accepted" || !(meta.check.fidelitySkipped && state.input.realism !== false));
@@ -1404,8 +1484,8 @@ export class EpisodePipeline {
     let draws = 0;
     // Yeniden çizim önceki denemenin üzerinden yapılır ve önceki izleyici tahminleri birikir: yalnız son kusur listesiyle
     // baştan çizen tasarımcı gidip geliyordu (renk mavi → kırmızı → mavi; 31 Eki üretim verisi).
-    let lastDrawing: string | undefined;
-    const seen: string[] = [];
+    let lastDrawing = brief.resume?.svg;
+    const seen: string[] = brief.resume?.guess ? [brief.resume.guess] : [];
     const recognized: number[] = [];
     for (let attempt = 1; attempt <= QUALITY_GATE.maxDraws; attempt++) {
       draws = attempt;
@@ -1460,7 +1540,7 @@ export class EpisodePipeline {
       // En iyi deneme yalnız Stüdyo'da gösterilmek için saklanır; üretimde kullanılmaz.
       const rejectedKey = key.replace(/\.svg$/, ".rejected.svg");
       await this.deps.store.put(rejectedKey, new TextEncoder().encode(best.svg), ref.mimeType);
-      await putJson(this.deps.store, `${rejectedKey}.json`, { ...metaOf(best.out, brief.kind), identity });
+      await putJson(this.deps.store, `${rejectedKey}.json`, { ...metaOf(best.out, brief.kind), identity, check: { ...check, rejectedKey } });
       record({ ...check, rejectedKey });
       this.log(msg("log.asset.rejected", { name: brief.name, draws, score: scoreText(best.res), defects: best.res.defects.join("; ") }));
       throw new AssetRejectedError(msg("err.asset.rejected", { name: brief.name, score: scoreText(best.res) }));

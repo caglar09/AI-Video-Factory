@@ -17,6 +17,16 @@ it("versions filesystem replacement/deletion without reading content and preserv
   await store.delete("a/state.json"); expect(await store.version("a/state.json")).toBeNull();
   await expect(store.version("../outside")).rejects.toThrow("Geçersiz");
 });
+it("reports when a file was last written, null for a missing one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "ys-mtime-")); roots.push(root);
+  const store = new FsAssetStore(root);
+  expect(await store.modifiedAt("a/x.json")).toBeNull();
+  const before = Date.now() - 2000;
+  await store.put("a/x.json", new Uint8Array([1]));
+  expect(Date.parse((await store.modifiedAt("a/x.json"))!)).toBeGreaterThan(before);
+  await store.put("plain", new Uint8Array([1]));
+  await expect(store.modifiedAt("plain/child")).rejects.toThrow();
+});
 it("uses S3 HEAD identity, distinguishes absent objects and fails closed on unknown metadata", async () => {
   const send = vi.spyOn(S3Client.prototype, "send");
   const store = new S3AssetStore({ endpoint: "http://localhost:9000", region: "auto", bucket: "test", accessKeyId: "test", secretAccessKey: "test" });

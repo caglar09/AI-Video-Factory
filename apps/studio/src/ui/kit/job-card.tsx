@@ -17,7 +17,7 @@ export interface JobCardAction { id: string; label: string; href?: string; look?
 /** Kartın üst bölümü (220 px): ilerleme, resim, metin (senaryo), karakter görünümleri ya da boş. */
 export type JobCardVisual =
   | { type: "progress"; label: string; value?: number }
-  | { type: "image"; src: string; href: string; name: string; drag?: RefItem; contain?: boolean }
+  | { type: "image"; src: string; href: string; name: string; drag?: RefItem; contain?: boolean; /** Saydam zeminli çizim: koyu çizgiler görünsün diye beyaz zemin. */ paper?: boolean }
   | { type: "text"; lines: readonly string[] }
   | { type: "slots"; images: readonly (string | null)[]; name: string }
   | { type: "blank" };
@@ -93,7 +93,7 @@ function Visual({ visual, tabbable }: { visual: JobCardVisual; tabbable: boolean
   if (visual.type === "image") {
     return (
       <Link href={visual.href} tabIndex={tabbable ? undefined : -1} aria-label={t("common.output.open", { name: visual.name })} onDragStart={visual.drag ? (event) => setGalleryDrag(event, visual.drag!) : undefined} className={`kit-focus relative z-10 block overflow-hidden ${box} -outline-offset-2!`}>
-        <img src={visual.src} alt="" loading="lazy" className={`size-full ${visual.contain ? "object-contain" : "object-cover object-[50%_24%]"}`} />
+        <img src={visual.src} alt="" loading="lazy" className={`size-full ${visual.contain ? "object-contain" : "object-cover object-[50%_24%]"} ${visual.paper ? "bg-white" : ""}`} />
       </Link>
     );
   }

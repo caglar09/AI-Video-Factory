@@ -27,6 +27,7 @@ function setup() {
   const lines: string[] = [];
   const created: object[] = [];
   const pipeline = {
+    fixBankDrawing: vi.fn(async () => ({ character: { id: ID, name: "Ada", key: `${DIR}${ID}.svg` } as LibraryCharacter, characterId: undefined as string | undefined })),
     createBankCharacter: vi.fn(async (o: { name: string }) => {
       created.push(o);
       return { id: ID, name: o.name, key: `${DIR}${ID}.svg` } as LibraryCharacter;
@@ -48,7 +49,7 @@ describe("bank komutu", () => {
     const { deps, lines, created } = setup();
     await expect(bankCommand(deps, "add", undefined, { name: "Ada" })).rejects.toThrow("Kullanım: bank add");
     await bankCommand(deps, "add", undefined, { name: " Ada ", desc: " young host ", pack: "flat-explainer", line: "ink", role: "sunucu", reference: " " });
-    expect(created[0]).toEqual({ name: "Ada", description: "young host", role: "sunucu", pack: "flat-explainer", lineStyle: "ink", reference: undefined });
+    expect(created[0]).toEqual({ name: "Ada", description: "young host", role: "sunucu", pack: "flat-explainer", lineStyle: "ink", reference: undefined, request: {} });
     expect(lines).toEqual(["abcdef12  Ada bankaya eklendi"]);
     await bankCommand(deps, "add", undefined, { name: "B", desc: "d", pack: "flat-explainer", reference: "Atatürk" });
     expect(created[1]).toMatchObject({ lineStyle: undefined, reference: "Atatürk" });
@@ -88,5 +89,31 @@ describe("bank komutu", () => {
     await expect(bankCommand(deps, "mascot", ID, {})).rejects.toThrow("Kullanım: bank mascot");
     await expect(bankCommand(deps, "mascot", "zzzzzzzz", { series: "S" })).rejects.toThrow("Karakter bankasında yok");
     await expect(bankCommand(deps, "sil", undefined, {})).rejects.toThrow("Bilinmeyen bank komutu: sil");
+  });
+
+  it("add: örnek görseller küçük harfli anahtarla okunur, çizime ve isteğe ayrı geçer", async () => {
+    const { deps, store } = setup();
+    const imageKey = `gallery/blobs/${"c".repeat(64)}.png`;
+    store.map.set(imageKey, new Uint8Array([4]));
+    await bankCommand(deps, "add", undefined, { name: "E", desc: "d", pack: "flat-explainer", exampleImages: JSON.stringify([{ key: imageKey, mimeType: "image/png" }]), agentModels: { "asset-gate": "claude-haiku-5-5" } });
+    expect(deps.pipeline.createBankCharacter).toHaveBeenCalledWith(expect.objectContaining({
+      examples: [{ mimeType: "image/png", data: new Uint8Array([4]) }],
+      exampleIdentity: imageKey,
+      referenceImages: undefined,
+      request: { examples: [{ key: imageKey, mimeType: "image/png" }], agentModels: { "asset-gate": "claude-haiku-5-5" } },
+    }));
+    await expect(bankCommand(deps, "add", undefined, { name: "E", desc: "d", pack: "flat-explainer", exampleImages: JSON.stringify([{ key: "../x", mimeType: "image/png" }]) })).rejects.toThrow("görselleri geçersiz");
+  });
+
+  it("fix: çizimi notla sürdürür; karakter için başlamışsa sonucu ona bağlar", async () => {
+    const { deps, lines, store } = setup();
+    await expect(bankCommand(deps, "fix", undefined, {})).rejects.toThrow("Kullanım: bank fix");
+    await bankCommand(deps, "fix", ID, { note: "kollar" });
+    expect(deps.pipeline.fixBankDrawing).toHaveBeenCalledWith(ID, "kollar");
+    expect(lines.at(-1)).toBe("abcdef12  Ada bankaya eklendi");
+    store.map.set("library/characters/c-1/character.json", new TextEncoder().encode(JSON.stringify({ id: "c-1", name: "Ada", description: "d", distinctive: [], source: { type: "studio" }, referenceItemIds: [] })));
+    deps.pipeline.fixBankDrawing.mockResolvedValueOnce({ character: { id: ID, name: "Ada", key: `${DIR}${ID}.svg` } as LibraryCharacter, characterId: "c-1" });
+    await bankCommand(deps, "fix", ID, {});
+    expect(JSON.parse(new TextDecoder().decode(store.map.get("library/characters/c-1/character.json")!)).vector.bankKey).toBe(`${DIR}${ID}.svg`);
   });
 });

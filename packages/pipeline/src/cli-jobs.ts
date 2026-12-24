@@ -38,13 +38,17 @@ export interface BankJobForm {
   pack?: string;
   lineStyle?: string;
   reference?: string;
+  /** `bank fix`: sürdürülen reddedilmiş çizim. */
+  drawing?: string;
 }
 
 const BANK_FLAGS: Record<string, keyof BankJobForm> = { "--character-id": "characterId", "--name": "name", "--desc": "description", "--role": "role", "--pack": "pack", "--line": "lineStyle", "--reference": "reference" };
 
-/** `bank add` bağımsız değişkenlerinden form alanlarını okur; başka bir komutsa undefined. */
+/** `bank add` / `bank fix` bağımsız değişkenlerinden form alanlarını okur; başka bir komutsa undefined. */
 export function bankFormOf(args: string[]): BankJobForm | undefined {
-  if (args[0] !== "bank" || args[1] !== "add") return undefined;
+  if (args[0] !== "bank") return undefined;
+  if (args[1] === "fix") return { drawing: args[2] };
+  if (args[1] !== "add") return undefined;
   const form: BankJobForm = {};
   for (let i = 2; i < args.length - 1; i += 1) {
     const key = BANK_FLAGS[args[i]!];

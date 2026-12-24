@@ -69,6 +69,7 @@ async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Ma
     ...(item.failureButton ? { failureButton: item.failureButton } : {}),
     outputs,
     href: item.href,
+    ...(item.picture ? { picture: item.picture } : {}),
   };
   if (work?.kind === "game-asset") {
     const items = work.items ?? [];

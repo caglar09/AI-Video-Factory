@@ -107,6 +107,7 @@ Komutlar:
   library [--backfill]              Kütüphanedeki karakterler; --backfill eski videolardan kimlik yazar (ücretsiz)
   bank [list]                       Çizgi görünümü olan karakterler (videolarda ve bankada çizilen onaylı karakterler)
   bank add --name "..." --desc "..." --pack <stil> [--line ...] [--role "sunucu"] [--reference "..."]
+  bank fix <çizim> [--note "..."]   Kapıdan geçemeyen çizimi son denemesinden, notla yeniden çizer
                                     Konudan bağımsız karakter çizer ve kapıdan geçirir (Claude, ~$0.15–0.35)
   bank mascot <kimlik> --series "Seri" [--remove]   Serinin maskotu: serinin her bölümüne kendiliğinden girer
 
@@ -274,6 +275,7 @@ async function main(): Promise<void> {
       role: { type: "string" },
       reference: { type: "string" },
       "reference-images": { type: "string" },
+      "example-images": { type: "string" },
       models: { type: "string" },
       "character-id": { type: "string" },
       remove: { type: "boolean", default: false },
@@ -522,7 +524,9 @@ async function main(): Promise<void> {
       {
         ...values,
         referenceImages: values["reference-images"],
+        exampleImages: values["example-images"],
         characterId: values["character-id"],
+        agentModels: models,
       },
     );
   }

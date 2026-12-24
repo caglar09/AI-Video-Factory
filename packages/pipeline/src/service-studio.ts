@@ -79,6 +79,7 @@ import {
   writeAllowedOutputFile,
 } from "./service-paths.ts";
 import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadSavedModelSettings, saveModelSettings } from "./settings.ts";
+import { readDrawing } from "./drawings.ts";
 import { INBOX_PROJECT_ID } from "./members.ts";
 import {
   getInboxProject,
@@ -104,6 +105,43 @@ export interface BankAddBody {
   agentModels?: unknown;
   /** Var olan stüdyo karakteri: çizim bu kayda bağlanır. */
   characterId?: unknown;
+  /** Kullanıcının örnek görselleri (yalnız esin): galeri kayıt kimlikleri, dosya yolu değil. */
+  exampleItemIds?: unknown;
+}
+
+const MAX_EXAMPLES = 6;
+
+/** Örnek görsel kimliklerini depodaki galeri dosyalarına çevirir; anahtarı istemci veremez. */
+async function exampleImages(store: AssetStore, ids: unknown): Promise<{ key: string; mimeType: string }[]> {
+  if (ids === undefined) return [];
+  if (!Array.isArray(ids) || ids.length > MAX_EXAMPLES || !ids.every((id) => typeof id === "string")) {
+    throw Object.assign(new LocalizedError(msg("err.character.referencePayload")), { ysHttpStatus: 400 });
+  }
+  const gallery = ids.length ? await listGallery(store) : [];
+  return ids.map((id) => {
+    const item = gallery.find((entry) => entry.id === id);
+    if (!item || !/^image\/(png|jpeg|webp)$/.test(item.mimeType)) {
+      throw Object.assign(new LocalizedError(msg("err.character.exampleImageMissing", { id })), { ysHttpStatus: 400 });
+    }
+    return { key: item.key, mimeType: item.mimeType };
+  });
+}
+
+/** "Notla düzelt": reddedilen banka çizimini son denemesinden sürdüren CLI işini başlatır. */
+export async function startBankDrawingFix(
+  deps: { store: AssetStore; startJob: (episodeId: string, label: string, args: string[]) => Promise<unknown> },
+  body: { id?: unknown; note?: unknown },
+): Promise<unknown> {
+  const id = typeof body.id === "string" ? body.id : "";
+  const drawing = await readDrawing(deps.store, id);
+  if (!drawing) throw Object.assign(new LocalizedError(msg("err.bank.drawingNotFound", { id })), { ysHttpStatus: 404 });
+  if (drawing.accepted) throw Object.assign(new LocalizedError(msg("err.bank.drawingAccepted")), { ysHttpStatus: 409 });
+  if (await liveLock(deps.store, CHARACTER_BANK_ID).catch(() => undefined)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+  // `--note=` biçimi: "-" ile başlayan not seçenek sanılmasın.
+  return deps.startJob(CHARACTER_BANK_ID, "job.bankFix", ["bank", "fix", id, ...(note ? [`--note=${note}`] : [])]);
 }
 
 export interface BankCharacterDetail {
@@ -259,6 +297,8 @@ export async function startBankCharacterAdd(
     throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
   }
 
+  const examples = await exampleImages(deps.store, body.exampleItemIds);
+
   let validatedPaths: string[] | undefined;
   if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
     const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
@@ -305,6 +345,7 @@ export async function startBankCharacterAdd(
     ...opt("--reference", body.reference),
     ...opt("--character-id", characterId),
     ...(agentModels ? ["--models", JSON.stringify(agentModels)] : []),
+    ...(examples.length ? ["--example-images", JSON.stringify(examples)] : []),
     ...(referenceUploads.length
       ? ["--reference-images", JSON.stringify(referenceUploads.map(({ key, mimeType }) => ({ key, mimeType })))]
       : []),

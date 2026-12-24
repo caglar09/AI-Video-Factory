@@ -523,6 +523,8 @@ export const PIPELINE_MESSAGES = {
   "api.cast.invalid": { tr: "Tür, ad (en çok 60) ve tarif (en çok 500 karakter) gerekli.", en: "Give a kind, a name (up to 60) and a description (up to 500 characters)." },
   "err.action.notApproved": { tr: "Kütüphanede onaylı karakter değil", en: "Not an approved character in the library" },
   "err.bank.notFound": { tr: "Karakter bankasında yok: {id}", en: "Not in the character bank: {id}" },
+  "err.bank.drawingNotFound": { tr: "Reddedilen çizim bulunamadı: {id}", en: "Rejected drawing not found: {id}" },
+  "err.bank.drawingAccepted": { tr: "Bu çizim zaten karakter bankasında.", en: "This drawing is already in the character bank." },
   "err.bank.noPack": {
     tr: "{name} hazır bir stille çizilmedi (özel stil); stili yeniden kurulamadığı için bankadan seçilemez",
     en: "{name} was not drawn with a ready-made style (custom style); its style cannot be rebuilt, so it cannot be picked from the bank",
@@ -606,6 +608,7 @@ export const PIPELINE_MESSAGES = {
   "err.character.invalidVector": { tr: "Karakter çizimi bağlantısı geçersiz", en: "Character drawing link is invalid" },
   "err.character.badPack": { tr: "Geçersiz karakter çizim stili: {pack}", en: "Invalid character drawing style: {pack}" },
   "err.character.referencePayload": { tr: "Karakterin gerçekçi görünüm görselleri geçersiz", en: "Character realistic look image references are invalid" },
+  "err.character.exampleImageMissing": { tr: "Örnek fotoğraf bulunamadı: {id}", en: "Example photo not found: {id}" },
   "err.character.referenceImageMissing": { tr: "Gerçekçi görünüm görseli bulunamadı: {id}", en: "Realistic look image not found: {id}" },
   "log.character.refsTrimmed": { tr: "Referans görseller {used}/{total} ile sınırlandı: yönlendirmedeki ilk model bu kadarını kabul ediyor. Sınırı daha düşük yedek modeller bu istekte atlanır.", en: "Reference images limited to {used} of {total}: the first routed model accepts that many. Fallback models with a lower limit are skipped for this request." },
   "log.character.providerFallback": { tr: "Seçtiğiniz {provider} bu adımın yeteneğini ({capability}) desteklemiyor; bu adım otomatik seçimle üretiliyor.", en: "The model you picked, {provider}, does not support this step ({capability}); this step is generated with automatic selection." },

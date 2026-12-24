@@ -26,6 +26,8 @@ export interface AssetStore {
   compareAndSwap?(key: string, expected: Uint8Array | null, bytes: Uint8Array, contentType: string): Promise<boolean>;
   /** Gövdeyi okumadan değişiklik kimliği; null yalnız bulunmayan anahtardır. */
   version?(key: string): Promise<string | null>;
+  /** Dosyanın son yazılma anı (ISO); bulunmayan anahtarda null. Yalnız dosya deposunda vardır. */
+  modifiedAt?(key: string): Promise<string | null>;
   /** Yazılan nesnenin kendi kimliği; daha sonra aynı yola yazan başka nesneninki değil. */
   putVersioned?(key: string, bytes: Uint8Array, contentType: string): Promise<string>;
 }
@@ -54,6 +56,15 @@ export class FsAssetStore implements AssetStore {
 
   constructor(root: string) {
     this.root = resolve(root);
+  }
+
+  async modifiedAt(key: string): Promise<string | null> {
+    try {
+      return (await stat(this.pathFor(key))).mtime.toISOString();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
   }
 
   async version(key: string): Promise<string | null> {

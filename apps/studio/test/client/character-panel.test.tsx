@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterPanel, FULL_SLOTS, characterDrawing, characterRecord, characterSlots, characterWorkInput, slotName, type CharacterPanelProps } from "../../src/app/studio/character-panel.tsx";
 import type { CharacterValues } from "../../src/app/studio/types.ts";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -133,5 +133,14 @@ describe("Karakter paneli", () => {
     await submit();
     expect(posts()).toEqual([["/api/characters", { name: "Mira", description: "Kısa saç", role: "", pack: "flat-explainer", reference: "" }]]);
     expect(screen.getByRole("status").textContent).toContain("Mira çiziliyor");
+  });
+
+  it("çizgi videoda örnek fotoğraflar galeri kimliğiyle çizime gider ve esin olduğu söylenir", async () => {
+    replies["/api/characters"] = () => json({ job: {} }, 202);
+    const refs = [{ id: "00000000-0000-4000-8000-000000000001", image: `/api/assets/gallery/blobs/${"a".repeat(64)}.png`, title: "Çizim" }];
+    panel({ prefill: { values: { name: "Mira", description: "Kısa saç", style: "flat-explainer", photo: false, drawn: true, refs } } as never });
+    await waitFor(() => expect(screen.getByText(tr("drawing.examples"))).toBeTruthy());
+    await submit();
+    expect(posts()[0]![1]).toMatchObject({ exampleItemIds: [refs[0]!.id] });
   });
 });

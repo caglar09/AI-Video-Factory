@@ -36,6 +36,7 @@ import {
   resolveAllowedOutputDir,
   resolveBankCharacter,
   startBankCharacterAdd,
+  startBankDrawingFix,
   updateModelSettingsForService,
   validateWorkCreateInput,
   writeAllowedOutputFile,
@@ -232,6 +233,47 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     } finally {
       await rel();
     }
+  });
+
+  it("bank add: örnek fotoğraflar galeri kimliğiyle gelir; sunucu anahtara çevirir, dosya yolu ve yabancı kimlik reddedilir", async () => {
+    const startJob = vi.fn(async (..._args: unknown[]) => ({}));
+    const deps = { store, allowedDirs: [], startJob };
+    const body = { name: "Ada", description: "Host", pack: "flat-explainer" };
+    const source = { kind: "photo" as const, projectId: "p", workId: "w", stage: "upload" };
+    const image = await addGalleryItem(store, validPngBytes(), { media: "image", mimeType: "image/png", source, characterIds: [], tags: [] });
+    const audio = await addGalleryItem(store, new Uint8Array([1]), { media: "audio", mimeType: "audio/mpeg", source, characterIds: [], tags: [] });
+    await startBankCharacterAdd(deps, { ...body, exampleItemIds: [image.id] });
+    const args = startJob.mock.calls[0]![2] as string[];
+    expect(JSON.parse(args[args.indexOf("--example-images") + 1]!)).toEqual([{ key: image.key, mimeType: "image/png" }]);
+    await startBankCharacterAdd(deps, { ...body, exampleItemIds: [] });
+    expect(startJob.mock.calls[1]![2]).not.toContain("--example-images");
+    for (const exampleItemIds of ["x", [1], Array(7).fill(image.id), ["../etc/passwd"], [audio.id]]) {
+      await expect(startBankCharacterAdd(deps, { ...body, exampleItemIds })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    }
+    expect(startJob).toHaveBeenCalledTimes(2);
+  });
+
+  it("bank fix: yalnız bekleyen reddedilmiş çizim için iş başlatır; not kırpılıp `--note=` ile geçer", async () => {
+    const startJob = vi.fn(async (..._args: unknown[]) => ({ jobId: "j" }));
+    const id = "a".repeat(32);
+    const identity = { name: "Ada", description: "d", pack: "flat-explainer", artStyle: "a", lineStyle: "outline", episodes: [] };
+    await store.put(`library/vector/character/${id}.rejected.svg`, new TextEncoder().encode("<svg/>"));
+    await putJson(store, `library/vector/character/${id}.rejected.svg.json`, { identity });
+    await expect(startBankDrawingFix({ store, startJob }, { id, note: "  -kollar  " })).resolves.toEqual({ jobId: "j" });
+    expect(startJob).toHaveBeenLastCalledWith("character-bank", "job.bankFix", ["bank", "fix", id, "--note=-kollar"]);
+    await startBankDrawingFix({ store, startJob }, { id, note: 5 });
+    expect(startJob).toHaveBeenLastCalledWith("character-bank", "job.bankFix", ["bank", "fix", id]);
+    await expect(startBankDrawingFix({ store, startJob }, {})).rejects.toMatchObject({ ysHttpStatus: 404 });
+    const release = await acquireLock(store, "character-bank");
+    await expect(startBankDrawingFix({ store, startJob }, { id })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    await release();
+    // Okunamayan kilit burada işi engellemez: CLI kendi kilidini alırken reddeder.
+    await store.put("episodes/character-bank/run.lock.json", new TextEncoder().encode("bozuk"));
+    await startBankDrawingFix({ store, startJob }, { id });
+    await store.delete("episodes/character-bank/run.lock.json");
+    await putJson(store, `library/vector/character/${id}.svg.json`, { check: { kind: "character", name: "Ada", recognizable: 9, passed: true } });
+    await expect(startBankDrawingFix({ store, startJob }, { id })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    expect(startJob).toHaveBeenCalledTimes(3);
   });
 
   it("bank add: ajan modeli seçimleri CLI'a geçer; boş seçim geçmez, bilinmeyen rol reddedilir", async () => {

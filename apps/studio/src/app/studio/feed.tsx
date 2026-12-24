@@ -87,6 +87,7 @@ function subOf(item: FeedItem, t: Translate, locale: string, now: number): strin
 function visualOf(item: FeedItem, t: Translate): JobCardVisual {
   if (item.card === "running") return { type: "progress", label: runLabel(item, t), ...(item.progress ? { value: item.progress.done / Math.max(1, item.progress.total) } : {}) };
   if (item.preview?.length) return { type: "text", lines: item.preview };
+  if (item.picture) return { type: "image", src: item.picture, href: item.href, name: item.title, contain: true, paper: true };
   const image = item.outputs.find((output) => output.media === "image");
   if (image) return { type: "image", src: `/api/assets/${image.key}`, href: resultHref(image.id), name: item.title, drag: { id: image.id, image: `/api/assets/${image.key}`, title: item.title } };
   const model = item.outputs.find((output) => output.media === "model3d");

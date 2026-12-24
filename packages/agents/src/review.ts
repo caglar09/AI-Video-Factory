@@ -2,6 +2,7 @@ import { VIEW_ISSUE_CODES, DRAFT_REVIEW, styleCraftBlock, customStyleBlock } fro
 import { z } from "zod";
 import { MOTION_REVIEW_POLICY } from "./motion-design.ts";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
+import { EXAMPLE_RULE } from "./vector.ts";
 
 /**
  * Üretim sonrası inceleme: render edilmiş çekim karelerine bakıp kusurları ve genel dersleri çıkarır.
@@ -336,6 +337,8 @@ export function assetGate(
     guess: AssetGuessOut;
     drawing: AgentImage;
     references?: AgentImage[];
+    /** Kullanıcının örnek görselleri: yalnız esin; sadakat bunlara göre verilmez, benzememek kusur sayılmaz. */
+    examples?: AgentImage[];
     media?: "vector" | "photo";
     signal?: AbortSignal;
     /** Kanalın sanat stili ve paleti: paletin dayattığı renk ve stilin basamaklı/eskiz çizgisi kusur sayılmasın. */
@@ -346,6 +349,7 @@ export function assetGate(
   deps?: AgentDeps,
 ): Promise<AgentResult<AssetGateOut & { issues?: ViewGateOut["issues"] }>> {
   const refs = input.references ?? [];
+  const examples = input.examples ?? [];
   const isPhoto = input.media === "photo";
   const view = isPhoto && input.kind === "character" && input.view ? input.view : undefined;
   const what =
@@ -367,7 +371,7 @@ The image is ${refs.length ? `the candidate photo after ${refs.length} reference
 Anatomy and posture must be right for what the subject IS: an animal stands in its natural posture on its real number of legs (a horse on four legs, never upright like a person), a vehicle has its wheels on the ground, a person has human proportions. A subject drawn in an impossible pose or body plan scores recognizable ≤4 even if you can tell what it is meant to be.
 Judge recognisability at the level a general viewer can: a niche identity (a specific job, person, model or era) only has to read as its general category WITH the described distinguishing features (a Pony Express rider reads as a young 1860s western rider with a mail bag; the guess "cowboy" is fine if those features are there).
 References come from a web search and can be wrong: ignore any reference that does not show the subject (a book page, an unrelated scene). If none of them shows the subject, or the subject is a generic kind rather than one specific real thing, fidelity is null.
-The asset is ${what}.${refs.length ? ` The first ${refs.length} image(s) are real reference photos/paintings of the subject; the LAST image is the drawing.` : " The image is the drawing."}`,
+The asset is ${what}.${refs.length ? ` The first ${refs.length} image(s) are real reference photos/paintings of the subject; the LAST image is the drawing.` : examples.length ? " The LAST image is the drawing." : " The image is the drawing."}${examples.length ? ` The ${examples.length} image(s) just before the drawing are the user's examples. ${EXAMPLE_RULE} Never score fidelity against them, never list a defect because the drawing does not look like them, and do not lower any score for that${refs.length ? "" : "; fidelity is null"}.` : ""}`,
       prompt: `Intended subject: ${input.name}
 Description: ${input.description}${view ? `\nIntended view: ${view}. List every problem of this view in issues; an empty list means the view is right.` : ""}
 A viewer who was NOT told the name looked at the drawing and said: "${input.guess.guess}" (confidence ${input.guess.confidence}/10). If that does not match the intended subject, recognizable must be low. If the drawing is a different KIND of thing than the original request (what a magazine cover shows instead of the magazine, a desk instead of a chair), recognizable is ≤3 however well it is drawn.${
@@ -375,7 +379,7 @@ A viewer who was NOT told the name looked at the drawing and said: "${input.gues
           ? `\nChannel art style: ${input.style.artStyle}. Palette: ${input.style.palette.join(", ")}. Colours forced by this palette (e.g. an all-blue blueprint look) and the style's own rendering (pixel stepping, sketchy or ink lines, flat fills) are NOT defects; when the palette cannot show the real colours, judge fidelity on shape, parts and proportions instead.`
           : ""
       }`,
-      images: [...refs, input.drawing],
+      images: [...refs, ...examples, input.drawing],
       signal: input.signal,
     },
     deps,
