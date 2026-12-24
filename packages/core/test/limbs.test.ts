@@ -65,8 +65,8 @@ describe("uzuv konturu (weldLimbs)", () => {
 
   it("omuz kontur kopyasını dış yan ve gövdenin dışı olarak iki kez serer; yan görünüşte kırpmaz", () => {
     const front = weld();
-    expect(front).toContain('<clipPath id="weld-clip-arm-l"><path d="M-400-400H140V1200H-400Z"/><path d="M140 356L180 276H800V1200H140Z"/></clipPath>');
-    expect(front).toContain('<clipPath id="weld-clip-arm-r"><path d="M800-400H260V1200H800Z"/><path d="M260 356L220 276H-400V1200H260Z"/></clipPath>');
+    expect(front).toContain('<clipPath id="weld-clip-arm-l"><path d="M-400 356H140L180 276H800V1200H-400Z"/></clipPath>');
+    expect(front).toContain('<clipPath id="weld-clip-arm-r"><path d="M800 356H260L220 276H-400V1200H800Z"/></clipPath>');
     // Gövdenin dışı ayrı kırpmadır (Chrome evenodd çocuklu birleşik kırpmayı yanlış çiziyor).
     expect(front).toContain('<clipPath id="weld-clip-arm-l-torso"><path clip-rule="evenodd" d="M1,1 L2,2 ZM-400-400H800V1200H-400Z"/></clipPath>');
     expect(front).toContain('id="weld-arm-l-torso"');

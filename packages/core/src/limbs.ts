@@ -140,20 +140,21 @@ function torsoOf(body: Node, from: Paint, transform = ""): { d: string; transfor
 const shape = (d: string, extra = ""): Node => ({ name: "path", attrs: `${extra} d="${d}"`, children: [] });
 
 /**
- * Kolun kontur kopyasının omuzda görünen bölgesi. Kontur yalnız "gövdenin üstünde, eklemin iç yanında ve koltuk
- * altından yukarıda" kalan yerde çizilmez: dış omuz eğrisi gövdenin omuz çizgisine değdiği noktaya kadar sürer (eskiden
- * eklemin x'inde dik kesiliyor, omuzda beyaz çentik kalıyordu). İki ayrı kırpma döner, ikisinin kopyası üst üste
- * serilir: dış yan + koltuk altının altı, ve gövdenin dışı. Tek clipPath'te birleştirilmez: Chrome evenodd çocuğu olan
- * birleşik kırpmayı yanlış çiziyor. Gövde yolu bulunamazsa yalnız ilki (düz kesik) kalır.
+ * Kolun kontur kopyasının omuzda görünen bölgesi. Gövdenin üstünde koltuk altından yukarıda çizgi yoktur: dış omuz
+ * eğrisi gövdenin omuz çizgisine değdiği noktaya kadar sürer (eskiden eklemin x'inde dik kesiliyor, omuzda beyaz çentik
+ * kalıyordu). İki ayrı kırpma döner, ikisinin kopyası üst üste serilir: kolla birlikte dönen "koltuk altının altı" ve
+ * gövdede sabit kalan "gövdenin dışı" (`weld-clip-arm-*-torso`; render kolun dönüşünü ters uygular, yoksa kol kalkınca
+ * göğüste sivri çentikler kalıyordu). Tek clipPath'te birleştirilmez: Chrome evenodd çocuğu olan birleşik kırpmayı
+ * yanlış çiziyor. Gövde yolu bulunamazsa eski düz kesik kalır (dış yan ve koltuk altının altı).
  */
 const shoulderClips = (x: number, y: number, torso: ReturnType<typeof torsoOf>): Node[][] => {
   const dir = x < 200 ? 1 : -1;
   const [far, out] = dir > 0 ? [800, -400] : [-400, 800];
   const armpit = y + ARMPIT;
-  const sides = [shape(`M${out}-400H${x}V1200H${out}Z`), shape(`M${x} ${armpit + TAPER.along}L${x + dir * TAPER.across} ${armpit - TAPER.along}H${far}V1200H${x}Z`)];
-  if (!torso) return [sides];
+  const slant = `${x} ${armpit + TAPER.along}L${x + dir * TAPER.across} ${armpit - TAPER.along}H${far}V1200`;
+  if (!torso) return [[shape(`M${out}-400H${x}V1200H${out}Z`), shape(`M${slant}H${x}Z`)]];
   const outside = shape(`${torso.d}M-400-400H800V1200H-400Z`, ` clip-rule="evenodd"${torso.transform ? ` transform="${torso.transform}"` : ""}`);
-  return [sides, [outside]];
+  return [[shape(`M${out} ${armpit + TAPER.along}H${x}L${x + dir * TAPER.across} ${armpit - TAPER.along}H${far}V1200H${out}Z`)], [outside]];
 };
 
 /**

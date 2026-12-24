@@ -382,6 +382,24 @@ describe("vektör sahne: karakter iskeleti", () => {
     }
   });
 
+  it("omzun gövde kırpması kolla dönmez: kolun dönüşümü ters sırayla geri alınır", () => {
+    const { c } = heroAt(150, { anims: [{ type: "wave", start: 0.4, end: 0.6 }] });
+    const css = c.querySelector("style")!.textContent!;
+    for (const k of ["arm-l", "arm-r"] as const) {
+      const [px, py] = RIG.pivots[k];
+      const n = "(-?[\\d.]+)";
+      const own = new RegExp(`#s1-0-${k}\\{transform:translate\\(${n}px, ${n}px\\) rotate\\(${n}deg\\) scale\\(${n}, ${n}\\)`).exec(css)!.slice(1).map(Number);
+      const undo = new RegExp(`#s1-0-weld-clip-${k}-torso\\{transform:scale\\(${n}, ${n}\\) rotate\\(${n}deg\\) translate\\(${n}px, ${n}px\\);transform-origin:${px}px ${py}px;transform-box:view-box\\}`).exec(css)!.slice(1).map(Number);
+      const [tx, ty, rotate, sx, sy] = own as [number, number, number, number, number];
+      expect(undo[0]).toBeCloseTo(1 / sx, 3);
+      expect(undo[1]).toBeCloseTo(1 / sy, 3);
+      expect(undo[2]).toBeCloseTo(-rotate, 1);
+      expect(undo[3]).toBeCloseTo(-tx, 1);
+      expect(undo[4]).toBeCloseTo(-ty, 1);
+    }
+    expect(css).not.toContain("weld-clip-forearm-l-torso");
+  });
+
   it("jestler pencerenin ortasında hedef poza ulaşır", () => {
     // Patlama jestleri (sevinç, el sallama, irkilme) kısa sürer: 2 sn'lik pencerenin ortası.
     const at = (type: string) => {
