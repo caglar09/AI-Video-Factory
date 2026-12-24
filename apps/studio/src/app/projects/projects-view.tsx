@@ -106,7 +106,7 @@ function Hero({ summary, pending, more, open }: { summary: ProjectSummary; pendi
   return (
     <div data-part="kaldigin-yer" className="flex flex-wrap overflow-hidden rounded-2xl border border-kit-line bg-kit-card">
       <div className="flex flex-[1_1_460px] flex-col"><Collage images={summary.images} cover={summary.cover} height={340} fill /></div>
-      <div className="box-border flex flex-[1_1_440px] flex-col gap-[18px] px-7 py-6 max-[1100px]:px-5">
+      <div className="box-border flex min-w-0 flex-[1_1_440px] flex-col gap-[18px] px-7 py-6 max-[1100px]:px-5">
         <div className="flex justify-between gap-3">
           <div className="min-w-0">
             <div className="text-kit-small text-kit-soft">{t("projects.hero.label")}</div>
