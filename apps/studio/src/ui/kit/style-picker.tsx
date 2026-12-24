@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { stylePacksFor, type VideoLook } from "@ys/core/look";
 import { STYLE_AUTO, STYLE_CUSTOM, STYLE_GROUPS, STYLE_PACKS, stylePackOf, type StyleGroup, type StylePack } from "@ys/core/styles";
 import { useI18n } from "../../app/locale-provider";
-import { translator, type Locale, type Translate } from "../../lib/i18n";
+import { translator, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
 import { STYLE_PREVIEWS } from "../../lib/style-previews";
 import { Dugme } from "./button";
 import { Pencere } from "./dialog";
@@ -17,25 +17,31 @@ export const NO_STYLE: StylePick = { stylePack: STYLE_AUTO };
 
 /** Kayıtlı kendi stili (GET /api/styles/custom kaydının ekranda gereken kısmı). */
 export interface CustomStyleOption { id: string; name: string; palette: readonly string[]; realistic?: boolean }
-/** Stil örneklerinin anahtarları (`loadStyleSamples`); olmayan pakette kart paletinden çizilir. */
-export type StyleSamples = Record<string, { character?: string; background?: string; figure?: string } | undefined>;
+/** Paket ya da kendi stilin olmayan kayıtlı bir değer (Kütüphane süzgeci: konuya göre, eski kimlikler). */
+export interface OtherStyleOption { stylePack: string; name: string }
+/** Seçim yokken: fotoğrafta "stil yok", videoda "konuya göre", süzgeçte "bütün stiller". */
+type NoneKind = "none" | "auto" | "any";
 
-/** Pencerede bir kart: hazır paket ya da kendi stilin, aynı biçimde. */
-interface Option { pick: StylePick; key: string; name: string; group?: StyleGroup; realistic: boolean; palette: readonly string[]; search: string; pack?: StylePack }
+/** Pencerede bir kart: hazır paket, kendi stilin ya da kayıtlı başka bir değer, aynı biçimde. */
+interface Option { pick: StylePick; key: string; name: string; group?: StyleGroup; realistic: boolean; palette: readonly string[]; search: string; pack?: StylePack; custom?: boolean }
 
-const keyOf = (pick: StylePick) => (pick.stylePack === STYLE_CUSTOM ? `custom:${pick.customStyleId}` : pick.stylePack);
+const keyOf = (pick: StylePick) => (pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack);
 /** Türkçe "ı/i" ve aksanlar aramada fark etmez: "gravur" "gravür"ü bulur. */
 export const foldText = (text: string) => text.toLocaleLowerCase("tr").replaceAll("ı", "i").normalize("NFD").replace(/\p{M}/gu, "");
 
-function optionsFor(packs: readonly StylePack[], customs: readonly CustomStyleOption[], t: Translate, other: Translate): Option[] {
+/** Hazır paketin resmi (`pnpm styles:previews` yazar); resmi olmayan pakette undefined. */
+export const stylePicture = (id: string): string | undefined => (STYLE_PREVIEWS[id] ? `/style-previews/${id}.jpg?v=${STYLE_PREVIEWS[id]}` : undefined);
+
+function optionsFor(packs: readonly StylePack[], customs: readonly CustomStyleOption[], others: readonly OtherStyleOption[], t: Translate, other: Translate, locale: Locale): Option[] {
   const groupWords = (group: StyleGroup) => [t(`tools.style.group.${group}`), other(`tools.style.group.${group}`), t(`tools.style.hint.${group}`), other(`tools.style.hint.${group}`)];
   return [
     ...customs.map((style) => ({
-      pick: { stylePack: STYLE_CUSTOM, customStyleId: style.id }, key: `custom:${style.id}`, name: style.name, realistic: Boolean(style.realistic), palette: style.palette,
+      pick: { stylePack: STYLE_CUSTOM, customStyleId: style.id }, key: `custom:${style.id}`, name: style.name, realistic: Boolean(style.realistic), palette: style.palette, custom: true,
       search: foldText([style.name, t("tools.style.custom"), other("tools.style.custom")].join(" ")),
     })),
+    ...others.map((item) => ({ pick: { stylePack: item.stylePack }, key: item.stylePack, name: item.name, realistic: false, palette: [], search: foldText(item.name) })),
     ...packs.map((pack) => ({
-      pick: { stylePack: pack.id }, key: pack.id, name: pack.name.tr, group: pack.group, realistic: Boolean(pack.realistic), palette: pack.palette, pack,
+      pick: { stylePack: pack.id }, key: pack.id, name: pack.name[locale], group: pack.group, realistic: Boolean(pack.realistic), palette: pack.palette, pack,
       search: foldText([pack.name.tr, pack.name.en, pack.suits, ...groupWords(pack.group)].join(" ")),
     })),
   ];
@@ -70,43 +76,23 @@ export function PaletteScene({ palette, className = "" }: { palette: readonly st
   );
 }
 
-const sampleSrc = (pack: string, kind: "character" | "background", key: string) => `/api/styles/${encodeURIComponent(pack)}/sample?kind=${kind}&v=${encodeURIComponent(key)}`;
-
-/** Kartın resmi: hareketli önizlemesi olanın karesi (üstüne gelince oynar), örneği olanın mekânı ve karakteri, yoksa paletten çizim. */
-function Thumb({ option, samples, playing }: { option: Option; samples?: StyleSamples; playing: boolean }) {
-  const id = option.pack?.id;
-  const motion = id ? STYLE_PREVIEWS[id] : undefined;
-  const keys = id ? samples?.[id] : undefined;
-  const box = "block h-[118px] w-full";
-  if (motion && id) {
-    return (
-      <span className={`relative ${box}`}>
-        <img src={`/style-previews/${id}.jpg?v=${motion.version}`} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
-        {playing && <video aria-hidden="true" src={`/style-previews/${id}.mp4?v=${motion.version}`} autoPlay muted loop playsInline className="absolute inset-0 size-full object-cover" />}
-      </span>
-    );
-  }
-  if (id && keys?.background) {
-    return (
-      <span className={`relative overflow-hidden ${box}`}>
-        <img src={sampleSrc(id, "background", keys.background)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
-        {keys.character && <img src={keys.figure ? `/api/assets/${keys.figure}` : sampleSrc(id, "character", keys.character)} alt="" loading="lazy" className="absolute bottom-[4%] left-1/2 h-[80%] -translate-x-1/2 object-contain" />}
-      </span>
-    );
-  }
-  return <PaletteScene palette={option.palette} className={box} />;
+/** Kartın resmi: hazır pakette kendi resmi; kendi stilinde (ve resmi olmayanda) paletten çizim. İkisi de 16:9, yer baştan ayrılır. */
+function Thumb({ option }: { option: Option }) {
+  const picture = option.pack && stylePicture(option.pack.id);
+  if (picture) return <img src={picture} alt="" loading="lazy" width={640} height={360} className="block aspect-video h-auto w-full bg-kit-card object-cover" />;
+  return <PaletteScene palette={option.palette} className="block aspect-video w-full" />;
 }
 
-const reducedMotion = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /** Seçimin adı ve alt satırı: satırda ve pencerenin altında aynı. */
-function describe(pick: StylePick, customs: readonly CustomStyleOption[], t: Translate, locale: Locale, noneKind: "none" | "auto"): { name: string; hint: string; palette: readonly string[]; pack?: StylePack } {
+function describe(pick: StylePick, customs: readonly CustomStyleOption[], others: readonly OtherStyleOption[], t: Translate, locale: Locale, noneKind: NoneKind): { name: string; hint: string; palette: readonly string[]; pack?: StylePack; other?: boolean } {
+  const known = others.find((item) => item.stylePack === keyOf(pick));
+  if (known) return { name: known.name, hint: "", palette: [], other: true };
   if (pick.stylePack === STYLE_CUSTOM) {
     const own = customs.find((style) => style.id === pick.customStyleId);
     return { name: own?.name ?? t("tools.style.custom"), hint: t("tools.style.customHint"), palette: own?.palette ?? [] };
   }
   const pack = stylePackOf(pick.stylePack);
-  if (!pack) return { name: t(`tools.style.${noneKind}`), hint: t(noneKind === "auto" ? "tools.style.autoHint" : "tools.style.noneHint"), palette: [] };
+  if (!pack) return { name: t(`tools.style.${noneKind}`), hint: t(`tools.style.${noneKind}Hint`), palette: [] };
   return { name: pack.name[locale], hint: t(`tools.style.hint.${pack.group}`), palette: pack.palette, pack };
 }
 
@@ -120,20 +106,27 @@ export interface StilPenceresiProps {
   sub?: string;
   /** Görünüme göre izinli stiller (§7.6); verilmezse hepsi. */
   look?: VideoLook;
-  /** Stilsiz devam edilebilir mi. Fotoğraf ve oyun varlığında "Stilsiz devam et", videoda "Stili konuya göre sen seç" (`noneKind: "auto"`). */
+  /**
+   * Stilsiz devam edilebilir mi. Fotoğraf ve oyun varlığında "Stilsiz devam et", videoda "Stili konuya göre sen seç"
+   * (`noneKind: "auto"`), süzgeçte "Stil süzgecini kaldır" (`"any"`, seçim `stylePack: ""`).
+   */
   allowNone?: boolean;
-  noneKind?: "none" | "auto";
+  noneKind?: NoneKind;
   customs?: readonly CustomStyleOption[];
   onCreated?: (style: CustomStyleOption) => void;
-  samples?: StyleSamples;
+  /** Kendi stilin kurulamayan yerde (karakter çizimi, süzgeç) false. */
+  canCreate?: boolean;
+  others?: readonly OtherStyleOption[];
   /** Test ve ölçüm için paket listesi; verilmezse STYLE_PACKS. Yeni paket yalnız listeye eklenerek pencerede çıkar. */
   packs?: readonly StylePack[];
 }
 
 /**
- * Stil penceresi (14. ekran, §4.14): arama (ad ve açıklama, iki dilde), sekiz süzgeç (gruplardan), dört kolon, altta seçili
- * stil. Karta basmak ön seçimdir; "Bu stili kullan" seçer ve kapatır. "Kapat", Esc ya da dışarı basmak seçimi değiştirmez,
- * odak açan düğmeye döner. Izgara tek Tab durağıdır, oklarla gezilir (yukarı ve aşağı bir satır).
+ * Stil penceresi (14. ekran, §4.14): stil seçilen her yerde aynı pencere. Arama (ad ve açıklama, iki dilde), sekiz süzgeç
+ * (gruplardan); "Hepsi"de kartlar grup başlıklarıyla ayrılır. Dört kolon, altta seçili stil. Karta basmak ön seçimdir;
+ * "Bu stili kullan" seçer ve kapatır. "Kapat", Esc ya da dışarı basmak seçimi değiştirmez, odak açan düğmeye döner.
+ * Izgara tek Tab durağıdır, oklarla gezilir (yukarı ve aşağı bir satır). Açılınca seçili kart görünür yere kayar.
+ * Açıklama üstüne gelince ve klavye odağında görünür; dokunmatik ekranda karttaki "i" düğmesiyle, seçmeden.
  */
 export function StilPenceresi(props: StilPenceresiProps) {
   return props.open ? <Acik {...props} /> : null;
@@ -147,32 +140,73 @@ function columnsOf(grid: HTMLElement): number {
   return tracks && tracks !== "none" ? tracks.split(/\s+/).length : COLUMNS;
 }
 
-function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], onCreated, samples, packs = STYLE_PACKS }: StilPenceresiProps) {
+/**
+ * Yukarı ve aşağı ok: her bölüm yeni satırdan başladığı için satırlar bölüm bölüm kurulur. Yan satır kısaysa o satırın
+ * sonuna gidilir; ilk satırın üstü ilk karta, son satırın altı son karta.
+ */
+function rowStep(sizes: readonly number[], at: number, columns: number, by: 1 | -1): number {
+  const rows: number[][] = [];
+  let next = 0;
+  for (const size of sizes) {
+    for (let left = size; left > 0; left -= columns) rows.push(Array.from({ length: Math.min(columns, left) }, () => next++));
+  }
+  const row = rows.findIndex((items) => items.includes(at));
+  const target = rows[row + by];
+  if (!target) return by < 0 ? 0 : next - 1;
+  return target[Math.min(rows[row]!.indexOf(at), target.length - 1)]!;
+}
+
+function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], onCreated, canCreate = true, others = [], packs = STYLE_PACKS }: StilPenceresiProps) {
   const { t, locale } = useI18n();
   // Arama iki dilde çalışsın diye öbür dilin sözlüğü de okunur.
   const other = useMemo(() => translator(locale === "tr" ? "en" : "tr"), [locale]);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<StyleGroup | "all">("all");
   const [chosen, setChosen] = useState<StylePick>(value);
-  const [playing, setPlaying] = useState<string>();
   const [cursor, setCursor] = useState<string>();
+  const [about, setAbout] = useState<string>();
   const [own, setOwn] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
-  const all = useMemo(() => optionsFor(stylePacksFor(look, packs), customs, t, other), [look, packs, customs, t, other]);
+  const uid = useId();
+  const all = optionsFor(stylePacksFor(look, packs), customs, others, t, other, locale);
   const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
-  const shown = all.filter((option) =>
-    (group === "all" || option.group === group || (group === "realistic" && !option.pack && option.realistic)) &&
-    words.every((word) => option.search.includes(word)));
+  const inGroup = (option: Option, g: StyleGroup) => option.group === g || (g === "realistic" && !option.pack && option.realistic);
+  const shown = all.filter((option) => (group === "all" || inGroup(option, group)) && words.every((word) => option.search.includes(word)));
+  // Bu yerde hiç stili olmayan grubun düğmesi gösterilmez.
+  const groups = STYLE_GROUPS.filter((g) => all.some((option) => inGroup(option, g)));
   const chosenKey = keyOf(chosen);
-  const showOwn = group === "all" && !query.trim();
-  const keys = [...(showOwn ? ["own"] : []), ...shown.map((option) => option.key)];
+  const showOwn = canCreate && group === "all" && !query.trim();
+  const lead = shown.filter((option) => !option.pack);
+  // "Hepsi"de: önce kendi stillerin, sonra gruplar süzgeç sırasıyla. Bir grup seçiliyken tek liste.
+  const sections = (group === "all"
+    ? [
+      { id: "lead", title: lead.some((option) => option.custom) ? t("tools.style.yours") : undefined, items: lead },
+      ...STYLE_GROUPS.map((g) => ({ id: g, title: t(`tools.style.group.${g}`), items: shown.filter((option) => option.group === g) })),
+    ]
+    : [{ id: group, title: undefined, items: shown }]
+  ).filter((section) => section.items.length > 0 || (section.id === "lead" && showOwn));
+  const sizes = sections.map((section) => section.items.length + (section.id === "lead" && showOwn ? 1 : 0));
+  const keys = sections.flatMap((section) => [...(section.id === "lead" && showOwn ? ["own"] : []), ...section.items.map((option) => option.key)]);
   const focusKey = cursor && keys.includes(cursor) ? cursor : keys.includes(chosenKey) ? chosenKey : keys[0];
-  const current = describe(chosen, customs, t, locale, noneKind);
+  const current = describe(chosen, customs, others, t, locale, noneKind);
 
-  const move = (event: KeyboardEvent<HTMLButtonElement>, at: number) => {
-    const columns = columnsOf(grid.current!);
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
-    const target = event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : step === undefined ? undefined : Math.min(keys.length - 1, Math.max(0, at + step));
+  // Açılışta seçili kart kaydırma alanının ortasına gelir (pencerenin kendisi kaymaz).
+  useEffect(() => {
+    const box = grid.current;
+    const on = box?.querySelector<HTMLElement>("[aria-pressed=true]")?.parentElement;
+    if (box && on) box.scrollTop = on.offsetTop - (box.clientHeight - on.offsetHeight) / 2;
+  }, []);
+
+  const move = (event: KeyboardEvent<HTMLButtonElement>, key: string) => {
+    const at = keys.indexOf(key);
+    const last = keys.length - 1;
+    const target = event.key === "Home" ? 0
+      : event.key === "End" ? last
+        : event.key === "ArrowRight" ? Math.min(last, at + 1)
+          : event.key === "ArrowLeft" ? Math.max(0, at - 1)
+            : event.key === "ArrowDown" ? rowStep(sizes, at, columnsOf(grid.current!), 1)
+              : event.key === "ArrowUp" ? rowStep(sizes, at, columnsOf(grid.current!), -1)
+                : undefined;
     if (target === undefined) return;
     event.preventDefault();
     setCursor(keys[target]!);
@@ -215,14 +249,14 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
         </label>
       )}
     >
-      <div role="group" aria-label={t("tools.style.filters")} data-part="stil-suzgeci" className="flex flex-wrap gap-2">
-        {(["all", ...STYLE_GROUPS] as const).map((g) => (
+      <div role="group" aria-label={t("tools.style.filters")} data-part="stil-suzgeci" className="no-scrollbar -m-1 flex flex-wrap gap-2 p-1 max-[639px]:flex-nowrap max-[639px]:overflow-x-auto">
+        {(["all", ...groups] as const).map((g) => (
           <button
             key={g}
             type="button"
             aria-pressed={group === g}
-            onClick={() => setGroup(g)}
-            className={`kit-focus min-h-9 cursor-pointer whitespace-nowrap rounded-[10px] border px-3.5 ${group === g ? "border-kit-accent bg-kit-selected text-kit-accent" : "border-kit-line bg-kit-card text-kit-soft hover:text-kit-text"}`}
+            onClick={() => { setGroup(g); grid.current!.scrollTop = 0; }}
+            className={`kit-focus min-h-9 flex-none cursor-pointer whitespace-nowrap rounded-[10px] border px-3.5 ${group === g ? "border-kit-accent bg-kit-selected text-kit-accent" : "border-kit-line bg-kit-card text-kit-soft hover:text-kit-text"}`}
           >
             {g === "all" ? t("tools.style.all") : t(`tools.style.group.${g}`)}
           </button>
@@ -234,44 +268,86 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
         role="group"
         aria-label={t("tools.style.list")}
         data-part="stil-kartlari"
-        className="grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 no-scrollbar content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2"
+        className="relative grid max-h-[min(640px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 no-scrollbar content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2 max-[639px]:max-h-[max(180px,calc(100dvh-440px))]"
       >
-        {showOwn && <button type="button" data-grid-item tabIndex={focusKey === "own" ? 0 : -1} onKeyDown={(event) => move(event, 0)} onClick={() => setOwn(true)} className="kit-focus min-h-[160px] rounded-[14px] border border-dashed border-kit-line text-kit-accent">+ {t("tools.own.title")}</button>}
         {shown.length === 0 && <p className="col-span-full py-10 text-center text-kit-soft">{t("tools.style.empty")}</p>}
-        {shown.map((option, at) => {
-          const on = option.key === chosenKey;
-          const name = option.pack ? option.pack.name[locale] : option.name;
-          return (
-            <button
-              key={option.key}
-              type="button"
-              data-style-option
-              data-grid-item
-              aria-pressed={on}
-              tabIndex={option.key === focusKey ? 0 : -1}
-              onClick={() => { setChosen(option.pick); setCursor(option.key); }}
-              onDoubleClick={() => use(option.pick)}
-              onKeyDown={(event) => move(event, at + (showOwn ? 1 : 0))}
-              onFocus={() => !reducedMotion() && setPlaying(option.key)}
-              onBlur={() => setPlaying(undefined)}
-              onMouseEnter={() => !reducedMotion() && setPlaying(option.key)}
-              onMouseLeave={() => setPlaying(undefined)}
-              className={`kit-focus relative cursor-pointer overflow-hidden rounded-[14px] bg-kit-field p-0 text-left -outline-offset-2! ${on ? "border-[3px] border-kit-accent" : "border border-kit-line hover:border-kit-line-strong"}`}
-            >
-              <Thumb option={option} samples={samples} playing={playing === option.key} />
-              <span className="block truncate px-3 py-2.5 font-medium">{name}</span>
-              {on && <span className="absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-full bg-kit-accent text-kit-on-accent"><TikSimgesi /></span>}
-            </button>
-          );
-        })}
+        {sections.map((section) => (
+          <Fragment key={section.id}>
+            {section.title && <h3 data-part="stil-grubu" className="col-span-full pt-1 text-kit-small font-semibold text-kit-soft">{section.title}</h3>}
+            {section.id === "lead" && showOwn && (
+              <button
+                type="button"
+                data-grid-item
+                tabIndex={focusKey === "own" ? 0 : -1}
+                onKeyDown={(event) => move(event, "own")}
+                onClick={() => setOwn(true)}
+                // Yanında kart yoksa ince bir satır; kendi stillerin varsa onların boyunda bir kart.
+                className={`kit-focus min-h-11 cursor-pointer rounded-[14px] border border-dashed border-kit-line text-kit-accent ${section.items.length ? "" : "col-span-full"}`}
+              >
+                + {t("tools.own.title")}
+              </button>
+            )}
+            {section.items.map((option) => {
+              const on = option.key === chosenKey;
+              const text = option.pack && STYLE_PREVIEWS[option.pack.id] ? t(`style-about.${option.pack.id}` as MessageKey) : undefined;
+              const textId = `${uid}-${option.key}`;
+              return (
+                <div key={option.key} className="group relative">
+                  <button
+                    type="button"
+                    data-style-option
+                    data-grid-item
+                    aria-pressed={on}
+                    aria-describedby={text ? textId : undefined}
+                    tabIndex={option.key === focusKey ? 0 : -1}
+                    onClick={() => { setChosen(option.pick); setCursor(option.key); setAbout(undefined); }}
+                    onDoubleClick={() => use(option.pick)}
+                    onKeyDown={(event) => move(event, option.key)}
+                    className={`peer kit-focus relative flex size-full cursor-pointer flex-col overflow-hidden rounded-[14px] bg-kit-field p-0 text-left -outline-offset-2! ${on ? "border-[3px] border-kit-accent" : "border border-kit-line hover:border-kit-line-strong"}`}
+                  >
+                    <Thumb option={option} />
+                    <span className={`flex min-h-11 items-center px-3 py-2 leading-5 font-medium max-[639px]:px-2.5 max-[639px]:text-kit-small ${text ? "[@media(any-pointer:coarse)]:pr-11" : ""}`}>
+                      <span className="line-clamp-2 [overflow-wrap:anywhere]">{option.name}</span>
+                    </span>
+                    {on && <span className="absolute top-2.5 right-2.5 flex size-7 items-center justify-center rounded-full bg-kit-accent text-kit-on-accent"><TikSimgesi /></span>}
+                  </button>
+                  {text && (
+                    <>
+                      <span
+                        id={textId}
+                        data-part="stil-aciklamasi"
+                        data-open={about === option.key || undefined}
+                        className="pointer-events-none absolute inset-x-0 top-0 flex aspect-video items-center overflow-hidden rounded-t-[14px] bg-black/85 px-2.5 py-1.5 text-[12px]/[15px] text-white opacity-0 group-hover:opacity-100 peer-focus-visible:opacity-100 data-open:opacity-100"
+                      >
+                        {text}
+                      </span>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        data-part="stil-bilgi"
+                        aria-label={t("tools.style.info", { name: option.name })}
+                        aria-expanded={about === option.key}
+                        aria-controls={textId}
+                        onClick={() => setAbout(about === option.key ? undefined : option.key)}
+                        className="kit-focus absolute right-0 bottom-0 hidden size-11 cursor-pointer items-center justify-center rounded-xl text-kit-soft [@media(any-pointer:coarse)]:flex"
+                      >
+                        <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-none stroke-current stroke-2"><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.01" strokeLinecap="round" /></svg>
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </Fragment>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-3 border-t border-kit-line pt-[18px]">
         <div className="min-w-0 flex-[1_1_260px]">
           <p className="text-[15px]/[22px] font-semibold">{current.name}</p>
           <p className="text-kit-small text-kit-soft">{current.hint}</p>
         </div>
-        {allowNone && <Dugme look="ghost" size={48} onClick={() => use(NO_STYLE)}>{t(noneKind === "auto" ? "tools.style.useAuto" : "tools.style.useNone")}</Dugme>}
-        <Dugme look="primary" size={48} disabled={!current.pack && chosen.stylePack !== STYLE_CUSTOM} onClick={() => use(chosen)}>{t("tools.style.use")}</Dugme>
+        {allowNone && <Dugme look="ghost" size={48} onClick={() => use(noneKind === "any" ? { stylePack: "" } : NO_STYLE)}>{t(noneKind === "auto" ? "tools.style.useAuto" : noneKind === "any" ? "tools.style.useAny" : "tools.style.useNone")}</Dugme>}
+        <Dugme look="primary" size={48} disabled={!current.pack && !current.other && chosen.stylePack !== STYLE_CUSTOM} onClick={() => use(chosen)}>{t("tools.style.use")}</Dugme>
       </div>
     </Pencere>
   );
@@ -281,7 +357,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
  * Seçili stil satırı (02 ve 04, 56×48 resim): ad, alt satır ve "Değiştir". "Değiştir" stil penceresini açar; pencere
  * kapanınca odak bu düğmeye döner. Stil yoksa satır "Stil yok" ya da videoda "Konuya göre seçilecek" der.
  */
-export function StilSatiri({ value, onChange, hint, part, cover, samples, ...dialog }: Omit<StilPenceresiProps, "open" | "onPick" | "onClose"> & {
+export function StilSatiri({ value, onChange, hint, part, cover, ...dialog }: Omit<StilPenceresiProps, "open" | "onPick" | "onClose"> & {
   onChange: (pick: StylePick) => void;
   /** Alt satır; verilmezse stilin grubuna göre ("Tarih anlatımları için uygun"). Projeden gelen stilde "Stil projeden geldi". */
   hint?: string;
@@ -293,11 +369,9 @@ export function StilSatiri({ value, onChange, hint, part, cover, samples, ...dia
   const [open, setOpen] = useState(false);
   const [created, setCreated] = useState<CustomStyleOption[]>([]);
   const customs = [...created, ...(dialog.customs ?? []).filter((style) => !created.some((item) => item.id === style.id))];
-  const current = describe(value, customs, t, locale, dialog.noneKind ?? "none");
-  const picker = <StilPenceresi {...dialog} samples={samples} customs={customs} onCreated={(style) => { setCreated((list) => [style, ...list]); dialog.onCreated?.(style); }} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />;
-  const preview = current.pack && STYLE_PREVIEWS[current.pack.id]
-    ? `/style-previews/${current.pack.id}.jpg?v=${STYLE_PREVIEWS[current.pack.id]!.version}`
-    : current.pack && samples?.[current.pack.id]?.background ? sampleSrc(current.pack.id, "background", samples[current.pack.id]!.background!) : undefined;
+  const current = describe(value, customs, dialog.others ?? [], t, locale, dialog.noneKind ?? "none");
+  const picker = <StilPenceresi {...dialog} customs={customs} onCreated={(style) => { setCreated((list) => [style, ...list]); dialog.onCreated?.(style); }} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />;
+  const preview = current.pack && stylePicture(current.pack.id);
   if (cover) {
     return (
       <div data-part={part ?? "stil-kapagi"}>
@@ -316,7 +390,7 @@ export function StilSatiri({ value, onChange, hint, part, cover, samples, ...dia
   return (
     <div data-part={part ?? "stil-satiri"} className="flex items-center gap-3 rounded-[14px] bg-kit-field p-2.5">
       <span className="h-12 w-14 flex-none overflow-hidden rounded-[10px] bg-kit-card">
-        {current.pack && STYLE_PREVIEWS[current.pack.id]
+        {preview
           ? <img src={preview} alt="" className="size-full object-cover" />
           : current.palette.length > 0 && <PaletteScene palette={current.palette} className="block size-full" />}
       </span>

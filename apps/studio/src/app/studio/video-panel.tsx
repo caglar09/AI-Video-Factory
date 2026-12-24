@@ -7,7 +7,6 @@ import { Secenek } from "../../ui/kit/choice-group";
 import type { Failure } from "../../ui/kit/failure-line";
 import { KaynakSimgesi } from "../../ui/kit/icons";
 import type { RefItem } from "../../ui/kit/reference-drop";
-import type { StyleSamples } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { useI18n } from "../locale-provider";
 import type { StartedWork } from "./photo-panel";
@@ -25,7 +24,6 @@ export interface VideoPanelProps {
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
   choices: VideoChoices;
-  samples?: StyleSamples;
   prefill?: VideoPrefill;
   /** Adresle gelen dolgu uygulandı; görünüm adresten bir kerelik sorguları siler. */
   onPrefilled?: () => void;
@@ -40,7 +38,7 @@ const NONE: readonly RefItem[] = [];
 const without = (files: VideoValues["files"], sent: VideoValues["files"]) => files.filter((file) => !sent.some(({ key }) => key === file.key));
 
 /** Video paneli (04): dört kaynak tek panelde ve tek taslakta; eski dört formun istek gövdesi aynen korunur (§5.1, §5.2). */
-export function VideoPanel({ project, projects, characters, choices, samples, prefill, onPrefilled, onStarted, onClose }: VideoPanelProps) {
+export function VideoPanel({ project, projects, characters, choices, prefill, onPrefilled, onStarted, onClose }: VideoPanelProps) {
   const { t, locale } = useI18n();
   const current = projects.find((candidate) => candidate.id === project);
   const defaults = useMemo(() => videoDefaults(current, characters), [current, characters]);
@@ -150,7 +148,7 @@ export function VideoPanel({ project, projects, characters, choices, samples, pr
         />
       </Satir>
       {missing && <p role="status" className="text-kit-small text-kit-soft">{t("video-panel.who.missing")}</p>}
-      {topic && <KonuAlanlari {...fields} project={current} characters={characters} choices={choices} samples={samples} estimates={estimates} />}
+      {topic && <KonuAlanlari {...fields} project={current} characters={characters} choices={choices} estimates={estimates} />}
       {values.source === "footage" && <CekimAlanlari {...fields} project={project} incoming={incoming} onIncomingTaken={() => setIncoming(NONE)} onBusy={onBusy} />}
       {values.source === "youtube" && <YoutubeAlanlari {...fields} rights={rights} onRights={setRights} />}
       {values.source === "motion" && <FilmAlanlari {...fields} project={project} onBusy={onBusy} />}

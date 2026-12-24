@@ -118,7 +118,6 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
         type={type}
         projects={data.projects}
         characters={data.characters}
-        samples={data.samples}
         video={data.video}
         feed={feed}
         now={Date.now()}
@@ -137,7 +136,6 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
         type={type}
         projects={data.projects}
         characters={data.characters}
-        samples={data.samples}
         video={data.video}
         feed={feed}
         now={Date.now()}
@@ -161,7 +159,6 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
       type={type}
       projects={data.projects}
       characters={data.characters}
-      samples={data.samples}
       video={data.video}
       feed={feed}
       now={Date.now()}

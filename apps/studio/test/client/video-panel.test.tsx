@@ -41,7 +41,7 @@ describe("video panelinin istek gövdesi", () => {
     type("Stil notu", "sıcak ışık");
     type("Seri", "Kuleler");
     fireEvent.click(button("Değiştir"));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Kara film/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Kara film (noir)" }));
     fireEvent.click(button("Bu stili kullan"));
     await waitFor(() => expect(screen.getAllByRole("option", { name: "Kling" }).length).toBeGreaterThan(0));
     type("Hareketli çekimi yapan model", "fal:kling");

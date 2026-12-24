@@ -219,11 +219,10 @@ describe("sayfalar", () => {
   const props = <T,>(element: unknown) => (element as ReactElement<T>).props;
   const args = (id: string, query?: Record<string, string>) => ({ params: Promise.resolve({ id }), ...(query ? { searchParams: Promise.resolve(query) } : {}) });
 
-  it("07: veri, stil seçenekleri, dönüş isteği ve uyarı ekrana verilir; olmayan karakter bulunamadı", async () => {
+  it("07: veri, dönüş isteği ve uyarı ekrana verilir; olmayan karakter bulunamadı", async () => {
     const { id } = await characters.create({ name: "Mira", description: "" });
-    const plain = props<{ build: CharacterBuild; packs: unknown[]; ret?: unknown; notice?: string; extras: ReactElement<{ usageUrl: string }> }>(await DetailPage(args(id)));
+    const plain = props<{ build: CharacterBuild; ret?: unknown; notice?: string; extras: ReactElement<{ usageUrl: string }> }>(await DetailPage(args(id)));
     expect(plain.build.id).toBe(id);
-    expect(plain.packs.length).toBeGreaterThan(0);
     expect(plain.ret).toBeUndefined();
     expect(plain.notice).toBeUndefined();
     expect(plain.extras.props.usageUrl).toBe(`/api/characters/studio/${id}/usage`);

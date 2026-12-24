@@ -2,7 +2,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { dashboardErrorDetails, dashboardErrorSummary } from "../../src/lib/dashboard-error.ts";
-import { characterStylePackOptions } from "../../src/lib/character-style-packs.ts";
 import { WorkErrorDetails } from "../../src/ui/work-error-details.tsx";
 
 afterEach(cleanup);
@@ -44,12 +43,5 @@ describe("hata özetleri ve ayrıntıları", () => {
     expect(error.textContent).not.toContain("bearer-secret");
     expect(error.className).toContain("whitespace-pre-wrap");
     expect(error.className).toContain("break-words");
-  });
-
-  it("uses the selected locale for character style pack names", () => {
-    const trPacks = characterStylePackOptions("tr");
-    const enPacks = characterStylePackOptions("en");
-    expect(trPacks.find((item) => item.id === "flat-explainer")?.name).not.toBe(enPacks.find((item) => item.id === "flat-explainer")?.name);
-    expect(enPacks.every((item) => item.name.length > 0)).toBe(true);
   });
 });

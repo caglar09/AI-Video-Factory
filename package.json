@@ -23,7 +23,7 @@
     "intent:preview": "tsx scripts/preview-intent.ts",
     "research:preview": "tsx scripts/preview-research.ts",
     "motion:styles:preview": "tsx scripts/preview-style-craft.ts",
-    "motion:styles:install": "tsx scripts/install-style-previews.ts",
+    "styles:previews": "tsx scripts/install-style-previews.ts",
     "motion:hyperframes:export": "tsx scripts/export-hyperframes-motion.ts",
     "studio": "pnpm --filter @ys/studio dev",
     "studio:build": "pnpm --filter @ys/studio build",

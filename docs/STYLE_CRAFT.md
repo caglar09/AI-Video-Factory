@@ -33,12 +33,7 @@ pnpm.cmd motion:styles:preview out/paper-poster --poster-only --render
 
 The same message-to-server sequence is rendered in the three original materials from editable JSON timelines and procedural SVG assets, without AI or paid media calls. Default output includes sampled JPEGs, scene boundaries and a repeated timestamp after backwards seeking. --render also writes three silent 8-second MP4s using a generated silence track. These are development comparisons, not narrated production episodes. Output is ignored under out/. The existing render lock serializes Chrome work.
 
-The Studio gallery includes the three local 8-second, silent MP4 previews and their posters. Only the selected video is mounted, with playback controls and no autoplay. Other packs retain their still-image samples. Rebuild and install the procedural previews with:
-
-~~~powershell
-pnpm.cmd motion:styles:preview out/style-craft --render
-pnpm.cmd motion:styles:install out/style-craft
-~~~
+Studio's style window does not use these videos. It shows one committed picture per pack; `pnpm styles:previews <folder>` installs them (see `apps/studio/public/style-previews/README.md`).
 
 ## Reference-image custom styles
 

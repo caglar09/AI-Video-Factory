@@ -78,8 +78,8 @@ painting, Greek black-figure, Anatolian kilim, ink wash, manga screentone, techn
 doodle, plus four 3D-look packs (soft 3D, claymation, vinyl toy, low-poly): in vector mode their characters
 are real 3D figures built in code with three.js (matte, clay, glossy or faceted surface; a cheap agent reads
 the approved drawing and picks skin, hair, beard, glasses, clothes and build), they keep every puppet pose,
-gesture and talking mouth, and they turn to profile while walking; rendering stays free. The concept step, the
-character bank and the style gallery show the figure itself (a preview rendered locally), marked 3D. Rooms and
+gesture and talking mouth, and they turn to profile while walking; rendering stays free. The concept step and the
+character bank show the figure itself (a preview rendered locally), marked 3D. Rooms and
 objects in those packs get their volume from SVG gradients, highlights and contact shadows. In image/video
 modes the packs ask for real 3D renders.
 
@@ -87,10 +87,14 @@ In *Automatic* mode a cheap agent picks the pack that fits the topic; you can al
 choose *Custom* to let the art director design freely. A pack fixes the colours, drawing rules and line style,
 so all episodes in a pack look as if the same hand made them. Run `pnpm ys styles` to list them.
 
-The Video tool's style window shows the same character and room drawn in each pack; click one to choose
-it. The samples come from episodes already drawn in that pack, and `pnpm ys styles samples [pack...]` draws
-the missing ones with the real designer and quality gate (Claude, about $0.2–0.3 per pack). Each sample
-character also joins the character bank as a presenter in that style.
+Every place in Studio where a style is chosen opens the same style window: one picture per pack, grouped by
+category, with a name search and a short description on hover, keyboard focus or the *i* button on touch
+screens. The picture only shows the look; the drawings of an episode are made by the designer.
+
+`pnpm ys styles samples [pack...]` draws one character and one room in each pack with the real designer and
+quality gate (Claude, about $0.2–0.3 per pack), or takes them from episodes already drawn in that pack. The
+character stop shows the sample of the chosen pack, and each sample character joins the character bank as a
+presenter in that style.
 
 Packs also carry a texture that the renderer lays over every vector scene in code (paper, watercolour, chalk,
 halftone, engraving hatching, film grain, scanlines), so they differ by more than colour. In the watercolour

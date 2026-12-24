@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { loadCharacterBuild } from "../../../lib/character-build";
-import { characterStylePackOptions } from "../../../lib/character-style-packs";
 import { getI18n } from "../../../lib/locale";
 import { readReturn } from "../../../lib/return-to";
 import { CharacterExtras } from "./character-extras";
@@ -18,7 +17,6 @@ export default async function CharacterPage({ params, searchParams }: { params: 
     <LooksView
       build={build}
       ret={readReturn(query)}
-      packs={characterStylePackOptions(locale)}
       notice={query.referenceFailed ? "referenceFailed" : undefined}
       extras={<CharacterExtras build={build} usageUrl={`/api/characters/studio/${encodeURIComponent(id)}/usage`} />}
     />

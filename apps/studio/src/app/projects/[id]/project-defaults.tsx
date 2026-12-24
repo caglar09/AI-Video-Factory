@@ -7,7 +7,7 @@ import type { VideoProjectDefaults } from "@ys/core";
 import { VIDEO_LANGS } from "../../studio/video-values";
 import { VOICES } from "../../../lib/voices";
 import { TikSimgesi } from "../../../ui/kit/icons";
-import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
 
 import type { ProjectCharacter } from "../../../lib/project-screen";
@@ -16,8 +16,8 @@ type Character = Pick<ProjectCharacter, "id" | "name" | "image" | "status">;
 type Values = { style: string; characters: string[]; lang: string; voiceId: string; aspect: string; look: string };
 type Field = keyof Values;
 
-export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, picked, samples, defaults, customs, newCharacterHref }: {
-  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; picked?: string; samples?: StyleSamples; defaults?: VideoProjectDefaults; customs?: readonly CustomStyleOption[]; newCharacterHref?: string;
+export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, picked, defaults, customs, newCharacterHref }: {
+  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; picked?: string; defaults?: VideoProjectDefaults; customs?: readonly CustomStyleOption[]; newCharacterHref?: string;
 }) {
   const { t, locale } = useI18n();
   const initial: Values = { style: stylePackId ?? "", characters: characterIds ?? [], lang: defaults?.lang ?? "", voiceId: defaults?.voiceId ?? "__unset", aspect: defaults?.aspect ?? "", look: defaults?.look ?? "" };
@@ -65,7 +65,7 @@ export function ProjectDefaults({ projectId, stylePackId, characterIds, characte
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const own = customStyleIdOf(values.style);
   return <section className="min-w-0 overflow-hidden rounded-[20px] border border-kit-line bg-kit-card" aria-label={t("projects.defaults.title")}>
-    <div role="group" aria-label={t("projects.defaults.style")}><StilSatiri cover={{ note: t(values.style ? "projects.defaults.note" : "projects.defaults.noneNote"), action: t("projects.defaults.changeStyle") }} value={{ stylePack: own ? STYLE_CUSTOM : values.style || STYLE_AUTO, customStyleId: own }} customs={customs} onChange={(pick) => change("style", pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} samples={samples} /></div>
+    <div role="group" aria-label={t("projects.defaults.style")}><StilSatiri cover={{ note: t(values.style ? "projects.defaults.note" : "projects.defaults.noneNote"), action: t("projects.defaults.changeStyle") }} value={{ stylePack: own ? STYLE_CUSTOM : values.style || STYLE_AUTO, customStyleId: own }} customs={customs} onChange={(pick) => change("style", pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} /></div>
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[22px] p-5">
       <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-2 flex w-full justify-between gap-2"><span className="font-medium">{t("projects.defaults.cast")}</span><span className="text-kit-soft">{t("projects.defaults.castNote")}</span></legend>

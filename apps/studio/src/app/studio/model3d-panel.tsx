@@ -9,7 +9,7 @@ import type { Failure } from "../../ui/kit/failure-line";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, postJson, isProjectStyle } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
@@ -32,7 +32,6 @@ export interface Model3dPanelProps {
   project?: string;
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
-  samples?: StyleSamples;
   prefill?: Model3dPrefill;
   onPrefilled?: () => void;
   onStarted: (work: StartedWork) => void;
@@ -40,7 +39,7 @@ export interface Model3dPanelProps {
 }
 
 /** 3D model paneli (04): nesne tarifi ve isteğe bağlı renk fotoğrafı; stil, karakter rengi ve model Gelişmiş'te. */
-export function Model3dPanel({ project, projects, characters, samples, prefill, onPrefilled, onStarted, onClose }: Model3dPanelProps) {
+export function Model3dPanel({ project, projects, characters, prefill, onPrefilled, onStarted, onClose }: Model3dPanelProps) {
   const { t } = useI18n();
   const current = projects.find((p) => p.id === project);
   const defaults = useMemo<Model3dValues>(() => ({
@@ -112,7 +111,6 @@ export function Model3dPanel({ project, projects, characters, samples, prefill, 
           onChange={(pick) => set({ style: pick.stylePack })}
           allowNone
           noneKind="none"
-          samples={samples}
           hint={isProjectStyle(current, values.style) ? t("tools.style.fromProject") : undefined}
         />
         <SecimKutusu label={t("panels.model3d.character")} value={characterId} onChange={(id) => set({ characterId: id })}>

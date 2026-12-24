@@ -19,7 +19,7 @@ import { ModelSecici } from "../../ui/kit/model-select";
 import { HareketSecici } from "../../ui/kit/motion-choice";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type StylePick, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri, type StylePick } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { useI18n } from "../locale-provider";
 import type { StudioCharacter, StudioProject, VideoChoices, VideoValues } from "./types";
@@ -39,12 +39,11 @@ export interface TopicProps extends FieldProps {
   project?: StudioProject;
   characters: readonly StudioCharacter[];
   choices: VideoChoices;
-  samples?: StyleSamples;
   estimates?: VideoEstimates;
 }
 
 /** Kaynak "Bir konu": eski yeni video formunun bütün alanları yeni yerlerinde (§5.1). */
-export function KonuAlanlari({ values, set, project, characters, choices, samples, estimates }: TopicProps) {
+export function KonuAlanlari({ values, set, project, characters, choices, estimates }: TopicProps) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const motion = motionOf(values);
@@ -119,7 +118,6 @@ export function KonuAlanlari({ values, set, project, characters, choices, sample
         noneKind="auto"
         customs={choices.customs}
         onCreated={() => router.refresh()}
-        samples={samples}
         hint={styleHint}
       />
       <GelismisBolum summary={values.model ? t("video-panel.summary.model", { name: values.model }) : t("video-panel.summary.auto")} part="gelismis">

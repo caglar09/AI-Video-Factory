@@ -20,7 +20,7 @@ import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
@@ -75,7 +75,6 @@ export interface PhotoPanelProps {
   project?: string;
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
-  samples?: StyleSamples;
   customs?: readonly CustomStyleOption[];
   prefill?: PhotoPrefill;
   /** Adresle gelen dolgu uygulandı; görünüm adresten bir kerelik sorguları siler. */
@@ -88,7 +87,7 @@ export interface PhotoPanelProps {
 interface PhotoEstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[] }
 
 /** Fotoğraf paneli (02, 04): eski foto formunun bütün alanları yeni yerlerinde (§5.3), taslak tarayıcıda saklanır. */
-export function PhotoPanel({ project, projects, characters, samples, customs, prefill, onPrefilled, onStarted, onClose }: PhotoPanelProps) {
+export function PhotoPanel({ project, projects, characters, customs, prefill, onPrefilled, onStarted, onClose }: PhotoPanelProps) {
   const { t } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -336,7 +335,6 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
         onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleChosen: true, ...(pick.stylePack === STYLE_AUTO ? { styleLock: false } : {}) })}
         allowNone
         noneKind="none"
-        samples={samples}
         hint={own ? t("tools.style.fromCharacter") : isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 

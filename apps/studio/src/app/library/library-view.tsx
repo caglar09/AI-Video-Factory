@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import { libraryParams } from "../../lib/library-query";
 import { LIBRARY_KINDS, LIBRARY_SORTS, NO_PROJECT, type LibraryData, type LibraryEntry, type LibraryKind, type LibraryOptions, type LibraryQuery } from "../../lib/library-types";
 import { libraryHref, studioHref, toolHref } from "../../lib/routes";
@@ -12,6 +13,7 @@ import { AramaSimgesi, TikSimgesi } from "../../ui/kit/icons";
 import { Menu } from "../../ui/kit/menu";
 import { CiktiKarti } from "../../ui/kit/output-card";
 import { SecimKutusu } from "../../ui/kit/select-box";
+import { StilSatiri } from "../../ui/kit/style-picker";
 import { Bildirim } from "../../ui/kit/toast";
 import type { KitAction } from "../../ui/kit/button";
 import { useI18n } from "../locale-provider";
@@ -451,6 +453,8 @@ function FilterDialog({ query, options, onClose, onApply }: { query: LibraryQuer
   const { t } = useI18n();
   const [draft, setDraft] = useState<Partial<LibraryQuery>>({ character: query.character, style: query.style, series: query.series, from: query.from, to: query.to, uploads: query.uploads, views: query.views });
   const set = (changes: Partial<LibraryQuery>) => setDraft((old) => ({ ...old, ...changes }));
+  // Adresten gelen, artık listede olmayan stil de pencerede görünür.
+  const styles = [...new Set([...options.styles, ...(query.style ? [query.style] : [])])];
   const clean = (value: string) => value || undefined;
   const date = "kit-focus min-h-12 w-full rounded-xl border border-kit-line bg-kit-field px-3 text-kit-text [color-scheme:dark]";
   return (
@@ -460,10 +464,19 @@ function FilterDialog({ query, options, onClose, onApply }: { query: LibraryQuer
           <option value="">{t("library-view.filter.any")}</option>
           {options.characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
         </SecimKutusu>
-        <SecimKutusu label={t("library-view.filter.style")} value={draft.style ?? ""} onChange={(value) => set({ style: clean(value) })}>
-          <option value="">{t("library-view.filter.any")}</option>
-          {options.styles.map((style) => <option key={style} value={style}>{style}</option>)}
-        </SecimKutusu>
+        <div role="group" aria-label={t("library-view.filter.style")} className="flex flex-col gap-1">
+          <span className="text-kit-small text-kit-soft">{t("library-view.filter.style")}</span>
+          {/* Pencerede yalnız Kütüphane'de geçen stiller var; paket olmayan kayıtlı değerler de seçilebilir. */}
+          <StilSatiri
+            value={{ stylePack: draft.style ?? "" }}
+            onChange={(pick) => set({ style: clean(pick.stylePack) })}
+            packs={STYLE_PACKS.filter((pack) => styles.includes(pack.id))}
+            others={styles.filter((style) => !stylePackOf(style)).map((style) => ({ stylePack: style, name: style === STYLE_AUTO ? t("common.auto") : style === STYLE_CUSTOM ? t("tools.style.custom") : style }))}
+            canCreate={false}
+            allowNone
+            noneKind="any"
+          />
+        </div>
         {(options.series.length > 0 || draft.series) && (
           <SecimKutusu label={t("library-view.filter.series")} value={draft.series ?? ""} onChange={(value) => set({ series: clean(value) })}>
             <option value="">{t("library-view.filter.any")}</option>

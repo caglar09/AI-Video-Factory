@@ -1,28 +1,26 @@
 import "server-only";
 import { cardSlotsOf, drawingKeyOf, isCardApproved, isCardShaky, isCardUsable, isDrawnCharacter, type GalleryItem } from "@ys/core";
 import { STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
-import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, loadStyleSamples, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
+import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
 import type { StudioCharacter, StudioDrawing, StudioProject, VideoChoices } from "../app/studio/types";
 import type { RefItem } from "../ui/kit/reference-drop";
-import type { StyleSamples } from "../ui/kit/style-picker";
 import type { Locale } from "./i18n";
 import { scanJobsCached } from "./jobs-hub";
 import { repo, store } from "./server";
 
 /**
- * Stüdyo'nun sunucu verisi: seçicideki projeler ve varsayılanları, karakter kutuları (kart durumu, §7.8) ve stil örnekleri.
+ * Stüdyo'nun sunucu verisi: seçicideki projeler ve varsayılanları, karakter kutuları (kart durumu, §7.8).
  * Karakter kutusunun durumu kartından ve süren ya da hata veren karakter işinden çıkar. `video`, video panelinin
  * seçimleridir: kaydedilmiş kendi stilleri ve seriler.
  */
-export async function loadStudioData(locale: Locale): Promise<{ projects: StudioProject[]; characters: StudioCharacter[]; samples: StyleSamples; video: VideoChoices; refOf: (id: string) => RefItem | undefined }> {
+export async function loadStudioData(locale: Locale): Promise<{ projects: StudioProject[]; characters: StudioCharacter[]; video: VideoChoices; refOf: (id: string) => RefItem | undefined }> {
   const storage = store();
   const characterRepo = new CharacterRepository(storage);
-  const [scan, records, list, gallery, samples, library, styles, episodes] = await Promise.all([
+  const [scan, records, list, gallery, library, styles, episodes] = await Promise.all([
     scanJobsCached(locale),
     new ProjectRepo(storage).list(),
     characterRepo.list().catch(() => []),
     listGallery(storage).catch(() => [] as GalleryItem[]),
-    loadStyleSamples(storage).catch(() => ({})),
     listLibraryCharacters(storage).catch(() => []),
     listCustomStyles(storage).catch(() => []),
     repo().summaries().catch(() => ({ episodes: [] })),
@@ -85,5 +83,5 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     customs: styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, ...(recipe.realistic ? { realistic: true } : {}) })),
     series: summarizeSeries(episodes.episodes.filter((episode) => episode.input.topic !== "render demo")),
   };
-  return { projects, characters, samples, video, refOf };
+  return { projects, characters, video, refOf };
 }
