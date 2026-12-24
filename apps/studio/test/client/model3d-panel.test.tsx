@@ -9,7 +9,7 @@ import { json, renderIn } from "./fixtures.tsx";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 
 const ID = "00000001-0000-4000-8000-000000000000";
-const base: Model3dValues = { prompt: "", refs: [], style: "auto", characterId: "", designModel: "" };
+const base: Model3dValues = { prompt: "", refs: [], style: "auto", characterId: "", designModel: "", customStyleId: "" };
 
 let reply: () => Response | Promise<Response>;
 let api: ReturnType<typeof vi.fn>;
@@ -37,11 +37,37 @@ const submit = () => act(async () => { fireEvent.click(screen.getByRole("button"
 describe("model3dInput", () => {
   it("yalnız seçilen alanlar gider", () => {
     expect(model3dInput({ ...base, prompt: " Tabure " })).toEqual({ prompt: "Tabure" });
-    expect(model3dInput({ prompt: "Tabure", refs: [{ id: ID, image: `/api/assets/gallery/blobs/${"a".repeat(64)}.png` }], style: "pixel", characterId: "mira", designModel: "claude-haiku-5-5" })).toEqual({ prompt: "Tabure", stylePackId: "pixel", characterId: "mira", referenceItemId: ID, agentModels: { "model3d-designer": "claude-haiku-5-5" } });
+    expect(model3dInput({ prompt: "Tabure", refs: [{ id: ID, image: `/api/assets/gallery/blobs/${"a".repeat(64)}.png` }], style: "pixel", customStyleId: "", characterId: "mira", designModel: "claude-haiku-5-5" })).toEqual({ prompt: "Tabure", stylePackId: "pixel", characterId: "mira", referenceItemId: ID, agentModels: { "model3d-designer": "claude-haiku-5-5" } });
   });
 });
 
 describe("3D model paneli", () => {
+  const OWN = "a".repeat(32);
+  const customs = [{ id: OWN, name: "Benim stilim", palette: ["#112233", "#445566", "#778899"] }];
+  const own = { id: "p1", name: "P", defaultStylePackId: "custom", defaultCustomStyleId: OWN };
+  const describeObject = () => fireEvent.change(screen.getByLabelText("Hangi nesne?"), { target: { value: "Tabure" } });
+
+  it("stil penceresinden seçilen kendi stil işe gider", async () => {
+    panel({ customs });
+    describeObject();
+    fireEvent.click(screen.getByText("Gelişmiş"));
+    fireEvent.click(screen.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(screen.getByRole("button", { name: /Benim stilim/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+    await submit();
+    expect(posts()[0]![1].input).toEqual({ prompt: "Tabure", customStyleId: OWN });
+  });
+
+  it("projenin kendi stili ön seçilir", async () => {
+    panel({ project: "p1", projects: [own], customs });
+    describeObject();
+    fireEvent.click(screen.getByText("Gelişmiş"));
+    expect(screen.getByText("Benim stilim")).toBeTruthy();
+    expect(screen.getByText("Stil projeden geldi")).toBeTruthy();
+    await submit();
+    expect(posts()[0]![1].input).toEqual({ prompt: "Tabure", customStyleId: OWN });
+  });
+
   it("tarifsiz gönderilmez; projesiz iş açılır", async () => {
     const onStarted = vi.fn();
     panel({ onStarted });

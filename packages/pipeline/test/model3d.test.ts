@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isLocalizedError, Model3dWorkInput, STYLE_PACKS, type Model3dRecipe } from "@ys/core";
+import { isLocalizedError, Model3dWorkInput, paperPosterRecipe, STYLE_PACKS, type Model3dRecipe } from "@ys/core";
 import type { Model3dPlanInput } from "@ys/agents";
 import { FsAssetStore } from "@ys/storage";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
@@ -10,6 +10,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import sharp from "sharp";
 import { buildModel3dScene, disposeModel3dScene, exportModel3dGlb, isValidGlb } from "../src/model3d-glb.ts";
 import { Model3dWorkModule } from "../src/model3d.ts";
+import { customStylePrompt, saveCustomStyle } from "../src/custom-styles.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 
 const designAgent = vi.hoisted(() => vi.fn(async (input: { prompt: string }, _deps?: unknown, hooks?: { onResult?: (result: unknown) => Promise<void> | void }) => {
@@ -183,6 +184,69 @@ describe("Model3dWorkModule", () => {
     await new ProjectRepo(s).saveWork(characterWork);
     await runWork(s, characterWork, Model3dWorkModule({ store: s, planModel }), { only: "build" });
     expect((await listGallery(s, { kind: "model3d", projectId: project.id })).find((item) => item.source.workId === characterWork.id)?.characterIds).toEqual(["mina"]);
+  });
+
+  it("sends the user's own style to the designer, over the character's style", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Own style");
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const { CharacterRepository } = await import("../src/characters.ts");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue coat", stylePack: STYLE_PACKS[0]!.id, artStyle: "soft clay" });
+    const recipe = await designAgent({ prompt: "Stool" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const work = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Stool", customStyleId: saved.id, characterId: character.id }));
+
+    await runWork(s, work, Model3dWorkModule({ store: s, planModel }), { until: "build" });
+
+    expect(planModel.mock.calls[0]![0]).toEqual({ prompt: "Stool", styleName: saved.recipe.name, artStyle: customStylePrompt(saved.recipe), palette: saved.recipe.palette });
+    const [item] = await listGallery(s, { kind: "model3d", projectId: project.id });
+    expect(item!.stylePack).toBeUndefined();
+  });
+
+  it("keeps the picked colours over the own style's palette, in the style text too", async () => {
+    const s = store();
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const recipe = await designAgent({ prompt: "Stool" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const work = await makeWork(s, { prompt: "Stool", customStyleId: saved.id, paletteColors: ["#ffaa00"] });
+
+    await runWork(s, work, Model3dWorkModule({ store: s, planModel }), { only: "plan" });
+
+    expect(planModel.mock.calls[0]![0]).toMatchObject({ palette: ["#ffaa00"], artStyle: customStylePrompt({ ...saved.recipe, palette: ["#ffaa00"] }) });
+  });
+
+  it("does not take the reference picture's style pack when an own style is picked", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Own style and photo");
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 210, g: 42, b: 18 } } }).png().toBuffer());
+    const photoWork = await repo.createWork(project.id, "photo", {});
+    const photo = await addGalleryItem(s, png, { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photoWork.id, stage: "generate" }, stylePack: STYLE_PACKS[0]!.id, characterIds: [], tags: [] });
+    const recipe = await designAgent({ prompt: "Stool" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const work = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Stool", customStyleId: saved.id, referenceItemId: photo.id }));
+
+    await runWork(s, work, Model3dWorkModule({ store: s, planModel }), { until: "build" });
+
+    expect(planModel.mock.calls[0]![0]).toMatchObject({ styleName: saved.recipe.name, palette: ["#d22a12"] });
+    expect((await listGallery(s, { kind: "model3d", projectId: project.id }))[0]!.stylePack).toBeUndefined();
+  });
+
+  it("stops before the designer when the own style is gone, but still builds a planned recipe", async () => {
+    const s = store();
+    const recipe = await designAgent({ prompt: "Stool" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const mod = Model3dWorkModule({ store: s, planModel });
+    const work = await makeWork(s, { prompt: "Stool", customStyleId: "f".repeat(32) });
+
+    await expect(runWork(s, work, mod, { until: "build" })).rejects.toMatchObject({ text: { key: "err.model3d.stylePack" } });
+    expect(planModel).not.toHaveBeenCalled();
+
+    const planned = await makeWork(s, { prompt: "Stool", customStyleId: "f".repeat(32), model3dRecipe: recipe });
+    await runWork(s, planned, mod, { until: "build" });
+    expect(planned.input.model3dOutput).toBeDefined();
   });
 
   it("uses character style metadata and rejects missing or non-image palette references", async () => {

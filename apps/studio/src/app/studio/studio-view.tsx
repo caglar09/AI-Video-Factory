@@ -201,7 +201,7 @@ export function StudioView({ tool: firstTool, project: firstProject, type: first
       )}
       {tool === "model3d" && (
         <div className={PANEL}>
-          <Model3dPanel key={`${model3d.key}`} project={project} projects={projects} characters={characters} prefill={model3d.value} onPrefilled={() => prefilled("model3d")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <Model3dPanel key={`${model3d.key}`} project={project} projects={projects} characters={characters} customs={video.customs} prefill={model3d.value} onPrefilled={() => prefilled("model3d")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       <div className={`flex min-w-0 flex-[999_1_560px] flex-col ${welcome ? "gap-7 px-10 pt-6 pb-12 max-[700px]:px-4" : "gap-[18px] px-6 pt-5 pb-8 max-[700px]:px-4"}`}>

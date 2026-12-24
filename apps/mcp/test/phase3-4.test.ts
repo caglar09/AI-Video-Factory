@@ -378,6 +378,13 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(modelCreated.isError).not.toBe(true);
       const modelWorkId = (modelCreated.structuredContent as { workId: string }).workId;
 
+      const ownStyled = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "model3d", projectId: project.id, prompt: "Own crate", customStyleId: "a".repeat(32) },
+      });
+      const ownWorkId = (ownStyled.structuredContent as { workId: string }).workId;
+      expect((await projectRepo.getWork(project.id, ownWorkId))!.input.customStyleId).toBe("a".repeat(32));
+
       const glb = await exportModel3dGlb({
         title: "Crate",
         summary: "Crate",

@@ -192,6 +192,7 @@ export interface Model3dValues extends Record<string, unknown> {
   prompt: string;
   refs: RefItem[];
   style: string;
+  customStyleId: string;
   characterId: string;
   designModel: string;
 }

@@ -70,6 +70,8 @@ export type Model3dRecipe = z.infer<typeof Model3dRecipe>;
 export const Model3dWorkInput = z.object({
   prompt: z.string().trim().min(1).max(MODEL3D_LIMITS.maxPromptLength),
   stylePackId: z.string().trim().min(1).optional(),
+  /** Kullanıcının kendi stili; hazır paketin ve karakter stilinin önüne geçer. */
+  customStyleId: z.string().min(1).optional(),
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   referenceItemId: z.string().min(1).optional(),
   paletteColors: z.array(z.string().regex(HEX_COLOR)).max(8).optional(),

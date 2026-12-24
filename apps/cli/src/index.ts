@@ -91,7 +91,7 @@ Komutlar:
   character accept <proje> <iş> --slot id           Kusurlu görünümü olduğu gibi kabul eder
   character approve <proje> <iş>                    Kartı onaylar (eksik setle de; önden görünüm şart)
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
-  model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
+  model3d new <proje> --prompt "..." [--style-pack <id> | --custom-style-id id] [--approve]
   model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
   game-asset new <proje> --asset-name "iksir" --style "piksel sanat" | --custom-style-id id [--max-cost-usd 2] [--count 30] [--dry-run]
   game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
@@ -570,7 +570,7 @@ async function main(): Promise<void> {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && !state) throw new Error(`3D model işi bulunamadı: ${workId}`);
       if (state && state.kind !== "model3d") throw new Error("Bu iş 3D model işi değil");
-      const input = Model3dWorkInput.parse(state?.input ?? { prompt: values.prompt, stylePackId: values["style-pack"] });
+      const input = Model3dWorkInput.parse(state?.input ?? { prompt: values.prompt, stylePackId: values["style-pack"], customStyleId: values["custom-style-id"] });
       const work = state ?? await repo.createWork(projectId, "model3d", input);
       await ensurePreviewApproved(repo, work as Parameters<typeof ensurePreviewApproved>[1], approveFlag);
       const agentDeps = await model3dAgentDependencies(store, ledger, work.id, console.error);

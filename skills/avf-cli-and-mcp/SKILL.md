@@ -63,7 +63,7 @@ pnpm ys character select|views|redraw|add-view|accept|approve <project> <work> [
 pnpm ys character edit <character-id> [--name "…"] [--desc "…"]   # rename / re-describe; drawn pictures stay
 pnpm ys game-asset new <project> --asset-name "…" --style "…" [--max-cost-usd 2] [--count 30 --dry-run]
 pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
-pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
+pnpm ys model3d new <project> --prompt "…" [--style-pack id | --custom-style-id id] [--approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank fix <drawing> [--note "…"]; bank mascot <id> --series "S" [--remove]
 pnpm ys library [--backfill]
 pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget; a service with no price needs --allow-unpriced <provider-id> (--budget does not cover it)

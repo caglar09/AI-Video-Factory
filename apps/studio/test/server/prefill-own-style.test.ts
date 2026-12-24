@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { characterValuesOf, gameAssetValuesOf, photoValuesOf } from "../../src/app/studio/prefill.ts";
+import { characterValuesOf, gameAssetValuesOf, model3dValuesOf, photoValuesOf } from "../../src/app/studio/prefill.ts";
 
 describe("character record's own style", () => {
   const id = "c".repeat(32);
@@ -21,6 +21,7 @@ describe("redoing a work made with an own style", () => {
   const own = { style: "custom", customStyleId: id };
   it("fills every panel with that style", () => {
     expect(photoValuesOf({ customStyleId: id }, () => undefined)).toMatchObject(own);
+    expect(model3dValuesOf({ customStyleId: id }, () => undefined)).toMatchObject(own);
     expect(gameAssetValuesOf({ customStyleId: id })).toMatchObject({ ...own, styleText: "" });
     expect(characterValuesOf({ customStyleId: id }, { name: "Mira", description: "", stylePack: "flat-explainer" }, () => undefined)).toMatchObject(own);
   });
