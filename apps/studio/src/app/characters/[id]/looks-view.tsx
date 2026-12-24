@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CHARACTER_SLOT_LIMITS } from "@ys/core";
@@ -12,7 +13,7 @@ import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Pencere } from "../../../ui/kit/dialog";
 import { useI18n } from "../../locale-provider";
 import { Alan, FIELD } from "../../studio/panel-common";
-import { createWork, postTo, resumeWork, useActions, workAction, type WorkRef } from "./actions";
+import { createWork, deleteTo, postTo, resumeWork, useActions, workAction, type WorkRef } from "./actions";
 import { CharacterShell } from "./character-shell";
 import { EditDialog } from "./edit-dialog";
 
@@ -97,6 +98,11 @@ export function LooksView({ build, ret, packs, notice, extras }: {
   const open = build.boxes.find((box) => box.slotId === opened);
   const target = build.boxes.find((box) => box.slotId === redrawing);
   const shown = build.boxes.filter((box) => box.itemId || box.requested || redraws.queued.has(box.slotId));
+  /** Çizim karakterinde fotoğraf görünümü varsa ayrı başlık altında durur. */
+  const look = build.hasCard || Boolean(build.work);
+  /** Onaylanmamış görünümde yeni resim isteyen (ücretli olabilen) düğmeler gösterilmez. */
+  const confirmed = !build.photoConfirm;
+  const [removing, setRemoving] = useState(false);
 
   return (
     <CharacterShell build={build} active="approve" ret={ret}>
@@ -104,7 +110,19 @@ export function LooksView({ build, ret, packs, notice, extras }: {
         <Summary build={build} packs={packs} />
         <div data-part="gorunumler" className="flex min-w-0 flex-[999_1_560px] flex-col gap-7">
           {notice === "referenceFailed" && <p role="alert" className="text-kit-red">{t("characters.referenceFailed")}</p>}
-          <Banner build={build} ret={ret} redraw={redraws.request} />
+          {build.drawnOnly && <Drawn build={build} ret={ret} />}
+          {build.drawnOnly && look && (
+            <div className="flex flex-col gap-1">
+              <h2 className="text-[19px]/7 font-semibold">{t("character-build.drawn.look")}</h2>
+              {!confirmed && (
+                <p className="text-kit-soft">
+                  {t("character-build.drawn.confirmFirst")}{" "}
+                  <Link href={keepReturn(characterBuildHref(build.id, "main"), ret)} className="kit-focus text-kit-accent underline">{t("character-build.drawn.confirmLink")}</Link>
+                </p>
+              )}
+            </div>
+          )}
+          {(!build.drawnOnly || look) && <Banner build={build} ret={ret} redraw={redraws.request} />}
           {redraws.error && <p role="alert" className="text-kit-red">{redraws.error}</p>}
           {build.usable && [...FIXED_GROUPS.map((g) => g.group), "custom" as const].map((group) => {
             const boxes = shown.filter((box) => box.group === group);
@@ -114,27 +132,29 @@ export function LooksView({ build, ret, packs, notice, extras }: {
                 <h2 className="font-semibold">{t(`character-build.group.${group}`)}</h2>
                 <ul className="grid grid-cols-4 gap-3 max-[700px]:grid-cols-2">
                   {boxes.map((box) => (
-                    <Look key={box.slotId} box={box} running={running} queued={redraws.queued.has(box.slotId)} onOpen={() => setOpened(box.slotId)} onRedraw={() => setRedrawing(box.slotId)} />
+                    <Look key={box.slotId} box={box} running={running} queued={redraws.queued.has(box.slotId)} onOpen={() => setOpened(box.slotId)} onRedraw={confirmed ? () => setRedrawing(box.slotId) : undefined} />
                   ))}
                 </ul>
               </section>
             );
           })}
           <div className="flex flex-wrap items-center gap-2.5">
-            {(build.usable || build.vector === "ready") && <Dugme look={build.usable && !build.approved ? "secondary" : "primary"} href={toolHref("video", { characterId: build.id })}>{t("character-build.use.video")}</Dugme>}
+            {!build.drawnOnly && (build.usable || build.vector === "ready") && <Dugme look={build.usable && !build.approved ? "secondary" : "primary"} href={toolHref("video", { characterId: build.id })}>{t("character-build.use.video")}</Dugme>}
             {build.usable && (
               <>
                 <Dugme href={toolHref("photo", { characterId: build.id })}>{t("character-build.use.photo")}</Dugme>
                 <Dugme look="ghost" href={toolHref("game-asset", { characterId: build.id })}>{t("character-build.use.gameAsset")}</Dugme>
                 <Dugme look="ghost" href={toolHref("model3d", { characterId: build.id })}>{t("character-build.use.model3d")}</Dugme>
-                <Dugme look="ghost" onClick={() => setAdding(true)}>{t("character-build.add.button")}</Dugme>
+                {confirmed && <Dugme look="ghost" onClick={() => setAdding(true)}>{t("character-build.add.button")}</Dugme>}
               </>
             )}
+            {build.drawnOnly && look && <Dugme look="ghost" disabled={running} onClick={() => setRemoving(true)}>{t("character-build.drawn.remove")}</Dugme>}
           </div>
         </div>
       </div>
       {extras && <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-6 pb-10 max-[1100px]:px-4">{extras}</div>}
-      {open && <LookDialog build={build} box={open} redrawable={open.slotId !== "front" && !redraws.queued.has(open.slotId) && !(running && open.requested)} onClose={() => setOpened(undefined)} onRedraw={() => { setOpened(undefined); setRedrawing(open.slotId); }} />}
+      {removing && <RemoveDialog build={build} onClose={() => setRemoving(false)} />}
+      {open && <LookDialog build={build} box={open} redrawable={confirmed && open.slotId !== "front" && !redraws.queued.has(open.slotId) && !(running && open.requested)} onClose={() => setOpened(undefined)} onRedraw={() => { setOpened(undefined); setRedrawing(open.slotId); }} />}
       {target && (
         <RedrawDialog
           name={boxName(target, t)}
@@ -155,7 +175,9 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
   const [choosing, setChoosing] = useState(false);
   const photo = !build.usable ? (["character-build.card.noMain", "none"] as const) : build.approved ? (["character-build.card.ready", "ready"] as const) : (["character-build.card.afterApproval", "waiting"] as const);
   const drawn = build.vector === "ready" ? (["character-build.card.ready", "ready"] as const) : build.vector === "drawing" ? (["character-build.card.drawingNow", "waiting"] as const) : (["character-build.card.noDrawing", "none"] as const);
-  const rows = [["character-build.card.photo", photo], ["character-build.card.animation", photo], ["character-build.card.gameAsset", photo], ["character-build.card.drawn", drawn]] as const;
+  // Çizim karakterinde fotoğraf görünümü isteğe bağlıdır: yokluğu eksik sayılmaz.
+  const optional = build.drawnOnly && !build.hasCard ? (["character-build.card.noPhoto", "none"] as const) : photo;
+  const rows = [["character-build.card.photo", optional], ["character-build.card.animation", optional], ["character-build.card.gameAsset", optional], ["character-build.card.drawn", drawn]] as const;
   return (
     <div data-part="karakter-ozeti" className="flex max-w-[360px] flex-[1_1_320px] flex-col gap-4 rounded-[18px] border border-kit-line bg-kit-card p-5 max-[800px]:max-w-none">
       {build.image
@@ -217,6 +239,41 @@ function Panel({ title, children }: { title: string; children?: ReactNode }) {
   );
 }
 
+/** Çizim karakteri: karakter çizimidir; fotoğraf görünümü ayrı ve ikincil bir seçimdir. */
+function Drawn({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
+  const { t } = useI18n();
+  const change = toolHref("character", { kind: "video", name: build.name, description: build.description, pack: build.stylePack, lineStyle: build.lineStyle, role: build.role });
+  return (
+    <div data-part="cizim-paneli" className="flex flex-col gap-3">
+      <Panel title={t("character-build.drawn.title")}>{t("character-build.drawn.sub")}</Panel>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <Dugme look="primary" size={48} href={toolHref("video", { characterId: build.id })}>{t("character-build.use.video")}</Dugme>
+        <Dugme look="ghost" href={change}>{t("character-build.drawn.change")}</Dugme>
+        {!build.hasCard && !build.work && <Dugme look="secondary" href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("character-build.drawn.make")}</Dugme>}
+      </div>
+    </div>
+  );
+}
+
+/** Fotoğraf görünümü kaldırılır: kimlik kartı ayrılır, bekleyen iş kapanır; çizim ve galeri kalır. */
+function RemoveDialog({ build, onClose }: { build: CharacterBuild; onClose: () => void }) {
+  const { t } = useI18n();
+  const { busy, error, run } = useActions();
+  const remove = async () => {
+    if (await run(() => deleteTo(`/api/characters/studio/${encodeURIComponent(build.id)}/identity-card`))) onClose();
+  };
+  return (
+    <Pencere open onClose={onClose} title={t("character-build.drawn.removeTitle")} part="gorunum-kaldirma">
+      <p>{t("character-build.drawn.removeText")}</p>
+      {error && <p role="alert" className="text-kit-red">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Dugme look="ghost" onClick={onClose}>{t("character-build.edit.cancel")}</Dugme>
+        <Dugme look="primary" busy={busy} onClick={() => void remove()}>{t("character-build.drawn.removeConfirm")}</Dugme>
+      </div>
+    </Pencere>
+  );
+}
+
 /** Üstteki bant: ana resim yoksa oraya yönlendirir; çizim sürerken ilerleme; sonra onay ya da hata. */
 function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnRequest; redraw: (request: Redraw) => void }) {
   const { t } = useI18n();
@@ -252,6 +309,16 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   );
 
   if (!build.usable) {
+    // Çizim karakterinde yarım kalan fotoğraf görünümü ana eylem olmaz.
+    if (build.drawnOnly) {
+      return (
+        <>
+          {notices}
+          <p className="text-kit-soft">{t("character-build.drawn.unfinished")}</p>
+          <div><Dugme href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("character-build.step.main")}</Dugme></div>
+        </>
+      );
+    }
     return (
       <>
         {notices}
@@ -267,7 +334,7 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   const onlyLeft = build.approved && missing.map((box) => box.slotId).join() === "left";
   // İşler ekranından gelen kullanıcı: iş bir seçim bekliyorsa o adıma buradan geçilir.
   const pending = work?.gate === "views" || work?.gate === "main" ? work.gate : undefined;
-  const redrawAll = flagged.length > 0 && (
+  const redrawAll = !build.photoConfirm && flagged.length > 0 && (
     <Dugme size={48} onClick={() => redraw({ slots: flagged.map((box) => box.slotId) })}>
       {t(flagged.every((box) => box.group === "pose") ? "character-build.page.redrawPoses" : "character-build.page.redrawFlagged", { n: flagged.length })}
     </Dugme>
@@ -293,9 +360,9 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
           {warned && !build.approved && <p role="alert" className="text-kit-accent">{t("character-build.page.missing", { n: missing.length })}</p>}
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {pending && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, pending), ret)}>{t(`character-build.step.${pending}`)}</Dugme>}
+          {pending && !build.photoConfirm && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, pending), ret)}>{t(`character-build.step.${pending}`)}</Dugme>}
           {redrawAll}
-          {onlyLeft && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("character-build.page.addLeft")}</Dugme>}
+          {onlyLeft && !build.photoConfirm && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("character-build.page.addLeft")}</Dugme>}
           {!build.approved && (
             <Dugme look="primary" size={48} busy={actions.busy} onClick={() => void approve()}>
               {warned ? t("character-build.page.approveAnyway") : ret ? t(`character-build.approveReturn.${returnKind(ret)}`) : t("character-build.page.approve")}
@@ -307,7 +374,7 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   );
 }
 
-function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; running: boolean; queued: boolean; onOpen: () => void; onRedraw: () => void }) {
+function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; running: boolean; queued: boolean; onOpen: () => void; onRedraw?: () => void }) {
   const { t } = useI18n();
   const name = boxName(box, t);
   const drawing = running && box.requested;
@@ -328,7 +395,7 @@ function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; runnin
           {isFlagged(box) && <p className="text-kit-tiny text-kit-red">{box.reasons.join(", ")}</p>}
           {box.accepted && <p className="text-kit-tiny text-kit-soft">{t("character-build.box.accepted")}</p>}
         </div>
-        {box.slotId !== "front" && box.itemId && (
+        {onRedraw && box.slotId !== "front" && box.itemId && (
           <button type="button" aria-label={t("character-build.box.redraw", { name })} onClick={onRedraw} disabled={queued || drawing} className="kit-focus flex size-10 flex-none cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text disabled:cursor-not-allowed disabled:opacity-40">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 5v4h-4M20 12a8 8 0 0 1-14 5l-2-2M4 19v-4h4" /></svg>
           </button>

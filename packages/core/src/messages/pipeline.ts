@@ -630,6 +630,12 @@ export const PIPELINE_MESSAGES = {
   "err.character.badSlot": { tr: "Geçersiz görünüm: {slot}", en: "Invalid view: {slot}" },
   "err.character.notCandidate": { tr: "Bu resim ana resim adaylarından biri değil: {id}", en: "This picture is not one of the main picture candidates: {id}" },
   "err.character.mainFirst": { tr: "Önce ana resmi seç", en: "Pick the main picture first" },
+  "err.character.photoLookUnconfirmed": {
+    tr: "{name} bir çizim karakteri. Fotoğraf görünümü resim servisiyle üretilir ve ücretli olabilir; önce onayla: Stüdyo'da karakter sayfasındaki \"Fotoğraf görünümü oluştur\", CLI'da --photo-look drawing|realistic, MCP'de photoLook alanı.",
+    en: "{name} is a drawn character. A photo look is made by an image service and may cost money; confirm it first: \"Make a photo look\" on the character page in Studio, --photo-look drawing|realistic in the CLI, or the photoLook field in MCP.",
+  },
+  "err.character.photoLookRemoved": { tr: "Bu işin fotoğraf görünümü kaldırıldı. Yenisini karakter sayfasından başlat.", en: "The photo look of this job was removed. Start a new one from the character page." },
+  "err.character.photoLookDrawingOnly": { tr: "Bu yalnız çizim karakterlerinde yapılır", en: "This applies to drawn characters only" },
   "err.character.frontRedraw": { tr: "Önden görünüm ana resimdir; yeniden çizmek için yeni aday iste", en: "The front view is the main picture; ask for new candidates to redraw it" },
   "err.character.slotMissing": { tr: "Bu görünüm kartta yok: {slot}", en: "This view is not on the card: {slot}" },
   "err.character.customLimit": { tr: "En çok {max} özel görünüm eklenebilir", en: "You can add at most {max} custom views" },

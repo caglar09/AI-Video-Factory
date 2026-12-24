@@ -23,6 +23,11 @@ export const resumeWork = (work: WorkRef): Promise<unknown> => post(works(work.p
 export const workAction = <T = unknown>(work: WorkRef, body: Record<string, unknown>): Promise<T> =>
   post<T>(`${works(work.projectId)}/${encodeURIComponent(work.id)}`, body);
 export const postTo = <T = unknown>(url: string, body: unknown): Promise<T> => post<T>(url, body);
+export async function deleteTo(url: string): Promise<void> {
+  // Vekil yazma isteklerinde JSON türü ister.
+  const response = await fetch(url, { method: "DELETE", headers: { "content-type": "application/json" } });
+  if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: string }).error ?? String(response.status));
+}
 
 /** Aynı anda tek eylem; bitince sayfa verisi yenilenir, hata tek cümleyle gösterilir. */
 export function useActions() {

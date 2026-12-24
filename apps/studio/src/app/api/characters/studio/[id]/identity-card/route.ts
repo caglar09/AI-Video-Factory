@@ -1,5 +1,5 @@
 import { approveCard, cardSlotsOf, isCardUsable, isLocalizedError, LocalizedError, missingSlots, msg } from "@ys/core";
-import { CharacterRepository, characterWorkRunning, settleCharacterReviews } from "@ys/pipeline/light";
+import { CharacterRepository, characterWorkRunning, removePhotoLook, settleCharacterReviews } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
 import { getJob, store } from "../../../../../../lib/server";
 import { listGallery } from "@ys/pipeline/light";
@@ -42,5 +42,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   } catch (error) {
     const notFound = isLocalizedError(error) && error.text.key === "err.character.invalidId";
     return errorResponse(req, error, notFound ? 404 : (error as { ysHttpStatus?: number }).ysHttpStatus ?? 400);
+  }
+}
+
+/** "Fotoğraf görünümünü kaldır": kimlik kartı ayrılır, bekleyen işi kapanır; çizim, karakter ve galeri kalır. */
+export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const { id } = await ctx.params;
+  try {
+    return Response.json(await removePhotoLook(store(), id, { isBusy: async (workId) => getJob(workId)?.status === "running" }));
+  } catch (error) {
+    return errorResponse(req, error, (error as { ysHttpStatus?: number }).ysHttpStatus ?? 500);
   }
 }

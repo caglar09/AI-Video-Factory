@@ -1,5 +1,5 @@
 import "server-only";
-import { cardSlotsOf, CharacterWorkInput, formatText, isCardApproved, isCardUsable, type CharacterCardSlot } from "@ys/core";
+import { cardSlotsOf, CharacterWorkInput, drawingKeyOf, formatText, isCardApproved, isCardUsable, isDrawnCharacter, PhotoLook, type CharacterCardSlot } from "@ys/core";
 import {
   attemptsKey, CHARACTER_BANK_ID, CharacterRepository, libraryIdOf, listGallery, listLibraryCharacters, liveLockForKey,
   ProjectRepo, readAttempts, sameSeries, summarizeSeries, workStatus, type WorkState,
@@ -17,7 +17,8 @@ async function characterWork(id: string): Promise<{ work: WorkState; status: Ret
   const projects = new ProjectRepo(storage);
   const found: WorkState[] = [];
   for (const project of await projects.list()) {
-    for (const work of await projects.listWorks(project.id)) if (work.kind === "character" && work.input.characterId === id) found.push(work);
+    // Kaldırılan fotoğraf görünümünün kapatılan işi sayılmaz.
+    for (const work of await projects.listWorks(project.id)) if (work.kind === "character" && work.input.characterId === id && !work.input.detachedAt) found.push(work);
   }
   let newest: { work: WorkState; status: ReturnType<typeof workStatus> } | undefined;
   for (const work of found.sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
@@ -98,13 +99,14 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   const candidateIds = [...new Set([...(input?.mainCandidates ?? []), ...(frontId ? [frontId] : [])])];
   const candidates = candidateIds.flatMap((itemId) => (keyOf.has(itemId) ? [{ itemId, image: keyOf.get(itemId)! }] : []));
 
-  const vectorKey = character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
+  const vectorKey = drawingKeyOf(character);
   const legacy = library.find((item) => item.key === vectorKey);
   const bank = getJob(CHARACTER_BANK_ID);
   const drawingHere = bank?.bankForm?.characterId === id;
   const vector = vectorKey ? "ready" : drawingHere && bank!.status === "running" ? "drawing" : "none";
   const photoKey = character.referenceItemIds[0] ? keyOf.get(character.referenceItemIds[0]) : undefined;
-  const image = frontKey ?? vectorKey ?? photoKey;
+  const drawnOnly = isDrawnCharacter(character);
+  const image = drawnOnly ? vectorKey : frontKey ?? vectorKey ?? photoKey;
 
   const known = [...summarizeSeries(episodes.episodes).map((s) => s.name), ...library.flatMap((item) => item.mascotOf)];
   const series = legacy?.mascotOf ?? [];
@@ -113,12 +115,16 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   return {
     id, name: character.name, description: character.description, distinctive: character.distinctive,
     ...(character.stylePack ? { stylePack: character.stylePack } : {}),
+    ...(character.lineStyle ? { lineStyle: character.lineStyle } : {}),
+    ...(legacy?.role ? { role: legacy.role } : {}),
+    drawnOnly,
+    photoConfirm: drawnOnly && !PhotoLook.safeParse(found?.work.input.photoLook).success,
     boxes, candidates,
     ...(front ? { front } : {}),
     ...(found ? { work: await describeWork(found, input, (input?.mainCandidates ?? []).length, usable, locale) } : {}),
     hasCard: Boolean(card), usable, approved: isCardApproved(card),
     ...(image ? { image } : {}),
-    drawn: Boolean(image && !frontKey && image === vectorKey),
+    drawn: Boolean(image && image === vectorKey),
     vector,
     ...(vector === "none" && drawingHere && bank!.status === "error" ? { drawingError: true } : {}),
     ...(legacy && vectorKey ? { libraryId: libraryIdOf(vectorKey) } : {}),

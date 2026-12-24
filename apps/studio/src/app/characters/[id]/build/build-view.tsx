@@ -19,6 +19,7 @@ import { createWork, resumeWork, useActions, workAction, type WorkRef } from "..
 import { CharacterShell } from "../character-shell";
 import { EditDialog } from "../edit-dialog";
 import { LookIcon } from "../look-icons";
+import { PhotoConfirm } from "./photo-confirm";
 
 /** Üç turdan sonra düğme tarifi değiştirmeyi önerir (plan §4.6). */
 const ROUNDS_BEFORE_ADVICE = 6;
@@ -32,14 +33,14 @@ export function BuildView({ build, step, ret }: { build: CharacterBuild; step: B
   };
   return (
     <CharacterShell build={build} active={step} ret={ret}>
-      {step === "views" ? <Views build={build} ret={ret} /> : <Main build={build} ret={ret} onDescribe={() => setEditing(true)} />}
+      {build.photoConfirm ? <PhotoConfirm build={build} ret={ret} /> : step === "views" ? <Views build={build} ret={ret} /> : <Main build={build} ret={ret} onDescribe={() => setEditing(true)} />}
       <EditDialog open={editing} onClose={close} character={build} />
     </CharacterShell>
   );
 }
 
 /** İşin durumu: süren aday çizimi, harcama sorusu ya da hata. */
-function WorkNotice({ build, busy, onResume }: { build: CharacterBuild; busy: boolean; onResume: () => void }) {
+export function WorkNotice({ build, busy, onResume }: { build: CharacterBuild; busy: boolean; onResume: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
   const { work } = build;

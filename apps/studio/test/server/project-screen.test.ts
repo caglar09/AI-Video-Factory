@@ -22,7 +22,7 @@ vi.mock("@ys/pipeline/light", () => ({
 const { loadProjectScreen } = await import("../../src/lib/project-screen.ts");
 
 const card = { characterId: "mira", slots: [{ slotId: "front", kind: "direction", itemId: "f", direction: "front" }, { slotId: "right", kind: "direction", itemId: "gone", direction: "right" }] };
-const entry = (id: string, photo: string, usable: boolean, vector = "none", extra: object = {}) => ({ id, name: id.toUpperCase(), identityCard: null, summary: { photo, usable, vector }, ...extra });
+const entry = (id: string, photo: string, usable: boolean, vector = "none", extra: object = {}) => ({ id, name: id.toUpperCase(), identityCard: null, source: { type: "studio" }, summary: { photo, usable, vector }, ...extra });
 const detail = (works: unknown[] = [], gallery: unknown[] = []) => ({ summary: { project: { id: "p1" } }, works, gallery } as unknown as ProjectDetail);
 const work = (id: string, kind: string, input: object, status = "completed") => ({ work: { id, kind, input }, status: { status } });
 const photo = { id: "pic", media: "image", source: { kind: "photo" } };
@@ -37,9 +37,12 @@ describe("loadProjectScreen", () => {
       entry("built", "ready", true),
       entry("drawn", "none", false, "ready", { summary: { photo: "none", usable: false, vector: "ready", image: "library/d.svg" } }),
       entry("empty", "none", false),
+      // Çizim karakterinin fotoğraf görünümleri kartta çiziminin yerine geçmez.
+      entry("bank", "incomplete", true, "ready", { source: { type: "bank", key: "library/b.svg" }, identityCard: card, summary: { photo: "incomplete", usable: true, vector: "ready", image: "library/b.svg" } }),
     ];
     const screen = await loadProjectScreen(detail([work("c", "character", { characterId: "built" }), work("x", "character", {})]), "tr");
-    expect(screen.characters.map(({ id, status, member }) => [id, status, member])).toEqual([["mira", "half", true], ["built", "ready", true], ["drawn", "drawn", false], ["empty", "none", false]]);
+    expect(screen.characters.map(({ id, status, member }) => [id, status, member])).toEqual([["mira", "half", true], ["built", "ready", true], ["drawn", "drawn", false], ["empty", "none", false], ["bank", "half", false]]);
+    expect(screen.characters[4]).toMatchObject({ image: "library/b.svg", looks: [] });
     expect(screen.characters[0]!.looks).toEqual(["gallery/front.png"]);
     expect(screen.characters[2]!.image).toBe("library/d.svg");
     expect(screen.next).toEqual({ kind: "character", name: "MIRA", href: "/?tool=video&project=p1&characterId=mira" });

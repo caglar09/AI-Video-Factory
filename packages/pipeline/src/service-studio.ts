@@ -697,7 +697,7 @@ export function validateWorkCreateInput(
 
   if (kind === "character") {
     // İşin kendi yazdığı alanlar (adaylar, yeniden çizim sırası) açılışta verilemez.
-    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, ...own } = body;
+    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, detachedAt: _a, ...own } = body;
     const input = CharacterWorkInput.parse(own);
     if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
     checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);

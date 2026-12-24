@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import type { Billing } from "@ys/core";
 import { useI18n } from "../locale-provider";
 import { limitOf } from "../../lib/limit";
 import type { Estimate } from "../../ui/kit/cost-line";
@@ -23,13 +24,13 @@ export async function postJson<T>(url: string, body: unknown): Promise<Sent<T>> 
   return { ok: response.ok, status: response.status, body: (await response.json().catch(() => ({}))) as T & { error?: string } };
 }
 
-interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[] }
+interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean }
 
 /**
  * Düğmenin altındaki tutar (§6.11): gövde değişince kısa bekleyip sunucudan sorulur. `body` yoksa sorulmaz. Fiyat
  * bilinmiyorsa sayı yazılmaz. `missing`: cevap geldi ama işi yapabilecek servis yok.
  */
-export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; unknown: string[] } {
+export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; unknown: string[]; providerId?: string; billing?: Billing; local?: boolean } {
   const [answer, setAnswer] = useState<{ body: string; value: EstimateAnswer }>();
   useEffect(() => {
     if (!body) return;
@@ -48,6 +49,9 @@ export function useEstimate(body: string | undefined): { cost?: Estimate; missin
     cost: value?.providerId ? { usd: value.totalUsd ?? null, priceKnown: value.priceKnown ?? value.totalUsd !== null, unknownProviders: value.unknownProviders ?? [] } : undefined,
     missing: Boolean(value && !value.providerId),
     unknown: value?.unknownProviders ?? [],
+    ...(value?.providerId ? { providerId: value.providerId } : {}),
+    ...(value?.billing ? { billing: value.billing } : {}),
+    ...(value?.local ? { local: true } : {}),
   };
 }
 

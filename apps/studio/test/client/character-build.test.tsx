@@ -37,7 +37,7 @@ const ALL = FIXED_GROUPS.flatMap((group) => group.slots);
 const front = { itemId: "i-front", image: "img/front.png" };
 const build = (over: Partial<CharacterBuild> = {}): CharacterBuild => ({
   id: "mira", name: "Mira", description: "Kırmızı paltolu", distinctive: [], boxes: fixed(), candidates: [front, { itemId: "c2", image: "img/c2.png" }], front,
-  hasCard: true, usable: true, approved: false, image: "img/front.png", drawn: false, vector: "none", series: [], seriesChoices: [], references: [], referenceChoices: [], ...over,
+  hasCard: true, usable: true, approved: false, image: "img/front.png", drawn: false, vector: "none", series: [], seriesChoices: [], references: [], referenceChoices: [], drawnOnly: false, photoConfirm: false, ...over,
 });
 /** Ana resmi olmayan yeni karakter. */
 const fresh = (over: Partial<CharacterBuild> = {}): CharacterBuild => build({ boxes: fixed([]), candidates: [], front: undefined, image: undefined, hasCard: false, usable: false, ...over });

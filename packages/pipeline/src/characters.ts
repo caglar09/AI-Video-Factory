@@ -1,4 +1,4 @@
-import { CharacterIdentityCard, CharacterUpdate, isCardShaky, isCardUsable, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
+import { CharacterIdentityCard, CharacterUpdate, isCardShaky, isCardUsable, isDrawnCharacter, PhotoLook, stylePackOf, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 
@@ -164,4 +164,21 @@ export async function shakyCardWarning(store: AssetStore, used: { characterId?: 
     names.push((await repository.get(id))?.name ?? id);
   }
   return names.length ? msg("log.card.shaky", { names: names.join(", ") }) : undefined;
+}
+
+/**
+ * Karakter işi girdisinin çizim karakteri kuralı: onaysız (`photoLook` yok) ücretli fotoğraf işi açılmaz. "drawing"
+ * seçiminde iş karakterin kayıtlı stilini taşır, "realistic" seçiminde stil taşımaz. Öbür karakterlerde alan atılır.
+ */
+export function withPhotoLook(character: SharedCharacterRecord | null, input: Record<string, unknown>): Record<string, unknown> {
+  const { photoLook, ...rest } = input;
+  if (!character || !isDrawnCharacter(character)) return rest;
+  const look = PhotoLook.safeParse(photoLook).data;
+  if (!look) throw Object.assign(new LocalizedError(msg("err.character.photoLookUnconfirmed", { name: character.name })), { ysHttpStatus: 409 });
+  if (look === "realistic") {
+    const { stylePackId: _pack, customStyleId: _custom, ...plain } = rest;
+    return { ...plain, photoLook: look };
+  }
+  const saved = !rest.stylePackId && !rest.customStyleId && character.stylePack && stylePackOf(character.stylePack) ? { stylePackId: character.stylePack } : {};
+  return { ...rest, ...saved, photoLook: look };
 }
