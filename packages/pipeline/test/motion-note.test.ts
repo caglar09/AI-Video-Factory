@@ -132,6 +132,44 @@ describe("ücretli klipten önce ayrı soru", () => {
     expect(now.costApproval).toMatchObject({ clips: true });
   });
 
+  it("fiyat bildirmeyen klip servisi: onaydan önce çağrılmaz, $0 sayılmaz; onay aynı iş için bir kez sorulur", async () => {
+    onAgent("director", () => planOf({ motionScope: "chosen" }));
+    const { h, state } = video({ motionBrief: "yalnız yolculuk" }, { clip: { unit: "unknown" } });
+    const work = await run(h, state);
+    await work.go();
+    let now = await work.load();
+    expect(clipCalls()).toBe(0);
+    expect(now.waitingFor).toBe("cost");
+    expect(now.costRequest).toMatchObject({ usd: 0, providerId: "p:clip", unknownProviders: ["p:clip"], clips: { shots: 4, moving: 2 } });
+    await work.go();
+    expect(clipCalls()).toBe(0);
+
+    await work.approve();
+    await work.go();
+    expect(clipCalls()).toBe(2);
+    // Klipler yeniden üretilecek olsa da çekim listesi aynıdır: yeniden sorulmaz.
+    await h.pipeline.run(work.id, { from: "clips", until: "clips" });
+    now = await work.load();
+    expect(now.waitingFor).toBeUndefined();
+
+    // Yeni çekim planı yeni listedir: yeni klip üretilecekse yeniden sorulur.
+    onAgent("director", () => planOf({ motionScope: "chosen" }, [true, false, false, true]));
+    await h.pipeline.run(work.id, { from: "shots", until: "clips" });
+    expect((await work.load()).waitingFor).toBe("cost");
+    expect(clipCalls()).toBe(2);
+  });
+
+  it("yazılı sınır onaydır: fiyat bildirmeyen klip ayrıca sorulmaz; notsuz videoda da davranış değişmez", async () => {
+    for (const input of [{ motionBrief: "yalnız yolculuk", budgetUsd: 5 }, {}]) {
+      calls.length = 0;
+      onAgent("director", () => planOf());
+      const { h, state } = video(input, { clip: { unit: "unknown" } });
+      const after = await (await run(h, state)).go();
+      expect(clipCalls()).toBe(4);
+      expect(after.waitingFor).toBeUndefined();
+    }
+  });
+
   it("resim de ücretliyse ilk onay klipleri kapsamaz ve en çok tutarını yazar; klip ayrıca sorulur", async () => {
     onAgent("director", () => planOf({ motionScope: "chosen" }));
     const { h, state } = video({ motionBrief: "yalnız yolculuk" }, { image: { unit: "per_output", usd: 0.2 } });

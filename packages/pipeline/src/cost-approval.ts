@@ -44,10 +44,15 @@ export function clipsNeedOwnApproval(state: { input: { motionBrief?: string; bud
 
 /**
  * Bölümün bir ücretli çağrısına verilecek sınır. Klip çağrısı, klipler ayrıca onaylanmadıysa ilk onayın artanını
- * harcayamaz: sınır boş kalır, ağ geçidi çağrıdan önce durur.
+ * harcayamaz: sınır boş kalır, ağ geçidi çağrıdan önce durur. Fiyat bildirmeyen servisin tutarını sınır durduramaz;
+ * o yüzden ayrı onay da istenir.
  */
-export function episodeSpendLimits(state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval }, clips: boolean): ReturnType<typeof spendLimits> {
-  return spendLimits(state.input.budgetUsd, clips && clipsNeedOwnApproval(state) ? undefined : state.costApproval);
+export function episodeSpendLimits(
+  state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval },
+  clips: boolean,
+): Pick<RunOptions, "budgetCapMicros" | "approvalCapMicros" | "requireCostApproval"> {
+  if (clips && clipsNeedOwnApproval(state)) return { requireCostApproval: true };
+  return spendLimits(state.input.budgetUsd, state.costApproval);
 }
 
 /**
