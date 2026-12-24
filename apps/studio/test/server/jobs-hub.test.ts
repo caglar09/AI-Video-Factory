@@ -583,6 +583,27 @@ describe("Stüdyo akışı (F10)", () => {
   beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("tür süzgeci kart sınırından önce uygulanır ve diğer süzgeçlerle birleşir", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Türler");
+    const model = await projects.createWork(project.id, "model3d", { prompt: "Eski model", budgetUsd: 1 });
+    model.createdAt = "2026-12-01T10:00:00.000Z";
+    model.done = finish("model3d");
+    await projects.saveWork(model);
+    const photo = await projects.createWork(project.id, "photo", { prompt: "Yeni fotoğraf", budgetUsd: 1 });
+    await projects.saveWork(photo);
+    const ids = async (query: Parameters<typeof feedLib.loadStudioFeed>[1]) => (await feedLib.loadStudioFeed("tr", query)).items.map((item) => item.id);
+    expect(await ids({ project: project.id, limit: 1 })).toEqual([photo.id]);
+    expect(await ids({ project: project.id, limit: 1, type: "model3d" })).toEqual([model.id]);
+    expect(await ids({ project: project.id, type: "model3d", filter: "done" })).toEqual([model.id]);
+    expect(await ids({ project: project.id, type: "model3d", filter: "waiting" })).toEqual([]);
+    const body = async (query: Record<string, string>) => ((await (await feed({ project: project.id, ...query })).json()) as { items: { kind: string }[]; empty: boolean });
+    expect((await body({ type: "photo" })).items.map((item) => item.kind)).toEqual(["photo"]);
+    expect(await body({ type: "video" })).toMatchObject({ items: [], empty: false });
+    // Bilinmeyen tür süzmez.
+    expect((await body({ type: "toString" })).items).toHaveLength(2);
+  });
+
   it("proje süzgeci: projenin işleri (bağlananlar dahil), projesiz işler, hepsi; durum süzgeci ve en yeni önce", async () => {
     const projects = new ProjectRepo(server.store());
     const a = await projects.create("Akış A");

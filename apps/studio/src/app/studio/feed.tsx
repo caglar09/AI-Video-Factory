@@ -1,6 +1,6 @@
 "use client";
 
-import type { CostRequest } from "@ys/core";
+import { WORK_KINDS, type CostRequest, type WorkKindId } from "@ys/core";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 import type { Translate } from "../../lib/i18n";
@@ -12,6 +12,7 @@ import { Pencere } from "../../ui/kit/dialog";
 import { BosDurum } from "../../ui/kit/empty";
 import { IsKarti, type CardView, type JobCardAction, type JobCardVisual } from "../../ui/kit/job-card";
 import type { MenuItem } from "../../ui/kit/menu";
+import { SecimKutusu } from "../../ui/kit/select-box";
 import { Bildirim } from "../../ui/kit/toast";
 import type { StudioProject } from "./types";
 
@@ -144,6 +145,19 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
   return { ...base, href, primary, menu };
 }
 
+/** İçerik türü süzgeci (Hepsi, Video, Fotoğraf…), proje seçicinin yanında; boş değer hepsi demektir. */
+export function FeedTypeFilter({ value, onChange }: { value: WorkKindId | undefined; onChange: (type: WorkKindId | undefined) => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="w-44 max-w-full">
+      <SecimKutusu part="tur-suzgeci" label={t("studio.type")} value={value ?? ""} onChange={(next) => onChange(WORK_KINDS.find((kind) => kind === next))}>
+        <option value="">{t("studio.filter.all")}</option>
+        {WORK_KINDS.map((kind) => <option key={kind} value={kind}>{t(`common.tool.${kind}`)}</option>)}
+      </SecimKutusu>
+    </div>
+  );
+}
+
 /** Akışın dört süzgeci (02): Hepsi, Süren, Onay bekleyen, Biten. */
 export function FeedFilters({ value, onChange }: { value: FeedFilter; onChange: (filter: FeedFilter) => void }) {
   const { t } = useI18n();
@@ -181,9 +195,10 @@ async function reason(response: Response): Promise<string> {
 }
 
 /** Akışın ızgarası ve kart eylemleri. Her eylem tıklama başına bir istek gönderir: kart, istek bitene kadar kilitlidir. */
-export function Feed({ items, filter, project, projects, truncated, onChanged, serverNow }: {
+export function Feed({ items, filter, type, project, projects, truncated, onChanged, serverNow }: {
   items: readonly FeedItem[];
   filter: FeedFilter;
+  type?: WorkKindId;
   project?: string;
   projects: readonly StudioProject[];
   truncated: boolean;
@@ -300,7 +315,7 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
   return (
     <>
       {items.length === 0 ? (
-        <BosDurum text={t(`studio.feed.empty.${filter}`)} part="is-kartlari" />
+        <BosDurum text={type ? t(filter === "all" ? "studio.feed.empty.type" : "studio.feed.empty.typeStatus", { kind: t(`common.tool.${type}`) }) : t(`studio.feed.empty.${filter}`)} part="is-kartlari" />
       ) : (
         <section aria-label={t("studio.feed")} data-part="is-kartlari" className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] items-stretch gap-4">
           {items.map((item) => {

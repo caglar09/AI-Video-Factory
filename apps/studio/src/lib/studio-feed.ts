@@ -1,5 +1,5 @@
 import "server-only";
-import { cardSlotsOf, WORK_KINDS_BY_ID, type GalleryItem } from "@ys/core";
+import { cardSlotsOf, WORK_KINDS_BY_ID, type GalleryItem, type WorkKindId } from "@ys/core";
 import { CharacterRepository, INBOX_PROJECT_ID, listGallery, STAGES } from "@ys/pipeline/light";
 import type { Locale } from "./i18n";
 import { scanJobsCached, type HubSource, type ScanItem } from "./jobs-hub";
@@ -17,6 +17,8 @@ interface FeedQuery {
   /** Proje kimliği; `projesiz` hiçbir projede olmayan işler. Verilmezse bütün işler. */
   project?: string;
   filter?: FeedFilter;
+  /** İçerik türü (video, fotoğraf…); verilmezse hepsi. */
+  type?: WorkKindId;
   limit?: number;
 }
 
@@ -27,11 +29,12 @@ const inScope = (item: ScanItem, project: string | undefined) =>
  * Stüdyo akışı (02): kartlar en yeni önce, en çok `FEED_LIMIT` tane. İşler taramasını paylaşır (aynı 2 saniyelik bellek);
  * yalnız gösterilecek kartlar için galeri, karakter kartı ve senaryo okunur.
  */
-export async function loadStudioFeed(locale: Locale, { project, filter = "all", limit = FEED_LIMIT }: FeedQuery = {}): Promise<FeedData> {
+export async function loadStudioFeed(locale: Locale, { project, filter = "all", type, limit = FEED_LIMIT }: FeedQuery = {}): Promise<FeedData> {
   const scan = await scanJobsCached(locale);
   const scoped = scan.items.filter((item) => inScope(item, project));
   const matching = scoped
-    .filter((item) => filter === "all" || item.cardState === filter)
+    // Tür ve durum, kart sınırından önce süzülür: yoksa bir türün eski işleri hiç görünmezdi.
+    .filter((item) => (filter === "all" || item.cardState === filter) && (!type || item.kind === type))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shown = matching.slice(0, limit);
   const gallery = shown.some((item) => item.projectId) ? await listGallery(store()).catch(() => [] as GalleryItem[]) : [];

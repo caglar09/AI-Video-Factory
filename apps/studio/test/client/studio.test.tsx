@@ -506,6 +506,51 @@ describe("StudioView", () => {
   it("feedUrl: süzgeç ve proje", () => {
     expect(feedUrl(undefined, "all")).toBe("/api/jobs/hub?feed=1&filter=all");
     expect(feedUrl("p 1", "done")).toBe("/api/jobs/hub?feed=1&filter=done&project=p+1");
+    expect(feedUrl(undefined, "all", "game-asset")).toBe("/api/jobs/hub?feed=1&filter=all&type=game-asset");
+  });
+
+  const typeSelect = () => screen.getByLabelText("Tür") as HTMLSelectElement;
+  const asked = () => calls("/api/jobs/hub?").map(([url]) => url);
+
+  it("tür süzgeci akışı sunucudan yeniden ister, adreste durur; boş tür kendi cümlesini yazar, ilk açılışa dönmez", async () => {
+    feed = feedData([item({ title: "Biten" })]);
+    view({ project: "p1" });
+    expect([...typeSelect().options].map((option) => option.textContent)).toEqual(["Hepsi", "Video", "Fotoğraf", "Karakter", "Oyun varlığı", "3D model"]);
+    feed = feedData([], { empty: false });
+    fireEvent.change(typeSelect(), { target: { value: "model3d" } });
+    await waitFor(() => expect(screen.getByText("3D model türünde henüz iş yok.")).toBeTruthy());
+    expect(asked()).toContain("/api/jobs/hub?feed=1&filter=all&project=p1&type=model3d");
+    expect(window.location.search).toContain("type=model3d");
+    fireEvent.click(screen.getByRole("button", { name: "Süren" }));
+    await waitFor(() => expect(screen.getByText("3D model türünde bu duruma uyan iş yok.")).toBeTruthy());
+    expect(asked()).toContain("/api/jobs/hub?feed=1&filter=running&project=p1&type=model3d");
+    fireEvent.change(typeSelect(), { target: { value: "" } });
+    await waitFor(() => expect(screen.getByText("Şu an süren iş yok.")).toBeTruthy());
+    expect(window.location.search).not.toContain("type=");
+  });
+
+  it("adresten gelen tür seçili açılır; hiç işi olmayan projede de ilk açılış yerine boş tür görünür", () => {
+    view({ type: "video" });
+    expect(typeSelect().value).toBe("video");
+    expect(screen.getByText("Video türünde henüz iş yok.")).toBeTruthy();
+    expect(screen.queryByText("Ne yapmak istiyorsun?")).toBeNull();
+  });
+
+  it("başka türden iş başlayınca tür süzgeci kalkar; aynı türde kalır", async () => {
+    replies["/api/projects/projesiz/works"] = () => json({ work: { id: "w9", projectId: "projesiz" } }, 201);
+    feed = feedData([item({ id: "old", title: "Eski" })]);
+    view({ tool: "photo", type: "photo" });
+    const start = async (prompt: string) => {
+      fireEvent.change(screen.getByLabelText("Ne görünsün?"), { target: { value: prompt } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Fotoğrafı üret" })));
+    };
+    await start("Gök");
+    expect(typeSelect().value).toBe("photo");
+    fireEvent.change(typeSelect(), { target: { value: "video" } });
+    // Başka türün geçici kartı süzgeçte görünmez.
+    expect(screen.queryByRole("article", { name: "Fotoğraf üret" })).toBeNull();
+    await start("Gök 2");
+    await waitFor(() => expect(typeSelect().value).toBe(""));
   });
 
   it("hiç iş yokken ilk açılış; fotoğraf örneği paneli tarifle açar, adres aracı taşır; panel kapanır", async () => {

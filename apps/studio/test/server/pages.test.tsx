@@ -208,6 +208,11 @@ describe("Stüdyo (/)", () => {
     };
   };
 
+  it("adresteki içerik türü akışa ve görünüme geçer; bilinmeyen tür atılır", async () => {
+    for (const tool of [{}, { tool: "video" }, { tool: "model3d" }] as Record<string, string>[]) expect(await studio({ ...tool, type: "model3d" })).toMatchObject({ type: "model3d" });
+    expect(await studio({ type: "toString" })).not.toHaveProperty("type");
+  });
+
   it("karakter, oyun varlığı ve 3D panelleri adres dolgusuyla ve önceki işle açılır", async () => {
     expect(await studio({ tool: "character" })).not.toHaveProperty("characterPrefill");
     const drawn = await studio({ tool: "character", kind: "video", name: "Mina", pack: "flat-explainer", role: "sunucu", lineStyle: "flat", description: "Mavi ceket", reference: "Mina" });

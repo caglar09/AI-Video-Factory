@@ -1,3 +1,4 @@
+import type { WorkKindId } from "@ys/core";
 import type { VideoLook } from "@ys/core/look";
 import type { VideoPresetId } from "@ys/core/video-presets";
 import type { SeriesSummary } from "@ys/pipeline/light";
@@ -191,6 +192,8 @@ export interface StudioViewProps {
   gameAssetPrefill?: GameAssetPrefill;
   model3dPrefill?: Model3dPrefill;
   project?: string;
+  /** Akışın içerik türü süzgeci (`?type=`). */
+  type?: WorkKindId;
   projects: StudioProject[];
   characters: StudioCharacter[];
   samples?: StyleSamples;
