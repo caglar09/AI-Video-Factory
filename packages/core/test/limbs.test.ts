@@ -40,8 +40,13 @@ describe("uzuv konturu (weldLimbs)", () => {
     const arm = out.slice(out.indexOf('id="arm-l"'), out.indexOf('id="arm-r"'));
     expect(arm.indexOf('id="weld-arm-l"')).toBeLessThan(arm.indexOf('id="forearm-l"'));
     expect(arm.indexOf('id="forearm-l"')).toBeGreaterThan(arm.indexOf("#88aa88"));
-    // El kendi konturunu korur ve kopyaya girmez.
-    expect(out.match(/fill="#e8c9a0" stroke="#1d1a24"/g)).toHaveLength(1);
+    // El kendi konturunu bırakır ve siluete katılır: kopyası el grubunun içinde, bileğin altından başlar.
+    expect(out).toContain('fill="#e8c9a0" stroke="none"');
+    const hand = out.slice(out.indexOf('id="hand-l"'));
+    expect(hand.indexOf('id="weld-hand-l"')).toBeLessThan(hand.indexOf('fill="#e8c9a0"'));
+    expect(out).toContain('<clipPath id="weld-clip-hand-l"><path d="M-400 490H800V1200H-400Z"/></clipPath>');
+    // Eli olmayan ön kolda el kopyası yok.
+    expect(out).not.toContain("weld-hand-r");
     expect(sanitizeSvg(out)).toContain('clip-path="url(#weld-clip-arm-l)"');
   });
 
@@ -58,14 +63,30 @@ describe("uzuv konturu (weldLimbs)", () => {
     expect(out).toContain('fill="#7a4a2a" stroke="#1d1a24"');
   });
 
-  it("omuz kontur kopyasını iç yandan kırpar; yan görünüşte kırpmaz", () => {
+  it("omuz kontur kopyasını dış yan ve gövdenin dışı olarak iki kez serer; yan görünüşte kırpmaz", () => {
     const front = weld();
-    expect(front).toContain('<clipPath id="weld-clip-arm-l"><path d="M-400-400H140V316H800V1200H-400Z"/></clipPath>');
-    expect(front).toContain('<clipPath id="weld-clip-arm-r"><path d="M800-400H260V316H-400V1200H800Z"/></clipPath>');
+    expect(front).toContain('<clipPath id="weld-clip-arm-l"><path d="M-400 356H140L180 276H800V1200H-400Z"/></clipPath>');
+    expect(front).toContain('<clipPath id="weld-clip-arm-r"><path d="M800 356H260L220 276H-400V1200H800Z"/></clipPath>');
+    // Gövdenin dışı ayrı kırpmadır (Chrome evenodd çocuklu birleşik kırpmayı yanlış çiziyor).
+    expect(front).toContain('<clipPath id="weld-clip-arm-l-torso"><path clip-rule="evenodd" d="M1,1 L2,2 ZM-400-400H800V1200H-400Z"/></clipPath>');
+    expect(front).toContain('id="weld-arm-l-torso"');
     expect(front).toContain('<clipPath id="weld-clip-forearm-l"><path d="M-400 400H800V1200H-400Z"/></clipPath>');
+    expect(sanitizeSvg(front)).toContain('clip-rule="evenodd"');
     const side = weldLimbs(svg, "outline", RIG_SIDE.pivots, true);
     expect(side).not.toContain("weld-clip-arm-l");
     expect(side).toContain("weld-clip-forearm-l");
+  });
+
+  it("gövde yolunu grupların içinde dönüşümleriyle bulur; yolu yoksa omzu düz keser", () => {
+    const rig = (body: string) =>
+      weldLimbs(`<svg viewBox="0 0 400 760">${body}<g id="arm-l"><path d="M0,0Z" fill="#222"/><g id="forearm-l"><path d="M0,0Z" fill="#222"/></g></g></svg>`, "outline", RIG.pivots);
+    const nested = rig('<g id="body" transform="translate(1 2)"><g><rect width="5" height="5" fill="#111"/><path fill="none" d="M9,9Z"/><path fill="#111" opacity="0.1" d="M8,8Z"/><path fill="#111"/></g><g transform="scale(2)"><path transform="rotate(3)" fill="#111" d="m5,5 h9z"/></g></g>');
+    expect(nested).toContain('<path clip-rule="evenodd" transform="translate(1 2) scale(2) rotate(3)" d="m5,5 h9zM-400-400H800V1200H-400Z"/>');
+    for (const body of ['<g id="body"><circle r="3" fill="#111"/></g>', ""]) {
+      const out = rig(body);
+      expect(out).toContain('id="weld-clip-arm-l"');
+      expect(out).not.toContain("weld-clip-arm-l-torso");
+    }
   });
 
   it("stile göre kalınlık; yeniden uygulamak kopyayı çoğaltmaz ve unweld geri alır", () => {

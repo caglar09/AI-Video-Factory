@@ -2439,8 +2439,12 @@ export function layerMarkup({
           const undo = up && (up.sx !== 1 || up.sy !== 1) ? `scale(${(1 / up.sx).toFixed(4)}, ${(1 / up.sy).toFixed(4)}) ` : "";
           const transform = `${undo}translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) rotate(${v.rotate.toFixed(2)}deg) scale(${v.sx.toFixed(3)}, ${v.sy.toFixed(3)})`;
           const rule = `{transform:${transform};transform-origin:${px}px ${py}px;transform-box:view-box}`;
+          // Omuzda "gövdenin dışı" kırpması gövdede kalır: kolun dönüşü ters sırayla geri alınır (weldLimbs).
+          const still = k.startsWith("arm-")
+            ? `#${prefix}weld-clip-${k}-torso{transform:scale(${(1 / v.sx).toFixed(4)}, ${(1 / v.sy).toFixed(4)}) rotate(${(-v.rotate).toFixed(2)}deg) translate(${(-tx).toFixed(2)}px, ${(-ty).toFixed(2)}px);transform-origin:${px}px ${py}px;transform-box:view-box}`
+            : "";
           // Gövdenin arkasına alınan boyun başla aynı dönüşümü alır (neckBehind: başın kardeşi).
-          return `#${prefix}${k}${rule}${k === "head" ? `#${prefix}neck${rule}` : ""}`;
+          return `#${prefix}${k}${rule}${still}${k === "head" ? `#${prefix}neck${rule}` : ""}`;
         })
         .join("")
     : "";
