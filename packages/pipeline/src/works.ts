@@ -196,6 +196,8 @@ export class ProjectRepo {
       input = withPhotoLook(character, await withCharacterStyle(this.store, character, input));
       await keepFirstStyle(this.store, character, input);
     }
+    // Yeni işin istem kuralı burada sabitlenir (istemciden gelen değer geçmez); eski işler alanı taşımaz.
+    if (kind === "character" || kind === "game-asset") input = { ...input, plainGround: true };
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;

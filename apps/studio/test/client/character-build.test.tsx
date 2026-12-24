@@ -748,6 +748,8 @@ describe("07: görünüm onayı", () => {
     await click(tr("tools.style.change"));
     // Çizim hazır paket ister: pencerede kendi stil kurulamaz.
     expect(screen.queryByRole("button", { name: new RegExp(tr("tools.own.title")) })).toBeNull();
+    // Çizgi çizimde karaktere uymayan stiller sondaki "Diğerleri" bölümündedir.
+    expect([...document.querySelectorAll("[data-part=stil-grubu]")].at(-1)!.textContent).toBe(tr("tools.style.others"));
     fireEvent.doubleClick(screen.getByRole("button", { name: stylePackOf("noir")!.name.tr }));
     await click(tr("character-build.card.drawStart"));
     expect(screen.getByText(tr("character-build.page.actionFailed", { reason: "Zaten çiziliyor" }))).toBeTruthy();

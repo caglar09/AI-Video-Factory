@@ -58,6 +58,20 @@ describe("karakter gövdeleri", () => {
 });
 
 describe("Karakter paneli", () => {
+  it("stil penceresi uymayanları sona ayırır; çizgi çizim istenince gerçekçi paket de sona geçer", async () => {
+    const open = async () => act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("tools.style.change") })); });
+    const headings = () => [...document.querySelectorAll("[data-part=stil-grubu]")].map((heading) => heading.textContent);
+    panel();
+    await open();
+    expect(headings().at(-1)).toBe(tr("tools.style.others"));
+    expect(headings()).toContain(tr("tools.style.group.realistic"));
+    cleanup();
+    panel({ prefill: { values: { name: "Mira", drawn: true } } });
+    await open();
+    expect(headings().at(-1)).toBe(tr("tools.style.others"));
+    expect(headings()).not.toContain(tr("tools.style.group.realistic"));
+  });
+
   it("eksik alanı söyler; kayıt ve iş sırayla açılır, sayfa değişmez", async () => {
     const onStarted = vi.fn();
     replies["/api/characters/studio"] = () => json({ character: { id: "mira" } }, 201);

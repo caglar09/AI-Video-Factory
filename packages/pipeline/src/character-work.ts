@@ -386,8 +386,16 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
           : input.artStyle !== undefined ? input.artStyle
             : input.photoLook === "drawing" ? character.artStyle || chosen || "hand-drawn illustration, not a photograph"
               : custom || input.stylePackId ? character.artStyle || chosen : undefined;
+        // Yeni işte paketin kendi cümlesi (kullanıcının yazdığı stil değil) sahnesiz tarifiyle değişir. Kayıtlı `artStyle`
+        // değişmez: video karesi onu okur.
+        const pack = input.plainGround ? stylePackOf(input.stylePackId) : undefined;
+        const own = pack && (artStyle === pack.promptPrefix || artStyle === pack.artStyle) ? pack.character : undefined;
+        const drawnStyle = own?.look ?? artStyle;
+        const groundRule = (asked: boolean) => input.plainGround
+          ? ` Show one single character only, alone on a plain ${own?.ground ? `${own.ground} ` : ""}ground: no scene, no scenery, no text${asked ? " beyond what the view or the user's note above asks for" : ""}.`
+          : "";
         const promptOf = (spec: SlotSpec, note?: string) =>
-          `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
+          `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${drawnStyle ? ` Art style: ${drawnStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}${groundRule(Boolean(note) || spec.group === "custom")}`;
 
         /**
          * Tek çizim isteği. Yönlendirmedeki ilk sağlayıcı daha az referans kabul ediyorsa fazlası gönderilmez; elle seçilen

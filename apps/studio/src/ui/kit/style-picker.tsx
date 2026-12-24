@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { stylePacksFor, type VideoLook } from "@ys/core/look";
-import { STYLE_AUTO, STYLE_CUSTOM, STYLE_GROUPS, STYLE_PACKS, stylePackOf, type StyleGroup, type StylePack } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, STYLE_GROUPS, STYLE_PACKS, stylePackOf, suitsCharacter, type StyleGroup, type StylePack } from "@ys/core/styles";
 import { useI18n } from "../../app/locale-provider";
 import { translator, type Locale, type MessageKey, type Translate } from "../../lib/i18n";
 import { STYLE_PREVIEWS } from "../../lib/style-previews";
@@ -117,6 +117,11 @@ export interface StilPenceresiProps {
   /** Kendi stilin kurulamayan yerde (karakter çizimi, süzgeç) false. */
   canCreate?: boolean;
   others?: readonly OtherStyleOption[];
+  /**
+   * Karakter için stil seçilen yer: karaktere uyan paketler gruplarında önde, uymayanlar en sonda "Diğerleri" bölümünde
+   * (gizlenmez, aranır ve seçilir). "drawing": stil çizgi video çizimine de gider. Verilmezse düzen her yerdeki gibi.
+   */
+  characterUse?: "photo" | "drawing";
   /** Test ve ölçüm için paket listesi; verilmezse STYLE_PACKS. Yeni paket yalnız listeye eklenerek pencerede çıkar. */
   packs?: readonly StylePack[];
 }
@@ -156,7 +161,7 @@ function rowStep(sizes: readonly number[], at: number, columns: number, by: 1 | 
   return target[Math.min(rows[row]!.indexOf(at), target.length - 1)]!;
 }
 
-function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], onCreated, canCreate = true, others = [], packs = STYLE_PACKS }: StilPenceresiProps) {
+function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], onCreated, canCreate = true, others = [], characterUse, packs = STYLE_PACKS }: StilPenceresiProps) {
   const { t, locale } = useI18n();
   // Arama iki dilde çalışsın diye öbür dilin sözlüğü de okunur.
   const other = useMemo(() => translator(locale === "tr" ? "en" : "tr"), [locale]);
@@ -177,14 +182,19 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
   const chosenKey = keyOf(chosen);
   const showOwn = canCreate && group === "all" && !query.trim();
   const lead = shown.filter((option) => !option.pack);
-  // "Hepsi"de: önce kendi stillerin, sonra gruplar süzgeç sırasıyla. Bir grup seçiliyken tek liste.
-  const sections = (group === "all"
-    ? [
-      { id: "lead", title: lead.some((option) => option.custom) ? t("tools.style.yours") : undefined, items: lead },
-      ...STYLE_GROUPS.map((g) => ({ id: g, title: t(`tools.style.group.${g}`), items: shown.filter((option) => option.group === g) })),
-    ]
-    : [{ id: group, title: undefined, items: shown }]
-  ).filter((section) => section.items.length > 0 || (section.id === "lead" && showOwn));
+  const poor = (option: Option) => Boolean(characterUse && option.pack && !suitsCharacter(option.pack, characterUse === "drawing"));
+  const main = shown.filter((option) => !poor(option));
+  // "Hepsi"de: önce kendi stillerin, sonra gruplar süzgeç sırasıyla. Bir grup seçiliyken tek liste. Karakter için seçimde
+  // uymayanlar her iki durumda da en sona ayrılır.
+  const sections = [
+    ...(group === "all"
+      ? [
+        { id: "lead", title: lead.some((option) => option.custom) ? t("tools.style.yours") : undefined, items: lead },
+        ...STYLE_GROUPS.map((g) => ({ id: g, title: t(`tools.style.group.${g}`), items: main.filter((option) => option.group === g) })),
+      ]
+      : [{ id: group, title: undefined, items: main }]),
+    { id: "poor", title: t("tools.style.others"), items: shown.filter(poor) },
+  ].filter((section) => section.items.length > 0 || (section.id === "lead" && showOwn));
   const sizes = sections.map((section) => section.items.length + (section.id === "lead" && showOwn ? 1 : 0));
   const keys = sections.flatMap((section) => [...(section.id === "lead" && showOwn ? ["own"] : []), ...section.items.map((option) => option.key)]);
   const focusKey = cursor && keys.includes(cursor) ? cursor : keys.includes(chosenKey) ? chosenKey : keys[0];
