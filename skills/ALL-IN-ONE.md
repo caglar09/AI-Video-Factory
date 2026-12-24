@@ -306,7 +306,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | A drawing looks wrong or off-model | Cast stop → *Redraw with a note*; for a rendered video use the preview note box |
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
-| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice* |
+| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice*. Preview or Done: press the word under the player; before the render *Redo the voice*, after it *Copy with the new reading* (a finished video's voice never changes) |
 | Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |
@@ -625,7 +625,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job; picking one shows wh
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
 | Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
-| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For a name, fix it in the scene's *Reads as* line on the Script stop (or select it, *Fix how it's read*), then *Redo the voice* |
+| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For a name, fix it in the scene's *Reads as* line on the Script stop (or select it, *Fix how it's read*), then *Redo the voice*; on Preview and Done press the word under the player |
 | Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
 | Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
 | Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |

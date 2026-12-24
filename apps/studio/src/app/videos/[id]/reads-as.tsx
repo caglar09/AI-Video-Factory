@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { ListenCost, pronunciationSettingsView } from "@ys/pipeline/light";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Secenek } from "../../../ui/kit/choice-group";
@@ -9,12 +9,13 @@ import { MetinKutusu } from "../../../ui/kit/text-field";
 import { useOutsidePress } from "../../../ui/kit/use-outside-press";
 import { usePopup } from "../../../ui/kit/use-popup";
 import { useI18n } from "../../locale-provider";
+import type { Formatters, Locale, Translate } from "../../../lib/i18n";
 import { asset, type Act } from "../../episodes/[id]/parts";
 
 export type Readings = ReturnType<typeof pronunciationSettingsView>;
 type Scope = "episode" | "shared";
 
-async function post<T>(id: string, body: unknown, fallback: string): Promise<T> {
+export async function post<T>(id: string, body: unknown, fallback: string): Promise<T> {
   const res = await fetch(`/api/episodes/${id}/pronunciations`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error ?? fallback);
@@ -40,6 +41,11 @@ export function useReadings(id: string, version: string, busy: boolean) {
 
 /** Sunucudaki terim anahtarıyla aynı karşılaştırma: boşluk ve büyük-küçük harf fark etmez. */
 const keyOf = (text: string, lang: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase(lang);
+
+/** Tek kelime ya da yeniden okunacak sahneler için tutar cümlesi: kotalı seste karakter sayısı, fiyat bildirmeyen serviste "$0" yok. */
+export function priceText(cost: ListenCost, t: Translate, locale: Locale, fmt: Formatters): string {
+  return [cost.chars ? t("video-stops.reads.chars", { n: fmt.number(cost.chars) }) : "", cost.chars && !cost.usd && cost.priceKnown ? "" : costText(cost, t, locale)].filter(Boolean).join(" · ");
+}
 
 /** Okunuş penceresinin içi: kelime, böyle okunacak, dinle, nerede geçerli, kaydet, eski hâline dön. */
 function WordForm({ id, start, view, busy, reload, onDone }: { id: string; start: string; view: Readings; busy: boolean; reload: () => void; onDone: () => void }) {
@@ -103,9 +109,7 @@ function WordForm({ id, start, view, busy, reload, onDone }: { id: string; start
     onDone();
   });
 
-  const price = cost && cost.text === spoken
-    ? [cost.chars ? t("video-stops.reads.chars", { n: fmt.number(cost.chars) }) : "", cost.chars && !cost.usd && cost.priceKnown ? "" : costText(cost, t, locale)].filter(Boolean).join(" · ")
-    : undefined;
+  const price = cost && cost.text === spoken ? priceText(cost, t, locale, fmt) : undefined;
   const locked = busy || working;
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (ready && !locked) void save(); }}>
@@ -127,9 +131,42 @@ function WordForm({ id, start, view, busy, reload, onDone }: { id: string; start
 }
 
 /** Seçilen metinden sözlük terimi: sunucu ek ve noktalamayı kelimeye saymaz; onlarla kaydedilen kural hiç eşleşmez. */
-const termOf = (text: string) => text.replace(/^["'“‘«([]+|[.,;:!?…"'”’»)\]]+$/gu, "").replace(/(?<=.)['’]\p{Ll}+$/u, "");
+export const termOf = (text: string) => text.replace(/^["'“‘«([]+|[.,;:!?…"'”’»)\]]+$/gu, "").replace(/(?<=.)['’]\p{Ll}+$/u, "");
 
 const CHIP = "kit-focus min-h-9 cursor-pointer rounded-lg border border-kit-line bg-kit-field px-2.5 text-left break-words hover:border-kit-dashed";
+
+interface PencereProps {
+  /** Pencereyi açan düğme: pencere yanına konur, Esc odağı ona döndürür. */
+  anchor: RefObject<HTMLButtonElement | null>;
+  id: string;
+  word: string;
+  view: Readings;
+  busy: boolean;
+  reload: () => void;
+  onDone: () => void;
+  /** Esc ya da dışarı basma. */
+  onClose: (by: "escape" | "outside") => void;
+}
+
+/** Okunuş penceresi: düğmesinin yanında açılır, odağı alana verir. Kelimesi değişince `key` ile yeniden kurulur. */
+export function OkunusPenceresi({ anchor, onClose, ...form }: PencereProps): ReactNode {
+  const { t } = useI18n();
+  const box = useRef<HTMLDivElement>(null);
+  const outside = useCallback(() => onClose("outside"), [onClose]);
+  usePopup(true, anchor, box, "left");
+  useOutsidePress(box, true, outside);
+  useEffect(() => { box.current!.querySelector<HTMLInputElement>("[data-autofocus]")?.focus(); }, []);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    onClose("escape");
+  };
+  return (
+    <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
+      <WordForm start={form.word} id={form.id} view={form.view} busy={form.busy} reload={form.reload} onDone={form.onDone} />
+    </div>
+  );
+}
 
 /**
  * Sahne satırının altındaki okunuş çizgisi (plan §6.1). Farklı okunacak kelime yoksa çizilmez; metinde kelime seçilince
@@ -141,11 +178,10 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
   const [redoing, setRedoing] = useState(false);
   const [error, setError] = useState("");
   const anchor = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(undefined), []);
-  usePopup(Boolean(open), anchor, box, "left");
-  useOutsidePress(box, Boolean(open), close);
-  useEffect(() => { if (open) box.current!.querySelector<HTMLInputElement>("[data-autofocus]")?.focus(); }, [open]);
+  const close = useCallback((by?: "escape" | "outside") => {
+    setOpen(undefined);
+    if (by === "escape") anchor.current?.focus();
+  }, []);
 
   if (!view) return null;
   const readings = view.lines[sceneId] ?? [];
@@ -154,12 +190,6 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
   if (!readings.length && !word && !outdated && !open) return null;
 
   const show = (next: string) => (event: MouseEvent<HTMLButtonElement>) => { anchor.current = event.currentTarget; setOpen({ word: next }); reload(); };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    event.stopPropagation();
-    close();
-    anchor.current?.focus();
-  };
   // Etki hesabı ve uygulama sunucudaki parmak iziyle yapılır; yalnız etkilenen sahnelerin sesi yeniden üretilir.
   const redo = async () => {
     setRedoing(true);
@@ -201,11 +231,7 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
         </div>
       )}
       {error && <p role="alert" className="break-words text-kit-red">{error}</p>}
-      {open && (
-        <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
-          <WordForm key={open.word} id={id} start={open.word} view={view} busy={busy} reload={reload} onDone={() => { close(); reload(); }} />
-        </div>
-      )}
+      {open && <OkunusPenceresi key={open.word} anchor={anchor} id={id} word={open.word} view={view} busy={busy} reload={reload} onDone={() => { close(); reload(); }} onClose={close} />}
     </div>
   );
 }

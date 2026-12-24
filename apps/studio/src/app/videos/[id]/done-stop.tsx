@@ -15,6 +15,7 @@ import { useI18n } from "../../locale-provider";
 import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { clock, DonePlayer } from "./done-player";
 import { FinalCheck } from "./final-check";
+import { AltyaziKelimeleri, copyVideo } from "./subtitle-words";
 
 type Output = "main" | "short";
 type Setting = "captions" | "music" | "sfx" | "world";
@@ -145,6 +146,10 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
             </div>
           )}
         </div>
+        {/* Kelimelerin zamanı ana videonundur; dikey Short başka bir aralıktır. */}
+        {shown === "short"
+          ? <p className="text-kit-small text-kit-soft">{t("video-stops.words.mainOnly")}</p>
+          : <AltyaziKelimeleri data={data} ms={time * 1000} pause={() => video.current?.pause()} busy={busy} act={act} finished projectId={projectId} />}
         <div ref={grabBar} hidden={!grab}>
           {grab && (
             <Kart tone="attention">
@@ -301,10 +306,7 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
   const copyVoice = async () => {
     setCopying({ busy: true });
     try {
-      const response = await fetch(`/api/episodes/${state.id}/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "copy-voice", voiceId: voice, ...(projectId ? { projectId } : {}) }) });
-      const body = (await response.json().catch(() => ({}))) as { ids?: string[]; error?: string };
-      if (!response.ok || !body.ids?.[0]) throw new Error(body.error ?? `HTTP ${response.status}`);
-      router.push(videoHref(body.ids[0]));
+      router.push(videoHref(await copyVideo(state.id, voice, projectId)));
     } catch (error) {
       setCopying({ error: (error as Error).message });
     }
