@@ -4,6 +4,7 @@ import { motionDirector, type AgentResult, type MotionFilmOut } from "@ys/agents
 import { errorText, LocalizedError, MOTION_FILM, msg, shotPasses, type MotionFilm, type ShotReviewRecord, type Text, type Timeline } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { lintFilm, type FilmIssue } from "@ys/video/film";
+import { pendingBytes } from "./footage-stages.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { filmScript, filmShots, filmTimeline, fitToVoice, MOTION, normalizeFilm, type MotionInput } from "./motion.ts";
 import type { EpisodeReview, EpisodeState, Stage } from "./state.ts";
@@ -121,15 +122,15 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
       const m = state.input.motion!;
       while (m.pending?.length) {
         const p = m.pending[0]!;
-        const bytes = await ctx.store.get(p.key);
-        if (!bytes) throw new LocalizedError(msg("err.store.missing", { key: p.key }));
+        const bytes = await pendingBytes(ctx.store, p.key, `assets/motion/${state.id}/img`);
         // Tür Stüdyo'nun denetlediği anahtardan gelir (adın uzantısı ondan farklıysa ad ona uydurulur).
         const ext = extname(p.key);
         await addMotionImage(ctx.store, state, extname(p.name).toLowerCase() === ext ? p.name : `${p.name}${ext}`, bytes);
         m.pending.shift();
         if (!m.pending.length) delete m.pending;
-        await ctx.store.delete(p.key);
+        // Geçici dosya kayıt diske yazıldıktan sonra silinir: arada kesilen iş dosyayı yitirmez.
         await ctx.save(state);
+        await ctx.store.delete(p.key);
       }
       state.story ??= { title: state.input.topic, logline: state.input.topic, premise: "", hook: "", beats: [] };
     },
@@ -206,7 +207,6 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
       film,
       images: imagesOf(state).map((i) => i.key),
       voice: state.voice ?? {},
-      captions: state.input.motion!.narration && state.input.captions !== false,
     });
     state.timeline = timeline;
     if (state.input.sfx !== false) await ctx.soundEffects(state, timeline);

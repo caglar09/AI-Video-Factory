@@ -76,8 +76,8 @@ export interface YoutubeState {
   /** Biten pencere analizleri (parmak iziyle). */
   windows?: { sig: string; out: YoutubeWindowOut }[];
   report?: YoutubeReport;
-  /** Bu analizden üretilen Short bölümleri. */
-  shorts?: { candidate: string; episodeId: string }[];
+  /** Bu analizden üretilen Short bölümleri; `request`: açan gönderimin kimliği (tekrarı yeni Short açmaz). */
+  shorts?: { candidate: string; episodeId: string; request?: string }[];
 }
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;

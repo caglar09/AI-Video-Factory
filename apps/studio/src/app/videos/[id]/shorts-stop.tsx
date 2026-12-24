@@ -3,7 +3,7 @@
 import type { YoutubeCandidate } from "@ys/pipeline/light";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { MessageKey } from "../../../lib/i18n";
 import { videoHref } from "../../../lib/routes";
 import type { EpisodeResponse } from "../../../lib/types";
@@ -35,11 +35,17 @@ export function ShortsStop({ data, busy, act }: { data: EpisodeResponse; busy: b
   const frames = state.youtube?.frames;
   const [picked, setPicked] = useState<string[]>([]);
   const [review, setReview] = useState(false);
-  const [music, setMusic] = useState(true);
+  // Kutu analizin ayarıyla açılır: dokunulmazsa o ayar korunur, işaret değişirse seçim kazanır.
+  const [music, setMusic] = useState(data.state.input.music !== false);
+  // Aynı gönderimin kimliği başarıya kadar durur: yarıda kalan seçimi yeniden göndermek aynı Short'ları açmaz.
+  const request = useRef<string>(undefined);
   const made = new Map((state.youtube?.shorts ?? []).map((s) => [s.candidate, s.episodeId]));
   const toggle = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
   const make = async () => {
-    if (await act({ type: "make-shorts", candidates: picked, review, music })) setPicked([]);
+    request.current ??= `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    if (!(await act({ type: "make-shorts", candidates: picked, review, music, request: request.current }))) return;
+    request.current = undefined;
+    setPicked([]);
   };
 
   return (

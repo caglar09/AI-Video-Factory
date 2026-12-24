@@ -133,9 +133,22 @@ export async function deleteEpisode(store: AssetStore, id: string, release?: () 
   return n;
 }
 
-/** Bu aşamadan sonraki tüm aşamaların "bitti" işaretini kaldırır (çıktılar yeniden üretilecek). */
+/**
+ * `stage` yeniden üretilecek: o içeriği onaylayan kapıların onayı (ve bekleyen sorusu) düşer; yapımcı yenisini görmeden
+ * geçilmez. Kapıdan sonraki aşamalar (ör. yalnız render) onayı korur. Harcama onayı bir tavandır, ona dokunulmaz.
+ */
+export function dropApprovalsFrom(state: EpisodeState, stage: (typeof STAGES)[number]): void {
+  for (const gate of Object.keys(GATES) as Gate[]) {
+    if (STAGES.indexOf(stage) >= STAGES.indexOf(GATES[gate])) continue;
+    delete state.approvals?.[gate];
+    if (state.waitingFor === gate) delete state.waitingFor;
+  }
+}
+
+/** Bu aşamadan sonraki tüm aşamaların "bitti" işaretini ve değişecek içeriğin onaylarını kaldırır (yeniden üretilecek). */
 export function invalidateFrom(state: EpisodeState, stage: (typeof STAGES)[number]): void {
   for (const s of STAGES.slice(STAGES.indexOf(stage))) delete state.done[s];
+  dropApprovalsFrom(state, stage);
 }
 
 /** Select or remove an archive insert without destroying the generated frame, vector plan or clip. */
@@ -570,6 +583,7 @@ function viewOwner(state: EpisodeState, entityId: string, key: string, ok: boole
   const views = entityId.endsWith(sideAssetId("")) ? (state.sideViews ??= {}) : entityId.endsWith(reverseAssetId("")) ? (state.backgroundViews ??= {}) : undefined;
   if (!views) return false;
   views[entityId.slice(0, entityId.lastIndexOf("~"))] = { key, ok };
+  reviewAgain(state);
   if (state.done.timeline) invalidateFrom(state, "timeline");
   return true;
 }
@@ -590,6 +604,7 @@ function attach(state: EpisodeState, entityId: string | undefined, key: string):
   if (prop) {
     prop.key = key;
     delete prop.rejected;
+    reviewAgain(state);
     // Nesne çizildiyse sahneler zaten onu kullanıyor; yalnız kurgu ve render yenilenir.
     if (state.done.timeline) invalidateFrom(state, "timeline");
   }
@@ -610,6 +625,7 @@ function detach(state: EpisodeState, entityId: string | undefined, key: string):
   const prop = state.vectorProps?.[entityId];
   if (prop?.key === key) {
     delete prop.key;
+    reviewAgain(state);
     if (state.done.keyframes) invalidateFrom(state, "keyframes");
   }
 }

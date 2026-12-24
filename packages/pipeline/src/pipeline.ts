@@ -146,13 +146,13 @@ import { allowedAcpCommands, loadAgentSettings } from "./settings.ts";
 import { acquireLock } from "./lock.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, noteCharacterUse, seriesMascots, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
-import { lineStyleOf, onScreen, shotInsert, type ShotImage } from "./state.ts";
+import { lineStyleOf, onScreen, shotInsert, withFilmCaptions, type ShotImage } from "./state.ts";
 import { loadSceneImages, pictureBriefs, placeSceneImages, type SceneImage } from "./scene-images.ts";
 import { figureFinishOf, NOT_HUMAN } from "./world-mode.ts";
 import { seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
 import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
-import { invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
+import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
@@ -193,7 +193,7 @@ import { addFootageSources, checkFootageInput, footageStages } from "./footage-s
 import { youtubeStages } from "./youtube-stages.ts";
 import { addMotionImage, checkMotionInput, motionStages } from "./motion-stages.ts";
 import { filmOffsets, filmPosterMs, type MotionInput } from "./motion.ts";
-import { createYoutubeShorts } from "./youtube-shorts.ts";
+import { createYoutubeShorts, type ShortOptions } from "./youtube-shorts.ts";
 import type { YoutubeInput } from "./youtube.ts";
 import { posterMs } from "./footage.ts";
 import { posterFrame } from "./footage-media.ts";
@@ -559,7 +559,7 @@ export class EpisodePipeline {
   }
 
   /** Analizin seçilen adaylarından Short bölümleri (youtube-shorts.ts). */
-  createYoutubeShorts(analysisId: string, picks: string[], opts: { review?: boolean; music?: boolean } = {}): Promise<EpisodeState[]> {
+  createYoutubeShorts(analysisId: string, picks: string[], opts: ShortOptions = {}): Promise<EpisodeState[]> {
     return createYoutubeShorts(this.deps.store, analysisId, picks, opts);
   }
 
@@ -830,6 +830,9 @@ export class EpisodePipeline {
     const chosen = Object.entries(this.models);
     if (chosen.length) this.log(msg("log.run.models", { list: chosen.map(([role, model]) => `${role} → ${model}`).join(", ") }));
     if (opts.only) {
+      // Tek aşama da içeriği yeniden üretir: onun onayladığı kapılar sonraki çalıştırmada yeniden sorulur.
+      // Kadro aşaması kendisi karar verir: kadro değişmediyse konsept onayı kalır.
+      if (opts.only !== "cast") dropApprovalsFrom(state, opts.only);
       this.currentStage = opts.only;
       this.log(`▶ ${opts.only} (sadece)`);
       await this.runStage(state, opts.only, opts);
@@ -837,6 +840,9 @@ export class EpisodePipeline {
     }
     if (opts.from) {
       invalidateFrom(state, opts.from);
+      // Eski tutar sorusu eski içeriğe göreydi: ücretli adıma gelince güncel tutarla yeniden sorulur.
+      delete state.costRequest;
+      if (state.waitingFor === "cost") delete state.waitingFor;
       await this.save(state);
     }
     const last = opts.until ? STAGES.indexOf(opts.until) : STAGES.length - 1;
@@ -2134,7 +2140,7 @@ export class EpisodePipeline {
       if (!items.length) return;
       try {
         const out = look
-          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: timeline.captions.length > 0 }, this.agentDepsFor(state)))
+          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
           : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true));
         const asked = new Set(items.map((i) => i.shotId));
         for (const s of out.shots) {
@@ -3532,7 +3538,7 @@ export class EpisodePipeline {
           delete concept!.selected[id];
           dropped = true;
         }
-        if (dropped && state.approvals) delete state.approvals.concept;
+        if (dropped) dropApprovalsFrom(state, "cast");
         for (const [id, p] of Object.entries(state.vectorProps ?? {})) {
           if (!/^c\d+$/.test(id)) continue;
           const now = fresh.get(id) as CastOut["characters"][number] | undefined;
@@ -3945,7 +3951,7 @@ export class EpisodePipeline {
 
       const outputPath = join(dir, `${state.id}.mp4`);
       // Altyazı her durumda ayrı dosya olarak yazılır; videoya gömülmesi bölüm ayarına bağlı (eski bölümlerde açık).
-      const srt = toSrt(timeline.captions);
+      const srt = toSrt(withFilmCaptions(timeline).captions);
       if (srt) {
         await writeFile(join(dir, `${state.id}.srt`), srt, "utf8");
         this.log(msg("log.render.srt", { path: join(dir, `${state.id}.srt`) }));

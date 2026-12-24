@@ -30,6 +30,19 @@ export interface FootageContext {
 const hash = (v: string | Uint8Array) => createHash("sha256").update(v).digest("hex");
 const prefix = (id: string) => `assets/footage/${id}`;
 
+/**
+ * Bekleyen yüklemenin baytları. Geçici dosya yoksa (eski sürüm kayıttan önce siliyordu; aynı dosya iki kez seçilmiş
+ * olabilir) bölüm klasöründeki içerik adresli kopyası kullanılır: adındaki özet baytlarla doğrulanır.
+ */
+export async function pendingBytes(store: AssetStore, key: string, copyDir: string): Promise<Uint8Array> {
+  const staged = await store.get(key);
+  if (staged) return staged;
+  const name = basename(key);
+  const copy = await store.get(`${copyDir}/${name}`);
+  if (copy && hash(copy).slice(0, 24) === name.slice(0, name.lastIndexOf("."))) return copy;
+  throw new LocalizedError(msg("err.store.missing", { key }));
+}
+
 /** Footage Short süresi Shorts sınırları içinde olmalı. */
 export function checkFootageInput(input: { targetSec: number; footage?: { sources: unknown[]; pending?: unknown[] } }): void {
   if (!input.footage?.sources.length && !input.footage?.pending?.length) throw new LocalizedError(msg("err.footage.none"));
@@ -187,8 +200,7 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
       // Stüdyo'dan yüklenenler: ölçülüp bölüme alınır, bekleme alanından silinir (her dosyadan sonra kaydedilir).
       while (footage.pending?.length) {
         const p = footage.pending[0]!;
-        const bytes = await ctx.store.get(p.key);
-        if (!bytes) throw new LocalizedError(msg("err.store.missing", { key: p.key }));
+        const bytes = await pendingBytes(ctx.store, p.key, `${prefix(state.id)}/src`);
         const dir = resolve(ctx.workDir, state.id, "upload");
         await mkdir(dir, { recursive: true });
         const file = join(dir, basename(p.key));
@@ -199,8 +211,9 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
         await addFootageSources(ctx.store, state, [{ name, path: file }], async () => bytes);
         footage.pending.shift();
         if (!footage.pending.length) delete footage.pending;
-        await ctx.store.delete(p.key);
+        // Geçici dosya kayıt diske yazıldıktan sonra silinir: arada kesilen iş dosyayı yitirmez.
         await ctx.save(state);
+        await ctx.store.delete(p.key);
       }
       const scans = (state.footageScan ??= {});
       const times = frameTimes(footage.sources);

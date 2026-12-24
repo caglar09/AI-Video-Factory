@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -146,6 +147,37 @@ describe("Stüdyo'dan yüklenenler", () => {
     const missing = harness();
     const id2 = await missing.seed(makeState({ ...input(), footage: { sources: [], narration: true, transcribe: false, texts: [], pending: [{ key: "uploads/footage/cccccccccccccccccccccccc.mp4", name: "x.mp4" }] } }));
     await expect(missing.pipeline.run(id2, { only: "story" })).rejects.toThrow("uploads/footage/cccccccccccccccccccccccc.mp4");
+  });
+});
+
+describe("yarım kalan yükleme", () => {
+  const bytes = new Uint8Array([9, 9]);
+  const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.mp4`;
+  const key = `uploads/footage/${name}`;
+  const pending = () => makeState({ ...input(), footage: { sources: [], narration: true, transcribe: false, texts: [], pending: [{ key, name: "yol.mp4" }] } });
+
+  it("geçici dosya kayıttan önce silinmez; silinmiş yükleme bölümdeki kopyadan sürer", async () => {
+    const h = harness();
+    h.store.map.set(key, bytes);
+    const id = await h.seed(pending());
+    const put = h.store.put.bind(h.store);
+    const failing = vi.spyOn(h.store, "put").mockImplementation(async (...args: Parameters<typeof put>) => {
+      const [k, b] = args;
+      if (k.endsWith("/state.json") && JSON.parse(new TextDecoder().decode(b)).input.footage.sources.length) throw new Error("disk dolu");
+      return put(...args);
+    });
+    await expect(h.pipeline.run(id, { only: "story" })).rejects.toThrow("disk dolu");
+    expect(await h.store.list("uploads/")).toEqual([key]);
+    failing.mockRestore();
+    expect((await h.pipeline.run(id, { only: "story" })).input.footage!.sources).toHaveLength(1);
+    expect(await h.store.list("uploads/")).toEqual([]);
+
+    const half = harness();
+    const id2 = await half.seed(pending());
+    half.store.map.set(`assets/footage/${id2}/src/${name}`, bytes);
+    const done = await half.pipeline.run(id2, { only: "story" });
+    expect(done.input.footage!.sources.map((s) => s.name)).toEqual(["yol.mp4"]);
+    expect(done.input.footage!.pending).toBeUndefined();
   });
 });
 
