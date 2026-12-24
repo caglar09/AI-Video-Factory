@@ -583,6 +583,26 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "main" }, ctx)).toMatchObject({ count: 1 });
   });
 
+  it("karakter tahmini: onaylı çizim referansı hangi servisi çağıracaksa onu söyler", () => {
+    const image = (id: string, capabilities: string[]) =>
+      ({ id, local: false, capabilities, limits: {}, qualityPrior: id === "referansli" ? 0.9 : 0.5, price: { unit: "per_output", usd: id === "referansli" ? 0.3 : 0.1 }, generate: async () => ({ files: [] }) });
+    const ctx = (...providers: ReturnType<typeof image>[]) => ({ providers: providers as never, latency: {}, models: {} });
+    const both = ctx(image("yazidan", ["t2i"]), image("referansli", ["i2i_multiref"]));
+    const base = { kind: "character", slots: [], drawingRef: true } as const;
+    const estimate = (body: object, context: ReturnType<typeof ctx>) => estimateProduction({ ...base, ...body } as never, context);
+    expect(estimate({}, both)).toMatchObject({ capability: "i2i_multiref", providerId: "referansli" });
+    expect(estimate({}, both)).not.toHaveProperty("drawingUnused");
+    // Elle seçilen model referans almıyorsa çizim otomatik seçimin modeline gider.
+    expect(estimate({ providerId: "yazidan" }, both)).toMatchObject({ capability: "i2i_multiref", providerId: "referansli" });
+    // Referans alan servis hiç yoksa çizimsiz üretilir.
+    const textOnly = ctx(image("yazidan", ["t2i"]));
+    expect(estimate({}, textOnly)).toMatchObject({ capability: "t2i", providerId: "yazidan", drawingUnused: true });
+    expect(estimate({ providerId: "yazidan" }, textOnly)).toMatchObject({ providerId: "yazidan", drawingUnused: true });
+    expect(estimate({ providerId: "video" }, ctx(image("video", ["i2v"]), image("yazidan", ["t2i"])))).toMatchObject({ providerId: "yazidan", drawingUnused: true });
+    // Yüklenen fotoğraf varken çizimsiz yol yoktur; iş referans ister.
+    expect(estimate({ referenceItemIds: ["r1"] }, textOnly)).toMatchObject({ capability: "i2i_multiref", providerId: null });
+  });
+
   it("karakter tahmini: tarifle iki aday yazıdan resme sorulur; ücret türü ve yerel servis söylenir", () => {
     const image = (id: string, capabilities: string[], over: Record<string, unknown> = {}) =>
       ({ id, local: false, capabilities, limits: {}, qualityPrior: 0.8, price: { unit: "per_output", usd: 0.2 }, generate: async () => ({ files: [] }), ...over });

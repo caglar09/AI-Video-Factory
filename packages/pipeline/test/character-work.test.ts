@@ -45,13 +45,15 @@ describe("character identity work", () => {
     const own = await new CharacterRepository(s).create({ name: "Ada", description: "Red coat", distinctive: [], artStyle: "pencil sketch" });
     const ownWork = await repo.createWork(project.id, "character", { characterId: own.id, customStyleId: saved.id, budgetUsd: 1 });
     await runWork(s, ownWork, module);
-    expect(generate.mock.calls.at(-1)![0].prompt).toContain("Art style: pencil sketch.");
-    expect(generate.mock.calls.at(-1)![0].prompt).not.toContain(saved.recipe.promptPrefix);
+    // İşte açıkça seçilen stil, karakterin kayıtlı stilinden önce gelir.
+    expect(generate.mock.calls.at(-1)![0].prompt).toContain(saved.recipe.promptPrefix);
+    expect(generate.mock.calls.at(-1)![0].prompt).not.toContain("pencil sketch");
     const plain = await new CharacterRepository(s).create({ name: "Eda", description: "Blue coat", distinctive: [], artStyle: "ink wash" });
     const plainWork = await repo.createWork(project.id, "character", { characterId: plain.id, budgetUsd: 1 });
     await runWork(s, plainWork, module);
+    // İş stil adlandırmıyorsa karakterin kayıtlı stili gider.
     expect(generate.mock.calls.at(-1)![0].prompt).toContain("Eda: Blue coat");
-    expect(generate.mock.calls.at(-1)![0].prompt).not.toContain("Art style:");
+    expect(generate.mock.calls.at(-1)![0].prompt).toContain("Art style: ink wash.");
     const missing = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: "0".repeat(32) });
     await expect(module.stages.brief!(missing, {})).rejects.toThrow();
     await expect(module.stages.generate!(missing, {})).rejects.toThrow();
@@ -845,7 +847,7 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     expect(t.generate).toHaveBeenCalledTimes(6);
   });
 
-  it("panelde stil seçildiyse istem o stili, karakterin kayıtlı stili varsa onu ister", async () => {
+  it("panelde seçilen stil iş açılırken yazılır; stil alanı olmayan eski iş eskisi gibi okur", async () => {
     okGate();
     const fromPack = await stepped({ stylePackId: "flat-explainer" });
     await runWork(fromPack.s, fromPack.work, fromPack.module);
@@ -853,7 +855,14 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     const own = await stepped({ stylePackId: "flat-explainer" });
     await new CharacterRepository(own.s).update(own.character.id, { artStyle: "kalem eskizi" });
     await runWork(own.s, own.work, own.module);
-    expect(own.generate.mock.calls[0]![0].prompt).toContain("Art style: kalem eskizi.");
+    // Stil iş açılırken yazıldı: kayıttaki sonraki değişiklik işi değiştirmez.
+    expect(own.generate.mock.calls[0]![0].prompt).toContain(`Art style: ${stylePackOf("flat-explainer")!.promptPrefix}.`);
+    const legacy = await stepped({ stylePackId: "flat-explainer" });
+    delete legacy.work.input.artStyle;
+    await legacy.repo.saveWork(legacy.work);
+    await new CharacterRepository(legacy.s).update(legacy.character.id, { artStyle: "kalem eskizi" });
+    await runWork(legacy.s, legacy.work, legacy.module);
+    expect(legacy.generate.mock.calls[0]![0].prompt).toContain("Art style: kalem eskizi.");
   });
 
   it("tek görünüm yeniden çizilince yalnız bir istek; öbürleri ve eski resim duruyor, not isteme gidiyor", async () => {

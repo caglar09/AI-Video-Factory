@@ -34,6 +34,8 @@ export interface BuildWork {
   cost?: CostRequest;
   /** Ana resim adayları çiziliyor. */
   drawingMain: boolean;
+  /** İşin model seçimi: onay ekranının tutarı işin gerçekten kullanacağı servisi göstersin. */
+  engine?: { tier: string; providerId?: string; fallbackProviderIds?: string[] };
 }
 
 export interface CharacterBuild {

@@ -144,7 +144,7 @@ describe("dolgu işlevleri", () => {
   const refOf = (id: string) => (id === ID ? { id, image: IMAGE } : undefined);
 
   it("boş girdide yalnız varsayılanlar gelir", () => {
-    expect(gameAssetValuesOf({})).toEqual({ names: [], perItem: "1", characterIds: [], description: "", limit: "", model: "", backups: [] });
+    expect(gameAssetValuesOf({})).toEqual({ names: [], perItem: "1", characterIds: [], description: "", limit: "", model: "", backups: [], styleChosen: true });
     expect(model3dValuesOf({}, refOf)).toEqual({ refs: [], characterId: "", designModel: "" });
     expect(characterValuesOf({}, { name: "Mira", description: "d" }, refOf)).toMatchObject({ distinctive: "", refs: [], style: "auto", set: "full", limit: "", model: "", gateModel: "", guessModel: "" });
   });

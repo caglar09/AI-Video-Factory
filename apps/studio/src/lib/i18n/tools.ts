@@ -66,6 +66,7 @@ export const toolsTr = {
   "tools.style.empty": "Bu aramaya uygun stil yok.",
   "tools.style.results": "{n} stil",
   "tools.style.fromProject": "Stil projeden geldi",
+  "tools.style.fromCharacter": "Stil karakterden geldi",
   "tools.style.projectTitle": "Projenin stilini seç",
   "tools.style.projectSub": "Bundan sonra üretilenleri etkiler, eskiler değişmez.",
 } as const;
@@ -136,6 +137,7 @@ export const toolsEn: Record<keyof typeof toolsTr, string> = {
   "tools.style.empty": "No style matches this search.",
   "tools.style.results": "{n} styles",
   "tools.style.fromProject": "Style comes from the project",
+  "tools.style.fromCharacter": "Style comes from the character",
   "tools.style.projectTitle": "Pick the project's style",
   "tools.style.projectSub": "It affects what you make from now on; older work stays as it is.",
 };

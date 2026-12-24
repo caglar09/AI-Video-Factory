@@ -1,8 +1,9 @@
+import { isDrawnCharacter, type SharedCharacter } from "@ys/core";
 import { STYLE_AUTO, STYLE_CUSTOM } from "@ys/core/styles";
 import type { CharacterValues, GameAssetValues, Model3dValues, PhotoValues } from "./types";
 
 /** Kendi stiliyle yapılmış iş aynı stille dolar; yoksa panel projenin ya da uygulamanın stilini alıp başka görünüm üretirdi. */
-const ownStyleOf = (input: Record<string, unknown>) => (typeof input.customStyleId === "string" && input.customStyleId ? { style: STYLE_CUSTOM, customStyleId: input.customStyleId } : undefined);
+const ownStyleOf = (input: { customStyleId?: unknown }) => (typeof input.customStyleId === "string" && input.customStyleId ? { style: STYLE_CUSTOM, customStyleId: input.customStyleId } : undefined);
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item)) : []);
 
@@ -21,6 +22,9 @@ export function photoValuesOf(input: Record<string, unknown>, refOf: (id: string
     ...(size ? { size } : {}),
     ...(ownStyleOf(input) ?? (typeof input.stylePackId === "string" ? { style: input.stylePackId } : {})),
     styleLock: input.styleLock === true,
+    // Önceki iş aynen yinelenir: seçili karakterin stili onun üstüne yazmaz.
+    styleChosen: true,
+    lockChosen: true,
     improve: input.improvePrompt === true,
     count: input.mode === "variations" && typeof input.count === "number" ? input.count : 1,
     limit: typeof input.budgetUsd === "number" ? String(input.budgetUsd) : "",
@@ -41,6 +45,7 @@ export function gameAssetValuesOf(input: Record<string, unknown>): Partial<GameA
   const size = numberOf(input.size), padding = numberOf(input.padding), extrude = numberOf(input.extrude), sheet = numberOf(input.atlasSize);
   return {
     names,
+    styleChosen: true,
     ...(assetType ? { assetType } : {}),
     ...(ownStyleOf(input) ? { ...ownStyleOf(input), styleText: "" } : textOf(input.styleLockId) ? { style: textOf(input.styleLockId)!, styleText: "" } : textOf(input.styleDescription) ? { styleText: textOf(input.styleDescription)! } : {}),
     perItem: String(Math.max(1, Math.floor(count / Math.max(1, names.length)))),
@@ -71,7 +76,7 @@ export function model3dValuesOf(input: Record<string, unknown>, refOf: (id: stri
 }
 
 /** Önceki karakter işi ve kaydı panelin alanlarına ("Başka modelle dene"). */
-export function characterValuesOf(input: Record<string, unknown>, record: { name: string; description: string; distinctive?: string[]; referenceItemIds?: string[]; stylePack?: string }, refOf: (id: string) => PhotoValues["refs"][number] | undefined): Partial<CharacterValues> {
+export function characterValuesOf(input: Record<string, unknown>, record: { name: string; description: string; distinctive?: string[]; referenceItemIds?: string[]; stylePack?: string; customStyleId?: string; source?: SharedCharacter["source"] }, refOf: (id: string) => PhotoValues["refs"][number] | undefined): Partial<CharacterValues> {
   const slots = strings(input.slots);
   const models = (input.agentModels ?? {}) as Record<string, unknown>;
   return {
@@ -79,10 +84,10 @@ export function characterValuesOf(input: Record<string, unknown>, record: { name
     description: record.description,
     distinctive: (record.distinctive ?? []).join(", "),
     refs: (record.referenceItemIds ?? []).flatMap((id) => refOf(id) ?? []),
-    ...(ownStyleOf(input) ?? { style: textOf(input.stylePackId) ?? textOf(record.stylePack) ?? STYLE_AUTO }),
+    ...(ownStyleOf(input) ?? (textOf(input.stylePackId) ? { style: textOf(input.stylePackId)! } : ownStyleOf(record) ?? { style: textOf(record.stylePack) ?? STYLE_AUTO })),
     ...(Array.isArray(input.slots) ? { set: "custom" as const, slots } : { set: "full" as const }),
-    photo: true,
-    drawn: false,
+    // Çizim karakteri çizim olarak açılır: fotoğraf görünümü yalnız kendi onay adımından istenir.
+    ...(record.source && isDrawnCharacter({ source: record.source }) ? { photo: false, drawn: true } : { photo: true, drawn: false }),
     limit: numberOf(input.budgetUsd) ?? "",
     model: textOf(input.providerId) ?? "",
     backups: strings(input.fallbackProviderIds),

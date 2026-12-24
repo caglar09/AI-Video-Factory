@@ -57,6 +57,7 @@ export function characterRecord(values: CharacterValues) {
     distinctive: split(values.distinctive),
     ...(refs.length ? { referenceItemIds: refs } : {}),
     ...(style ? { stylePack: style } : {}),
+    ...(values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : {}),
   };
 }
 

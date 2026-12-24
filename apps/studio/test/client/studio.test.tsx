@@ -468,7 +468,7 @@ describe("photoValuesOf", () => {
   it("önceki işin girdisini panel alanlarına çevirir; bozuk değerler atlanır", () => {
     const refOf = (id: string) => (id === "r1" ? { id: "r1", image: "/r1.png" } : undefined);
     expect(photoValuesOf({ mode: "batch", batchPrompts: ["Bir", 3, "", "İki"], characterId: "mira", characterIds: ["mira", "evliya", 1], referenceItemIds: ["r1", "yok"], aspectRatio: "9:16", sizePreset: "large", stylePackId: "noir", styleLock: true, improvePrompt: true, budgetUsd: 2, providerId: "fal:flux", fallbackProviderIds: ["openai:img"], agentModels: { "art-director": "claude-haiku-5-5" } }, refOf)).toEqual({
-      prompts: ["Bir", "İki"], characterIds: ["mira", "evliya"], refs: [{ id: "r1", image: "/r1.png" }], aspect: "9:16", size: "large", style: "noir", styleLock: true, improve: true, count: 1, limit: "2", model: "fal:flux", backups: ["openai:img"], improveModel: "claude-haiku-5-5",
+      prompts: ["Bir", "İki"], characterIds: ["mira", "evliya"], refs: [{ id: "r1", image: "/r1.png" }], aspect: "9:16", size: "large", style: "noir", styleLock: true, improve: true, count: 1, limit: "2", model: "fal:flux", backups: ["openai:img"], improveModel: "claude-haiku-5-5", styleChosen: true, lockChosen: true,
     });
     expect(photoValuesOf({ mode: "variations", prompt: "Tek", count: 3 }, refOf)).toMatchObject({ prompts: ["Tek"], count: 3, characterIds: [], refs: [], limit: "", model: "", improveModel: "" });
     const empty = photoValuesOf({ mode: "variations", prompt: "", aspectRatio: "4:3", sizePreset: "huge", batchPrompts: "x", agentModels: { "art-director": 5 } }, refOf);

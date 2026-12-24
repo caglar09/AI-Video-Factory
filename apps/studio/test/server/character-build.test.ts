@@ -146,6 +146,14 @@ describe("sayfa verisi", () => {
     expect((await load(id)).work).toMatchObject({ id: recent.id });
   });
 
+  it("bekleyen işin model seçimi tahmin için ekrana verilir", async () => {
+    const { id } = await characters.create({ name: "Mira", description: "" });
+    await addWork(id, { slots: [] });
+    expect((await load(id)).work!.engine).toEqual({ tier: "economy" });
+    await addWork(id, { slots: [], tier: "premium", providerId: "fal:x", fallbackProviderIds: ["openai:y"] }, { createdAt: "2027-01-01T00:00:00.000Z" }, "Yeni");
+    expect((await load(id)).work!.engine).toEqual({ tier: "premium", providerId: "fal:x", fallbackProviderIds: ["openai:y"] });
+  });
+
   it("ana resim adayları çizilirken bildirilir", async () => {
     const [a, b] = [await picture("a"), await picture("b")];
     const { id } = await characters.create({ name: "Mira", description: "" });

@@ -1,5 +1,7 @@
 import { spendLimits } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
+import sharp from "sharp";
+import { shrinkRef } from "./card-refs.ts";
 import {
   CARD_EXPRESSIONS,
   CARD_ISSUE_CODES,
@@ -19,6 +21,8 @@ import {
   withCardSlots,
   gatePasses,
   isDrawnCharacter,
+  drawingKeyOf,
+  sanitizeSvg,
   PhotoLook,
   stylePackOf,
   msg,
@@ -26,6 +30,7 @@ import {
   type CharacterIdentityCard as IdentityCard,
   type CustomSlotSpec,
   type GateScores,
+  type SharedCharacter,
 } from "@ys/core";
 import { AgentError, assetGate, assetGuess, describeFromPhotos, type AgentDeps, type AgentImage } from "@ys/agents";
 import { NoProviderError, type MediaGateway } from "@ys/media-gateway";
@@ -205,6 +210,27 @@ async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: Gal
   return { items, images };
 }
 
+/**
+ * Karakterin çizimi referans görseli olarak: temizlenmiş SVG rasterlenir ve öbür referanslar gibi küçültülür. Yalnız
+ * onaylı fotoğraf görünümünün ana resmine gider; çizim başka hiçbir yerde kimlik referansı değildir.
+ */
+async function drawingImage(store: AssetStore, character: SharedCharacter): Promise<AgentImage> {
+  const key = drawingKeyOf(character)!;
+  const bytes = await store.get(key);
+  if (!bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: key }));
+  const clean = sanitizeSvg(new TextDecoder().decode(bytes));
+  const svg = clean.includes(" xmlns=") ? clean : `<svg xmlns="http://www.w3.org/2000/svg"${clean.slice("<svg".length)}`;
+  // Çizim tuvali 400×520'dir: 192 dpi uzun kenarı küçültme sınırının üstüne çıkarır.
+  const png = await sharp(Buffer.from(svg), { density: 192 }).png().toBuffer();
+  const small = await shrinkRef(png);
+  return { data: small.bytes, mimeType: small.mimeType };
+}
+
+/** Çizim referans gittiğinde isteme eklenen cümle: kimliğin kaynağı çizimdir; gerçekçi görünümde çizgi hali istenmez. */
+const drawingNote = (look: "drawing" | "realistic") => look === "realistic"
+  ? "The first reference image is a drawing of this character: keep its identity, face, hair, clothing and colors, and show them as a real photograph, not as a drawing."
+  : "The first reference image is the drawing of this character: keep its identity, face, hair, clothing, colors and art style.";
+
 const issueEntries = (codes: readonly IssueCode[]) => codes.map((code) => ({ code, text: msg(`character.issue.${code}`) }));
 
 /** Kartın son hâlinin üstüne yazar: çizim sürerken karta yazılan değişiklik (ör. onay) eski kopyayla ezilmez. */
@@ -350,14 +376,16 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const throwIfAborted = () => {
           if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
         };
-        // Karaktere kaydedilen stil, seçilen proje stilinden önce gelir; stil seçilmediyse (eski iş, CLI, MCP) istem değişmez.
+        // Yeni işin stili açılışta çözülmüştür (`artStyle`). Onsuz (eski) işte eski kural: karaktere kaydedilen stil, seçilen
+        // proje stilinden önce gelir; stil seçilmediyse istem değişmez.
         const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
         if (input.customStyleId && !custom) throw new LocalizedError(msg("api.style.missing"));
         const chosen = custom ? customStylePrompt(custom.recipe) : input.stylePackId ? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
         // Çizim karakterinde görünen seçim geçerlidir: çizimin stili ya da gerçekçi fotoğraf.
         const artStyle = input.photoLook === "realistic" ? "photorealistic photograph"
-          : input.photoLook === "drawing" ? character.artStyle || chosen || "hand-drawn illustration, not a photograph"
-            : custom || input.stylePackId ? character.artStyle || chosen : undefined;
+          : input.artStyle !== undefined ? input.artStyle
+            : input.photoLook === "drawing" ? character.artStyle || chosen || "hand-drawn illustration, not a photograph"
+              : custom || input.stylePackId ? character.artStyle || chosen : undefined;
         const promptOf = (spec: SlotSpec, note?: string) =>
           `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
 
@@ -365,18 +393,16 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
          * Tek çizim isteği. Yönlendirmedeki ilk sağlayıcı daha az referans kabul ediyorsa fazlası gönderilmez; elle seçilen
          * model yeteneği taşımıyorsa otomatik seçime, çok referans düşerse tek referansa iner.
          */
-        const draw = async (prompt: string, refs: { items: GalleryItem[]; images: AgentImage[] }, refId: string, noCache: boolean) => {
-          let sendItems = refs.items;
-          let sendImages = refs.images;
-          if (refs.images.length > 1 && typeof deps.gateway.refLimit === "function") {
+        const draw = async (prompt: string, images: AgentImage[], refId: string, noCache: boolean) => {
+          let sendImages = images;
+          if (images.length > 1 && typeof deps.gateway.refLimit === "function") {
             const limit = await deps.gateway.refLimit(
               { capability: "i2i_multiref", quality: "standard", prompt: "", aspectRatio: "1:1", ...(input.providerId ? { providerId: input.providerId } : {}) },
               { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
             ).catch(() => undefined);
-            if (limit !== undefined && limit >= 1 && limit < refs.images.length) {
-              sendItems = refs.items.slice(0, limit);
-              sendImages = refs.images.slice(0, limit);
-              log?.({ stage: "generate", level: "info", text: msg("log.character.refsTrimmed", { used: String(limit), total: String(refs.images.length) }) });
+            if (limit !== undefined && limit >= 1 && limit < images.length) {
+              sendImages = images.slice(0, limit);
+              log?.({ stage: "generate", level: "info", text: msg("log.character.refsTrimmed", { used: String(limit), total: String(images.length) }) });
             }
           }
           const request = {
@@ -385,7 +411,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             ...(input.providerId ? { providerId: input.providerId } : {}),
             prompt,
             aspectRatio: "1:1" as const,
-            refs: sendItems.map((item, i) => ({ role: "character" as const, bytes: sendImages[i]!.data, mimeType: item.mimeType })),
+            refs: sendImages.map((image) => ({ role: "character" as const, bytes: image.data, mimeType: image.mimeType })),
           };
           const run = {
             policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
@@ -442,13 +468,24 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             state.input.mainTarget = target;
             const candidates = [...(input.mainCandidates ?? [])];
             const photos = await imagesFor(deps.store, character.referenceItemIds);
+            const drawing = input.drawingRef && input.photoLook ? await drawingImage(deps.store, character) : undefined;
             while (candidates.length < target) {
               throwIfAborted();
               const index = candidates.length + 1;
               let pending = state.input.mainPending as SlotProgress["pending"] | undefined;
               if (!pending || pending.attempt !== index) {
-                const prompt = promptOf(DIRECTIONS.front, input.mainNote);
-                const generated = await draw(prompt, photos, `identity-main-${index}`, index > 1);
+                const plain = promptOf(DIRECTIONS.front, input.mainNote);
+                let prompt = drawing ? `${plain} ${drawingNote(input.photoLook!)}` : plain;
+                let generated;
+                try {
+                  generated = await draw(prompt, drawing ? [drawing, ...photos.images] : photos.images, `identity-main-${index}`, index > 1);
+                } catch (error) {
+                  // Referans alan servis yoksa (hiçbir çağrı yapılmadı) çizim bırakılır; onay ekranı bunu önceden yazar.
+                  if (!drawing || !(error instanceof NoProviderError) || signal?.aborted) throw error;
+                  log?.({ stage: "generate", level: "warn", text: msg("log.character.drawingSkipped") });
+                  prompt = plain;
+                  generated = await draw(prompt, photos.images, `identity-main-${index}`, index > 1);
+                }
                 const file = generated.files[0];
                 if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
                 pending = { attempt: index, fileKey: file.key, mimeType: file.mimeType, prompt, providerId: generated.providerId, costMicros: generated.costMicros, ...(generated.priceKnown === false ? { priceKnown: false as const } : {}) };
@@ -551,7 +588,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             if (!pending) {
               const attempt = draws + 1;
               const refId = round ? `identity-${key}-r${round}-${attempt}` : `identity-${key}-${attempt}`;
-              const generated = await draw(prompt, refs, refId, attempt > 1 || round > 0);
+              const generated = await draw(prompt, refs.images, refId, attempt > 1 || round > 0);
               const file = generated.files[0];
               if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
               draws = attempt;

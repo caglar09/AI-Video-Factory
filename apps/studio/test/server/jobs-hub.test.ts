@@ -841,7 +841,14 @@ describe("Stüdyo akışı (F10)", () => {
     const own = await new ProjectRepo(store).create("Kendi");
     await new ProjectRepo(store).update(own.id, { defaultStylePackId: `custom:${mine.id}` });
 
+    const packed = await characters.create({ name: "Paketli", description: "A", stylePack: "flat-explainer" });
+    const styled = await characters.create({ name: "Kendi stilli", description: "A", stylePack: "flat-explainer", customStyleId: mine.id });
+    const gone = await characters.create({ name: "Paketi kalkmış", description: "A", stylePack: "eski-paket" });
+
     const data = await dataLib.loadStudioData("tr");
+    expect(data.characters.find((c) => c.id === packed.id)).toMatchObject({ style: "flat-explainer" });
+    expect(data.characters.find((c) => c.id === styled.id)).toMatchObject({ style: "custom", customStyleId: mine.id });
+    expect(data.characters.find((c) => c.id === gone.id)).not.toHaveProperty("style");
     expect(data.projects.find((p) => p.id === own.id)).toMatchObject({ defaultCustomStyleId: mine.id });
     const box = (id: string) => data.characters.find((c) => c.id === id)!;
     expect(box(ready.id)).toMatchObject({ name: "Hazır", state: "ready", usable: true, image: `/api/assets/${f1.key}` });

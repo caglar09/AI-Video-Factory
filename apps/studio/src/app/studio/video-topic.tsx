@@ -50,6 +50,8 @@ export function KonuAlanlari({ values, set, project, characters, choices, sample
   const motion = motionOf(values);
   const drawing = values.look === "drawing";
   const { cast } = castOf(values, characters);
+  // Çizgi olmayan videoda serinin çizim karakterleri kadroya girmez (yerine resim çizdirilmez): düğmeden önce söylenir.
+  const leftOut = drawing || !values.series.trim() ? [] : characters.filter((character) => character.drawn?.mascotOf.some((name) => sameName(name, values.series)) && !cast.some((chosen) => chosen.id === character.id));
   const clips = clipEstimates(estimates);
   const noService = lacksClipService(estimates);
   // Klip tutarı ayrı yazılır: beş katlık fark düğmeye basmadan görünsün (§7.6). Servis yoksa HareketSecici söyler.
@@ -106,6 +108,7 @@ export function KonuAlanlari({ values, set, project, characters, choices, sample
         </div>
       )}
       <KisiSecimi values={values} set={set} project={project} characters={characters} />
+      {leftOut.length > 0 && <p role="status" data-part="seri-uyarisi" className="text-kit-small text-kit-soft">{t("video-panel.series.drawnSkipped", { names: leftOut.map((character) => character.name).join(", ") })}</p>}
       <SahneResimleri values={values} set={set} project={project} />
       <StilSatiri
         value={{ stylePack: values.style, ...(values.customStyleId ? { customStyleId: values.customStyleId } : {}) }}

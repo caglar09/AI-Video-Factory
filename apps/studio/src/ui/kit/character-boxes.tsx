@@ -10,6 +10,17 @@ export interface CharacterBox { id: string; name: string; image?: string; state:
 
 const BOX = "kit-focus flex w-[76px] cursor-pointer flex-col items-center gap-1.5 rounded-xl text-center text-kit-tiny aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
 
+/** Yalnız çizimi olan karakter fotoğraf ya da oyun varlığında kullanılamaz: nedeni ve fotoğraf görünümü adımının bağlantısı. */
+export function PhotoLookNeeded({ name, onOpen }: { name: string; onOpen: () => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {t("common.characters.needPhotoLook", { name })}{" "}
+      <button type="button" onClick={onOpen} className="kit-focus cursor-pointer rounded font-medium text-kit-accent hover:underline">{t("common.characters.photoLook")}</button>
+    </>
+  );
+}
+
 /**
  * Karakter seçimi. max 1 ise yeni seçim eskisinin yerine geçer; daha fazlaysa sınır dolunca kalanlar kapanır.
  * onComplete, eksik ya da hatalı seçili karakterin kurma ekranını açar. `auto` verilirse seçimi boşaltan kutu ("Senaryo
@@ -76,7 +87,7 @@ export function KarakterKutulari({ characters, value, max, use, auto, onChange, 
           <p key={character.id} className="text-kit-small text-kit-soft">
             {t(note, { name: character.name })}{" "}
             <button type="button" onClick={() => onComplete(character.id)} className="kit-focus cursor-pointer rounded font-medium text-kit-accent hover:underline">
-              {t(failed ? "common.characters.whyFailed" : "common.characters.complete")}
+              {t(failed ? "common.characters.whyFailed" : character.state === "drawn" ? "common.characters.photoLook" : "common.characters.complete")}
             </button>
           </p>
         );

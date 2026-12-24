@@ -6,6 +6,7 @@ import { useI18n } from "../locale-provider";
 import { limitOf } from "../../lib/limit";
 import type { Estimate } from "../../ui/kit/cost-line";
 import { LimitNote } from "../../ui/limit-note";
+import type { StudioCharacter } from "./types";
 
 /** Karakter, oyun varlığı ve 3D panellerinin ortak parçaları: istek, tutar tahmini, metin alanları, harcama sınırı. */
 
@@ -14,6 +15,18 @@ const ESTIMATE_DELAY_MS = 300;
 /** Seçili stil projenin varsayılanı mı. Kendi stillerin hepsinin paket kimliği "custom" olduğundan kayıt kimliği de tutmalı. */
 export const isProjectStyle = (project: { defaultStylePackId?: string; defaultCustomStyleId?: string } | undefined, style: string, customStyleId = ""): boolean =>
   Boolean(project?.defaultStylePackId) && style === project!.defaultStylePackId && (!project!.defaultCustomStyleId || customStyleId === project!.defaultCustomStyleId);
+
+interface StyleFields { style: string; customStyleId?: string }
+
+/**
+ * Seçili karakterin kayıtlı stili ön seçilir. Kullanıcı stili kendisi seçtiyse (ya da taslaktaki stil panelin
+ * varsayılanından farklıysa) kendi seçimi kalır ve undefined döner.
+ */
+export function characterStyleOf(values: StyleFields & { styleChosen?: boolean }, defaults: StyleFields, characters: readonly StudioCharacter[], selected: readonly string[]): StyleFields | undefined {
+  if (values.styleChosen || values.style !== defaults.style || (values.customStyleId ?? "") !== (defaults.customStyleId ?? "")) return undefined;
+  const own = selected.map((id) => characters.find((c) => c.id === id)).find((c) => c?.style);
+  return own && { style: own.style!, customStyleId: own.customStyleId ?? "" };
+}
 
 export const FIELD = "kit-focus block w-full rounded-xl border border-kit-line bg-kit-field p-3 text-kit/[21px] text-kit-text placeholder:text-kit-dim";
 
@@ -24,13 +37,13 @@ export async function postJson<T>(url: string, body: unknown): Promise<Sent<T>> 
   return { ok: response.ok, status: response.status, body: (await response.json().catch(() => ({}))) as T & { error?: string } };
 }
 
-interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean }
+interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean; drawingUnused?: boolean }
 
 /**
  * Düğmenin altındaki tutar (§6.11): gövde değişince kısa bekleyip sunucudan sorulur. `body` yoksa sorulmaz. Fiyat
  * bilinmiyorsa sayı yazılmaz. `missing`: cevap geldi ama işi yapabilecek servis yok.
  */
-export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; unknown: string[]; providerId?: string; billing?: Billing; local?: boolean } {
+export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; unknown: string[]; providerId?: string; billing?: Billing; local?: boolean; drawingUnused?: boolean } {
   const [answer, setAnswer] = useState<{ body: string; value: EstimateAnswer }>();
   useEffect(() => {
     if (!body) return;
@@ -52,6 +65,7 @@ export function useEstimate(body: string | undefined): { cost?: Estimate; missin
     ...(value?.providerId ? { providerId: value.providerId } : {}),
     ...(value?.billing ? { billing: value.billing } : {}),
     ...(value?.local ? { local: true } : {}),
+    ...(value?.drawingUnused ? { drawingUnused: true } : {}),
   };
 }
 

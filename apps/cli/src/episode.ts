@@ -23,7 +23,7 @@ import {
   type MotionMode,
   type Stage,
 } from "@ys/pipeline";
-import { shakyCardWarning } from "@ys/pipeline/light";
+import { leftOutMascots, shakyCardWarning } from "@ys/pipeline/light";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 
@@ -311,8 +311,9 @@ export async function episodeCommand(
         height: args.vertical ? 1920 : 1080,
         fps: 30,
       });
-      const warning = store && await shakyCardWarning(store, { characterIds: state.input.cardCharacters });
-      if (warning) console.error(trText(warning));
+      for (const warning of store ? [await shakyCardWarning(store, { characterIds: state.input.cardCharacters }), await leftOutMascots(store, state.input)] : []) {
+        if (warning) console.error(trText(warning));
+      }
       console.log(state.id);
       return;
     }

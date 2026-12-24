@@ -94,6 +94,16 @@ describe("karakter bankası: kadro", () => {
     expect(h.logs).toContain("Karakter bankasından kadroya: Can");
   });
 
+  it("çizgi olmayan videoda serinin çizim maskotu kadroya girmez ve bu yazılır", async () => {
+    const h = harness();
+    putCharacter(h, ID.mascot, "Pofuduk", { mascotOf: ["Bilim Kısa"] });
+    onAgent("castingDirector", () => ({ characters: [{ ...CAST.characters[0]! }], locations: CAST.locations }));
+    const id = await h.seed(beforeCast({ motionMode: "still", series: "Bilim Kısa" }));
+    const state = await h.pipeline.run(id, { only: "cast" });
+    expect(state.cast!.characters.map((c) => c.name)).not.toContain("Pofuduk");
+    expect(h.logs.join("\n")).toContain("Serinin çizim karakteri bu videoda yer almayacak: Pofuduk");
+  });
+
   it("bankasız bölüm ve vektör olmayan mod kütüphaneye bakmaz", async () => {
     const h = harness();
     onAgent("castingDirector", () => CAST);

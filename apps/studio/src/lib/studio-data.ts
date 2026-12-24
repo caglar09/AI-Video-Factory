@@ -1,6 +1,6 @@
 import "server-only";
 import { cardSlotsOf, drawingKeyOf, isCardApproved, isCardShaky, isCardUsable, isDrawnCharacter, type GalleryItem } from "@ys/core";
-import { stylePackOf } from "@ys/core/styles";
+import { STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, loadStyleSamples, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
 import type { StudioCharacter, StudioDrawing, StudioProject, VideoChoices } from "../app/studio/types";
 import type { RefItem } from "../ui/kit/reference-drop";
@@ -54,7 +54,9 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     const drawn = drawings.get(character.vector ? libraryIdOf(character.vector.bankKey) : character.id);
     // Çizim karakterinin resmi, fotoğraf görünümü olsa da çizimidir.
     const image = isDrawnCharacter(character) ? drawn?.image ?? `/api/assets/${drawingKeyOf(character)}` : key && `/api/assets/${key}`;
-    return { id: character.id, name: character.name, ...(image ? { image } : {}), state, usable, order, ...(drawn ? { drawn } : {}) };
+    const style = character.customStyleId ? { style: STYLE_CUSTOM, customStyleId: character.customStyleId }
+      : character.stylePack && stylePackOf(character.stylePack) ? { style: character.stylePack } : {};
+    return { id: character.id, name: character.name, ...(image ? { image } : {}), state, usable, order, ...(drawn ? { drawn } : {}), ...style };
   }));
   const imageOf = new Map(characters.map((character) => [character.id, character.image]));
   const shown = new Set(scan.projects?.map((project) => project.id));

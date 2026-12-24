@@ -24,9 +24,14 @@ export function PhotoConfirm({ build, ret }: { build: CharacterBuild; ret?: Retu
   const [look, setLook] = useState<PhotoLook>("drawing");
   const { front, work } = build;
   // Ana resim yoksa iki aday çizilir; varsa bu adımda resim çizilmez, tutar her yeni görünüm içindir.
-  const { cost, missing, providerId, billing, local } = useEstimate(JSON.stringify(front
-    ? { kind: "character", slots: ["right"], mainItemId: front.itemId, referenceItemIds: build.references, agentModels: {} }
-    : { kind: "character", slots: [], referenceItemIds: build.references, agentModels: {} }));
+  // Ana resim yokken karakterin çizimi de referans olarak gider; referans alan servis yoksa tahmin bunu söyler.
+  const { cost, missing, providerId, billing, local, drawingUnused } = useEstimate(JSON.stringify({
+    kind: "character",
+    ...(front ? { slots: ["right"], mainItemId: front.itemId } : { slots: [], drawingRef: true }),
+    referenceItemIds: build.references,
+    ...work?.engine,
+    agentModels: {},
+  }));
 
   // Bilinmeyen ya da sıfır tutar "ücretsiz" diye yazılmaz; yalnız abonelik ve bu bilgisayar kendi cümlesini alır.
   const price = () => {
@@ -67,6 +72,7 @@ export function PhotoConfirm({ build, ret }: { build: CharacterBuild; ret?: Retu
             </div>
           ))}
         </dl>
+        {!front && cost && <p data-part="cizim-referansi" className="text-kit-small text-kit-soft">{t(drawingUnused ? "character-build.photo.drawingUnused" : "character-build.photo.drawingSent")}</p>}
         {missing && <Link href={CONNECTIONS_HREF} className="kit-focus text-kit-accent underline">{t("character-build.photo.connections")}</Link>}
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 font-medium">{t("character-build.photo.style")}</legend>
