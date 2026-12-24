@@ -239,7 +239,7 @@ export function CharacterPanel({ project, projects, customs, prefill, onPrefille
       disabled={Boolean(blocked)}
       blocked={blocked}
       cost={estimate.cost}
-      note={values.photo ? (estimate.missing ? t("studio.photo.noService") : t("panels.character.note")) : t("panels.character.drawnNote")}
+      note={values.photo ? (estimate.failed ? t("common.cost.failed") : estimate.missing ? t("studio.photo.noService") : t("panels.character.note")) : t("panels.character.drawnNote")}
       failure={failure}
       onFailureAction={() => submit()}
       draftUnsaved={draft.unsaved}

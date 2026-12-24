@@ -74,6 +74,7 @@ export function WorkFailureSummary({
             <PhotoRetryButton
               projectId={work.projectId}
               workId={work.id}
+              input={work.input}
               initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined}
               disabled={retryRunning}
               running={retryRunning}

@@ -1,30 +1,17 @@
 "use client";
 
 import type { EpisodeEstimate, EstimateRow, MotionMode } from "@ys/pipeline/light";
-import { useEffect, useState } from "react";
 import type { Locale, Translate } from "../../lib/i18n";
 import { costText, type Estimate } from "../../ui/kit/cost-line";
 import type { MotionChoice } from "../../ui/kit/motion-choice";
+import { useQuote } from "./use-quote";
 
-const ESTIMATE_DELAY_MS = 300;
 export type VideoEstimates = Record<MotionMode, EpisodeEstimate>;
 
 /** Canlı tahmin: alanlar değişince kısa bekleyip sunucudan. Üretim başlatmaz, para harcamaz. `body` yoksa sorulmaz. */
-export function useVideoEstimates(body: string | undefined): VideoEstimates | undefined {
-  const [estimates, setEstimates] = useState<VideoEstimates>();
-  useEffect(() => {
-    if (!body) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      void fetch("/api/estimate", { method: "POST", headers: { "content-type": "application/json" }, body })
-        .then(async (response) => {
-          if (response.ok && live) setEstimates((await response.json()) as VideoEstimates);
-        })
-        .catch(() => {});
-    }, ESTIMATE_DELAY_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [body]);
-  return body ? estimates : undefined;
+export function useVideoEstimates(body: string | undefined): { estimates?: VideoEstimates; failed: boolean } {
+  const { value, failed } = useQuote<VideoEstimates>(body);
+  return { estimates: value, failed };
 }
 
 const rowCost = (row: EstimateRow): Estimate => ({ usd: row.costUsd, priceKnown: row.priceKnown !== false, unknownProviders: row.providerId ? [row.providerId] : [] });

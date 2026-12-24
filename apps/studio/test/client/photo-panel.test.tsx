@@ -119,6 +119,23 @@ describe("Fotoğraf paneli", () => {
     await waitFor(() => expect(screen.getByRole("region").querySelector("[data-part=panel-alti]")!.textContent).not.toMatch(/\$/));
   });
 
+  it("girdi değişip tahmin alınamazsa eski tutar kalmaz", async () => {
+    panel();
+    await waitFor(() => expect(screen.getByText(/^Yaklaşık \$0[.,]04$/)).toBeTruthy());
+    api.mockImplementation(async (url: string) => (url === "/api/estimate" ? json({}, 500) : json({ providers: [], items: [] })));
+    fireEvent.click(screen.getByRole("radio", { name: "Kare" }));
+    await waitFor(() => expect(screen.getByText("Tutar hesaplanamadı.")).toBeTruthy());
+    expect(screen.queryByText(/Yaklaşık/)).toBeNull();
+  });
+
+  it("model gereken referansı almıyorsa başlatmadan söylenir", async () => {
+    estimate = { totalUsd: null, providerId: null, tooManyRefs: { needed: 3, max: 1 } };
+    panel();
+    fireEvent.change(prompt(), { target: { value: "Demlik" } });
+    await waitFor(() => expect(screen.getByText(/en çok 1 alıyor/)).toBeTruthy());
+    expect(button("Fotoğrafı üret").disabled).toBe(true);
+  });
+
   it("tahmin hatası paneli bozmaz", async () => {
     api.mockImplementation(async (url: string) => {
       if (url === "/api/estimate") throw new Error("kapalı");

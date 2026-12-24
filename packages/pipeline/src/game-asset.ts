@@ -23,14 +23,24 @@ export async function runGameAssetItems(state: WorkState, deps: {
     if (item.status === "submitted") item.status = "unknown";
   }
   await repo.saveWork(state);
-  const unresolved = !deps.retryItems && state.items.find((item) => item.status === "unknown");
+  // Açık seçim öğeye yazılır: harcama onayında durursa onaydan sonra yalnız bunlar sürer.
+  if (deps.retryItems) {
+    for (const item of state.items) {
+      if (deps.retryItems.includes(item.index) && item.status !== "done") item.retry = true;
+      else delete item.retry;
+    }
+    await repo.saveWork(state);
+  }
+  const unresolved = !deps.retryItems && !state.items.some((item) => item.retry) && state.items.find((item) => item.status === "unknown");
   if (unresolved) throw new LocalizedError(msg("err.gameAsset.unknown", { index: unresolved.index + 1 }));
-  const failed = !deps.retryItems && state.items.find((item) => item.status === "failed");
+  const failed = !deps.retryItems && !state.items.some((item) => item.retry) && state.items.find((item) => item.status === "failed");
   if (failed) throw new LocalizedError(msg("err.gameAsset.failed", { index: failed.index + 1 }));
   for (const item of state.items) {
-    if (item.status === "done" || (deps.retryItems ? !deps.retryItems.includes(item.index) : item.status !== "pending")) continue;
+    if (item.status === "done" || (deps.retryItems ? !item.retry : item.status !== "pending" && !item.retry)) continue;
     if (deps.signal?.aborted) throw deps.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
     const previousStatus = item.status;
+    const chosen = item.retry;
+    delete item.retry;
     item.status = "submitted";
     await repo.saveWork(state);
     let result;
@@ -48,10 +58,17 @@ export async function runGameAssetItems(state: WorkState, deps: {
       if (error instanceof BudgetExceededError || error instanceof CostApprovalRequiredError) item.status = previousStatus;
       else if (error instanceof NoProviderError) item.status = "failed";
       else item.status = "unknown";
+      // Seçim yalnız harcama sorusunda saklanır; başka her duruşta düşer, kendiliğinden gönderim olmaz.
+      if (error instanceof CostApprovalRequiredError) item.retry = chosen;
+      else for (const other of state.items) delete other.retry;
       await repo.saveWork(state);
       throw error;
     }
     item.paidImageCostMicroUsd += result.costMicros;
+    // Galeri kaydı yalnız bu çizimin tutarını taşır; öğe ve iş toplamları birikir.
+    item.drawCostMicroUsd = result.costMicros;
+    if (result.priceKnown === false) item.drawPriceUnknown = true;
+    else delete item.drawPriceUnknown;
     if (result.priceKnown === false) item.priceKnown = state.priceKnown = false;
     state.paidImageCostMicroUsd = (state.paidImageCostMicroUsd ?? 0) + result.costMicros;
     const outputKey = result.files[0]?.key;

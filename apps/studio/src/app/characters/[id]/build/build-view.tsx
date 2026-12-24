@@ -181,7 +181,7 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
   const running = build.work?.state === "running";
   const preset = draft.values.manual ? "own" : off.size === 0 ? "full" : "angles";
 
-  const { cost } = useEstimate(fresh.length + customs.length && build.front
+  const { cost, failed: costFailed } = useEstimate(fresh.length + customs.length && build.front
     ? JSON.stringify({ kind: "character", slots: [...fresh, ...customs.map((_, i) => `custom-${i + 1}`)], mainItemId: build.front.itemId, referenceItemIds: build.references, agentModels: {} })
     : undefined);
 
@@ -316,6 +316,7 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
             <p className="text-kit-small text-kit-soft">
               {running ? t("character-build.bar.busy") : !fresh.length && !customs.length ? t("character-build.bar.nothingNew") : t("character-build.bar.sub")}
               {cost && <span> · {costText(cost, t, locale)}</span>}
+              {costFailed && <span> · {t("common.cost.failed")}</span>}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

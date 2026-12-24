@@ -129,6 +129,15 @@ describe("onay paneli", () => {
     expect(text).not.toContain(tr("common.cost.none"));
   });
 
+  it("tutar alınamazsa bunu söyler", async () => {
+    server();
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<BuildView build={drawn()} step="main" />);
+    await settle();
+    expect(part("foto-onayi")!.textContent).toContain(tr("common.cost.failed"));
+    expect(button(tr("character-build.photo.confirm2")).disabled).toBe(true);
+  });
+
   it("bağlı resim servisi yoksa onaylanamaz ve bağlantılara gönderir", async () => {
     server({ providerId: null, totalUsd: null, priceKnown: true, unknownProviders: [] });
     renderIn(<BuildView build={drawn()} step="main" />);
