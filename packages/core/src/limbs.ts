@@ -5,6 +5,8 @@ import type { LineStyle, RIG } from "./vector.ts";
  * her parça kendi kapalı konturuyla çizilince dirsek ve dizde halka, omuzda topuz, bükülünce dikiş görünüyordu (Evliya
  * Çelebi: 9 çizimin hepsi uzuvdan 5/10). Tasarımcı uzuv parçalarını yalnız dolgu çizer; konturu kod, dolguların altına
  * serilen bir kopyayla verir: parçaların birleşimi tek bir siluet olur.
+ * El de aynı silüete katılır (25 Ara): kendi 3 px'lik konturuyla bileğe yapıştırılmış gibi duruyor, bilekte dikiş
+ * bırakıyordu.
  */
 
 /** Alta serilen kopyanın çizgi kalınlığı: yarısı dolgunun altında kalır. `flat` stilde kontur yoktur. */
@@ -12,8 +14,10 @@ const WIDTH: Record<LineStyle, number> = { outline: 8, sketch: 6, ink: 7, flat: 
 const INK = "#1d1a24";
 /** Bu kalınlıktan ince koyu çizgiler kıvrım ve ayrıntıdır; kalınları parçanın konturudur (artık koddan gelir). */
 const CONTOUR_MIN = 3.5;
-/** Omuzda kontur, eklemin bu kadar altına kadar kolun iç yanında çizilmez (gövdenin üstünde topuz olmasın). */
+/** Omuzda kontur, eklemin bu kadar altına kadar gövdenin üstünde çizilmez (gövdenin üstünde topuz olmasın). */
 const ARMPIT = 16;
+/** Koltuk altı çizgisinin ucu bu eğimli kesikle sivrilerek biter (küt uç olmasın): eklemden iç yana / yukarı-aşağı. */
+const TAPER = { across: 40, along: 40 };
 /** Bundan saydam dolgu (gölge, parlama) kontur kopyasına girmez; suluboya gibi yarı saydam gövde girer. */
 const FAINT = 0.4;
 
@@ -117,17 +121,43 @@ export function unweldLimbs(svg: string): string {
   return root.children.map(print).join("");
 }
 
+/** Gövdenin silüeti: body grubunda belge sırasındaki ilk dolu yol (dönüşümleriyle). Yoksa omuz düz kesilir. */
+function torsoOf(body: Node, from: Paint, transform = ""): { d: string; transform: string } | undefined {
+  const own = [transform, attr(body.attrs, "transform")].filter(Boolean).join(" ");
+  for (const child of body.children) {
+    const paint = paintOf(child, from);
+    if (child.name === "g") {
+      const found = torsoOf(child, paint, own);
+      if (found) return found;
+    } else if (child.name === "path" && paint.fill !== "none" && paint.opacity >= FAINT) {
+      const d = attr(child.attrs, "d");
+      if (d) return { d, transform: [own, attr(child.attrs, "transform")].filter(Boolean).join(" ") };
+    }
+  }
+  return undefined;
+}
+
+const shape = (d: string, extra = ""): Node => ({ name: "path", attrs: `${extra} d="${d}"`, children: [] });
+
 /**
- * Kolun kontur kopyasından omzun iç yanı (koltuk altının biraz altına kadar) çıkarılır: dış omuz eğrisi gövdenin
- * omuz çizgisine bağlanır, gövdenin üstünde topuz görünmez.
+ * Kolun kontur kopyasının omuzda görünen bölgesi. Kontur yalnız "gövdenin üstünde, eklemin iç yanında ve koltuk
+ * altından yukarıda" kalan yerde çizilmez: dış omuz eğrisi gövdenin omuz çizgisine değdiği noktaya kadar sürer (eskiden
+ * eklemin x'inde dik kesiliyor, omuzda beyaz çentik kalıyordu). İki ayrı kırpma döner, ikisinin kopyası üst üste
+ * serilir: dış yan + koltuk altının altı, ve gövdenin dışı. Tek clipPath'te birleştirilmez: Chrome evenodd çocuğu olan
+ * birleşik kırpmayı yanlış çiziyor. Gövde yolu bulunamazsa yalnız ilki (düz kesik) kalır.
  */
-const shoulderClip = (x: number, y: number): string => {
-  const [far, out] = x < 200 ? [800, -400] : [-400, 800];
-  return `M${out}-400H${x}V${y + ARMPIT}H${far}V1200H${out}Z`;
+const shoulderClips = (x: number, y: number, torso: ReturnType<typeof torsoOf>): Node[][] => {
+  const dir = x < 200 ? 1 : -1;
+  const [far, out] = dir > 0 ? [800, -400] : [-400, 800];
+  const armpit = y + ARMPIT;
+  const sides = [shape(`M${out}-400H${x}V1200H${out}Z`), shape(`M${x} ${armpit + TAPER.along}L${x + dir * TAPER.across} ${armpit - TAPER.along}H${far}V1200H${x}Z`)];
+  if (!torso) return [sides];
+  const outside = shape(`${torso.d}M-400-400H800V1200H-400Z`, ` clip-rule="evenodd"${torso.transform ? ` transform="${torso.transform}"` : ""}`);
+  return [sides, [outside]];
 };
 
 /**
- * İskeletli karakterin kol ve bacaklarına tek siluet konturu verir. `side`: yan görünüşte kollar gövdenin önündedir,
+ * İskeletli karakterin kol (el dahil) ve bacaklarına tek siluet konturu verir. `side`: yan görünüşte kollar gövdenin önündedir,
  * omuz kırpılmaz. Zincirinde alt parçası olmayan uzuv olduğu gibi kalır.
  */
 export function weldLimbs(svg: string, style: LineStyle, pivots: (typeof RIG)["pivots"] | Record<string, readonly [number, number]>, side = false): string {
@@ -146,8 +176,8 @@ export function weldLimbs(svg: string, style: LineStyle, pivots: (typeof RIG)["p
     return undefined;
   };
   const clips: Node[] = [];
-  const clip = (id: string, d: string): string => {
-    clips.push({ name: "clipPath", attrs: ` id="weld-clip-${id}"`, children: [{ name: "path", attrs: ` d="${d}"`, children: [] }] });
+  const clip = (id: string, children: Node[]): string => {
+    clips.push({ name: "clipPath", attrs: ` id="weld-clip-${id}"`, children });
     return ` clip-path="url(#weld-clip-${id})"`;
   };
   const under = (id: string, copies: Node[], clipped: string): Node => ({
@@ -156,6 +186,10 @@ export function weldLimbs(svg: string, style: LineStyle, pivots: (typeof RIG)["p
     children: copies,
   });
   const base: Paint = paintOf(top, { fill: "#000", stroke: "none", width: 1, opacity: 1 });
+  const body = side ? undefined : find(top, "body", base);
+  const torso = body && torsoOf(body.node, body.paint);
+  /** Alt parça yalnız kendi ekleminin altından konturlanır. */
+  const below = (id: string, y: number) => clip(id, [shape(`M-400 ${y}H800V1200H-400Z`)]);
 
   for (const [upper, lower, hand] of [["arm-l", "forearm-l", "hand-l"], ["arm-r", "forearm-r", "hand-r"], ["leg-l", "shin-l"], ["leg-r", "shin-r"]] as const) {
     const parent = find(top, upper, base);
@@ -166,12 +200,23 @@ export function weldLimbs(svg: string, style: LineStyle, pivots: (typeof RIG)["p
     const [x, y] = pivots[upper]!;
     const shoulder =
       !side && upper.startsWith("arm")
-        ? clip(upper, shoulderClip(x, y))
-        : "";
+        ? shoulderClips(x, y, torso).map((shapes, i) => {
+            const id = i ? `${upper}-torso` : upper;
+            return under(id, upperCopies, clip(id, shapes));
+          })
+        : [under(upper, upperCopies, "")];
     // Alt parça üstte durur (dirsek büküldüğünde ön kol kameraya yakındır); konturu yalnız eklemin altından başlar.
-    const joint = clip(lower, `M-400 ${pivots[lower]![1]}H800V1200H-400Z`);
+    const joint = below(lower, pivots[lower]![1]);
+    const palm = hand ? child.children.find((c) => idOf(c) === hand) : undefined;
+    if (hand && palm) {
+      const palmPaint = paintOf(palm, paintOf(child, parent.paint));
+      // Elin kontur kopyası ön kolun dolgusunun altında kalır: bilekte çizgi olmaz, el ile kol tek siluettir.
+      // Önce kopya çıkarılır: underCopy elin çocuk dizisini yeniler.
+      const palmCopies = underCopy(palm, new Set(), palmPaint);
+      palm.children.unshift(under(hand, palmCopies, below(hand, pivots[hand]![1])));
+    }
     child.children.unshift(under(lower, lowerCopies, joint));
-    parent.node.children = [under(upper, upperCopies, shoulder), ...parent.node.children.filter((c) => c !== child), child];
+    parent.node.children = [...shoulder, ...parent.node.children.filter((c) => c !== child), child];
   }
   if (clips.length) top.children.unshift({ name: "defs", attrs: ` id="weld-defs"`, children: clips });
   return root.children.map(print).join("");

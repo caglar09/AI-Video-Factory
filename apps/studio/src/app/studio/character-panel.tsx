@@ -85,7 +85,8 @@ export function characterWorkInput(values: CharacterValues, characterId: string)
 export function characterDrawing(values: CharacterValues, characterId?: string) {
   const agentModels: Partial<Record<AgentRole, ModelChoice>> = {
     ...(values.planModel ? { "asset-planner": values.planModel as ModelChoice } : {}),
-    ...(values.drawModel ? { "vector-designer:character": values.drawModel as ModelChoice } : {}),
+    // Seçilen model kapının kusur listesiyle yapılan yeniden çizimlere de geçer (ayrı rol; 25 Ara).
+    ...(values.drawModel ? { "vector-designer:character": values.drawModel as ModelChoice, "vector-designer:redraw": values.drawModel as ModelChoice } : {}),
     ...(values.gateModel ? { "asset-gate": values.gateModel as ModelChoice } : {}),
     ...(values.guessModel ? { "asset-guess": values.guessModel as ModelChoice } : {}),
   };

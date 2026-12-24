@@ -50,7 +50,7 @@ describe("karakter gövdesi: model seçimleri", () => {
   it("tahmin, plan ve çizim modelleri yalnız seçilince gider", () => {
     const values: CharacterValues = { ...base, name: "A", guessModel: "g", planModel: "p", drawModel: "d" };
     expect(characterWorkInput(values, "a")).toMatchObject({ agentModels: { "asset-guess": "g" } });
-    expect(characterDrawing(values).agentModels).toEqual({ "asset-planner": "p", "vector-designer:character": "d", "asset-guess": "g" });
+    expect(characterDrawing(values).agentModels).toEqual({ "asset-planner": "p", "vector-designer:character": "d", "vector-designer:redraw": "d", "asset-guess": "g" });
   });
 });
 
@@ -146,7 +146,7 @@ describe("Karakter paneli seyrek yolları", () => {
       fireEvent.change(screen.getByLabelText(label(key)), { target: { value: "m-1" } });
     }
     await submit();
-    expect(posts()).toEqual([["/api/characters", expect.objectContaining({ pack: pack.id, lineStyle: "flat", role: "sunucu", reference: "Ada Lovelace", agentModels: { "asset-planner": "m-1", "vector-designer:character": "m-1", "asset-gate": "m-1", "asset-guess": "m-1" } })]]);
+    expect(posts()).toEqual([["/api/characters", expect.objectContaining({ pack: pack.id, lineStyle: "flat", role: "sunucu", reference: "Ada Lovelace", agentModels: { "asset-planner": "m-1", "vector-designer:character": "m-1", "vector-designer:redraw": "m-1", "asset-gate": "m-1", "asset-guess": "m-1" } })]]);
     expect(screen.getByRole("status", { name: "" })).toBeTruthy();
   });
 
