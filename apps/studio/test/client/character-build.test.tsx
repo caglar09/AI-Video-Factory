@@ -227,6 +227,16 @@ describe("06: ana resmi seç", () => {
     expect(screen.getByRole("alert").textContent).toBe(tr("character-build.page.stopped"));
   });
 
+  it("duran ya da hata veren çizim işi sayfadan silinir: önce sorar, yalnız iş kaydı gider", async () => {
+    const calls = server();
+    renderIn(<BuildView build={build({ work: work({ state: "stopped" }) })} step="main" />);
+    await click(tr("work.delete"));
+    expect(calls).toEqual([]);
+    await click(tr("home.delete.yes"));
+    expect(calls).toEqual([{ url: ACTION, method: "DELETE", body: {} }]);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
   it("harcama onayı bekleyen iş onaylanır; onaylanmadan yeni aday çizdirilmez", async () => {
     const calls = server();
     renderIn(<BuildView build={fresh({ work: work({ gate: "cost", cost }) })} step="main" />);

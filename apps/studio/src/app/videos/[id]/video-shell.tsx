@@ -13,6 +13,7 @@ import { useI18n } from "../../locale-provider";
 import type { Act } from "../../episodes/[id]/parts";
 import { AnalysisStop } from "./analysis-stop";
 import { CastStop } from "./cast-stop";
+import { DeleteVideo } from "./delete-video";
 import { Details } from "./details";
 import { DoneStop } from "./done-stop";
 import { EditStop } from "./edit-stop";
@@ -116,6 +117,8 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
       {connection}
       {error && <p role="alert" className="mx-auto max-w-[1360px] px-6 pt-5 text-kit-red max-[1100px]:px-4">{error}</p>}
       {(stop === now || remaking) && <StopStatus data={data} busy={busy} act={act} detailsHref={detailsHref} onSeeShots={() => router.push(videoStopHref(id, "preview"))} />}
+      {/* Yarıda kalan, hata veren ve onay bekleyen video buradan silinir; biten video Kütüphane'den ve Stüdyo kartından. */}
+      {!busy && status.status !== "done" && <DeleteVideo id={id} title={state.story?.title ?? state.input.topic} />}
       {body}
     </div>
   );

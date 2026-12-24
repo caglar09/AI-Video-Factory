@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), scene: null as string | null, query: "" }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(), scene: null as string | null, query: "" }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams(nav.scene ? `scene=${nav.scene}` : nav.query) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
@@ -121,6 +121,59 @@ describe("VideoShell: title and stops", () => {
     await show("details", makeData(state));
     expect(body()).toBe("details");
     expect(screen.queryByRole("link", { name: tr("common.stops.details") })).toBeNull();
+  });
+});
+
+describe("VideoShell: delete an unfinished video", () => {
+  const name = () => screen.queryByRole("button", { name: tr("video-stops.delete") });
+
+  it("offers it while the video is unfinished, not while it runs or once it is done", async () => {
+    for (const status of ["waiting", "error", "idle", "stalled"] as const) {
+      await show("script", { ...makeData(makeState()), status: { status } });
+      expect(name()).not.toBeNull();
+      cleanup();
+    }
+    for (const status of ["running", "done"] as const) {
+      await show("script", { ...makeData(makeState()), status: { status } });
+      expect(name()).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("asks first, deletes the episode and returns to the Studio", async () => {
+    const data = { ...makeData(makeState({}, { topic: "Yarım konu" })), status: { status: "error" as const } };
+    const { fetchMock } = await show("script", data);
+    await click(name()!);
+    const dialog = screen.getByRole("dialog", { name: tr("studio.delete.title") });
+    expect(dialog.textContent).toContain(tr("studio.delete.video", { name: "Yarım konu" }));
+    await click(screen.getByRole("button", { name: tr("common.cancel") }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+
+    const replies: (() => Response | Promise<Response>)[] = [
+      () => json({ error: "Video çalışıyor" }, 409),
+      () => new Response("x", { status: 500 }),
+      () => json({}, 500),
+      () => Promise.reject(new Error("offline")),
+      () => json({ ok: true }),
+    ];
+    const sent: [string, string][] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      sent.push([url, String(init?.method)]);
+      return replies.shift()!();
+    }));
+    await click(name()!);
+    const confirm = async () => click(screen.getByRole("button", { name: tr("studio.menu.delete") }));
+    await confirm();
+    expect(screen.getByRole("alert").textContent).toBe("Video çalışıyor");
+    for (let i = 0; i < 3; i++) {
+      await confirm();
+      expect(screen.getByRole("alert").textContent).toBe(tr("common.actionFailed"));
+    }
+    expect(nav.push).not.toHaveBeenCalled();
+    await confirm();
+    expect(nav.push).toHaveBeenCalledWith("/");
+    expect(sent.at(-1)).toEqual([`/api/episodes/${ID}`, "DELETE"]);
   });
 });
 

@@ -391,6 +391,29 @@ describe("jobs hub", () => {
     expect(partial.results[0]).toMatchObject({ ok: false, error: "disk", title: expect.any(String) });
   });
 
+  it("deletes a waiting job only with `waiting`, never a running one", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Bekleyen");
+    const waiting = await projects.createWork(project.id, "photo", { prompt: "b", budgetUsd: 1 });
+    waiting.waitingFor = "preview";
+    await projects.saveWork(waiting);
+    const running = await projects.createWork(project.id, "photo", { prompt: "r", budgetUsd: 1 });
+    const release = await acquireLockForKey(server.store(), `${project.id}/${running.id}`, `projects/${project.id}/works/${running.id}/lock`);
+    const del = async (body: unknown) => ((await (await hubRoute.DELETE(req("DELETE", body, TR, "http://localhost:3100/api/jobs/hub"))).json()) as { results: { ok: boolean; error?: string }[] }).results;
+    const items = [{ id: waiting.id, projectId: project.id }, { id: running.id, projectId: project.id }];
+
+    const refused = await del({ items, done: true });
+    expect(refused.map((r) => r.ok)).toEqual([false, false]);
+    expect(refused[1]!.error).toContain("önce durdur");
+    expect(await projects.getWork(project.id, waiting.id)).not.toBeNull();
+
+    const results = await del({ items, done: true, waiting: true });
+    expect(results.map((r) => r.ok)).toEqual([true, false]);
+    expect(await projects.getWork(project.id, waiting.id)).toBeNull();
+    expect(await projects.getWork(project.id, running.id)).not.toBeNull();
+    await release();
+  });
+
   it("rejects malformed bulk-delete bodies with 400 and maps unexpected failures to 500", async () => {
     const del = (body: unknown) => hubRoute.DELETE(req("DELETE", body, TR, "http://localhost:3100/api/jobs/hub"));
     expect((await del("nope")).status).toBe(400);
