@@ -13,7 +13,7 @@ import { workErrorSummaryText } from "../../../lib/work-failure";
 import { withReturn } from "../../../lib/return-to";
 import { Menu } from "../../../ui/kit/menu";
 import { DeleteWorkButton } from "../../../ui/delete-work-button";
-import type { CustomStyleOption, StyleSamples } from "../../../ui/kit/style-picker";
+import type { CustomStyleOption } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
 import { ProjectCoverDialog, ProjectDeleteDialog } from "../project-actions";
 import { ProjectDefaults } from "./project-defaults";
@@ -26,7 +26,7 @@ function Alt({ title, sub, tone = "text-kit-soft" }: { title: string; sub: strin
   return <span className="block px-3.5 pb-3.5 pt-3"><span className="block truncate font-medium">{title}</span><span className={`block truncate text-kit-small ${tone}`}>{sub}</span></span>;
 }
 
-export function ProjectView({ detail, initialKind, next, characters = [], videos = {}, reasons = {}, picked, samples, customs }: { detail: ProjectDetail; initialKind?: WorkKindId; next?: NextStep; characters?: ProjectCharacter[]; videos?: Record<string, VideoPreview>; reasons?: Record<string, string>; picked?: string; samples?: StyleSamples; customs?: readonly CustomStyleOption[] }) {
+export function ProjectView({ detail, initialKind, next, characters = [], videos = {}, reasons = {}, picked, customs }: { detail: ProjectDetail; initialKind?: WorkKindId; next?: NextStep; characters?: ProjectCharacter[]; videos?: Record<string, VideoPreview>; reasons?: Record<string, string>; picked?: string; customs?: readonly CustomStyleOption[] }) {
   const { t, locale, fmt } = useI18n();
   const router = useRouter();
   const { summary, works, gallery } = detail;
@@ -141,7 +141,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
           {!shownWorks.length && !runningWorks.length && !shownGallery.length && !shownCharacters.length && (!next || kind) && <div className="py-8 text-kit-soft"><p>{t("projects.detail.noKind")}</p><Link className="mt-2 inline-block text-kit-accent" href={toolHref(selectedTool, inbox ? {} : { project: project.id })}>{t("projects.detail.create")}</Link></div>}
         </section>
       </div>
-      {!inbox && <aside data-part="yan-panel" className="min-w-0"><ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} defaults={project.defaults} characters={characters} picked={picked} samples={samples} customs={customs} newCharacterHref={withReturn(toolHref("character"), { target: { kind: "project", id: project.id }, project: project.id })} /></aside>}
+      {!inbox && <aside data-part="yan-panel" className="min-w-0"><ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} defaults={project.defaults} characters={characters} picked={picked} customs={customs} newCharacterHref={withReturn(toolHref("character"), { target: { kind: "project", id: project.id }, project: project.id })} /></aside>}
     </div>
     <ProjectCoverDialog open={dialog === "cover"} projectId={project.id} current={project.cover} onClose={() => setDialog(undefined)} onSaved={() => { setDialog(undefined); router.refresh(); }} />
     <ProjectDeleteDialog open={dialog === "delete"} projectId={project.id} projectName={name} initialImpact={detail.impact} onClose={() => setDialog(undefined)} onDeleted={() => { router.push("/projects"); router.refresh(); }} />

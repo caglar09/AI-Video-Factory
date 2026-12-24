@@ -91,7 +91,7 @@ describe("3D model paneli: kalan yollar", () => {
     expect(posted("/works")[0].input).toEqual({ prompt: "Tabure", stylePackId: "pixel", characterId: "mira", referenceItemId: ID, agentModels: { "model3d-designer": "claude-haiku-5-5" } });
     fireEvent.click(screen.getByRole("button", { name: tr("tools.ref.remove", { name: tr("tools.ref.untitled") }) }));
     fireEvent.click(screen.getByRole("button", { name: tr("tools.style.change") }));
-    fireEvent.doubleClick(screen.getByRole("button", { name: new RegExp(stylePackOf("clay")!.name.tr) }));
+    fireEvent.doubleClick(screen.getByRole("button", { name: stylePackOf("clay")!.name.tr }));
     await press(tr("panels.model3d.submit"));
     expect(posted("/works")[1].input).toMatchObject({ stylePackId: "clay" });
     expect(posted("/works")[1].input.referenceItemId).toBeUndefined();

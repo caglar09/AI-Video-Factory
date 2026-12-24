@@ -292,12 +292,35 @@ describe("Kütüphane (15)", () => {
     expect(screen.queryByText((_, node) => node?.getAttribute("data-part") === "secim-cubugu")).toBeNull();
   });
 
+  it("Süz: stil penceresinde yalnız Kütüphane'de geçen stiller; paket olmayan kayıtlı değerler de seçilir", () => {
+    const styles = ["auto", "custom", "eski-stil", "noir"];
+    renderIn(<LibraryView data={data([photo("a")], { options: { ...options, styles } })} query={{ ...base, style: "pixel" }} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("library-view.filterCount", { n: 1 }) }));
+    const style = () => screen.getByRole("group", { name: tr("library-view.filter.style") });
+    const open = () => fireEvent.click(within(style()).getByRole("button", { name: tr("tools.style.change") }));
+    // Adresteki stil listede olmasa da görünür.
+    expect(within(style()).getByText("Piksel (8-bit)")).toBeTruthy();
+    open();
+    const cards = () => [...document.querySelectorAll("[data-style-option]")].map((card) => card.textContent);
+    expect(cards()).toEqual([tr("common.auto"), tr("tools.style.custom"), "eski-stil", "Kara film (noir)", "Piksel (8-bit)"]);
+    // İçinde stil olmayan grubun düğmesi gösterilmez.
+    const chips = [...document.querySelectorAll('[data-part="stil-suzgeci"] button')].map((chip) => chip.textContent);
+    expect(chips).toEqual([tr("tools.style.all"), tr("tools.style.group.line"), tr("tools.style.group.future")]);
+    fireEvent.doubleClick(screen.getByRole("button", { name: "Kara film (noir)" }));
+    expect(within(style()).getByText("Kara film (noir)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("library-view.filter.apply") }));
+    expect(router.push).toHaveBeenLastCalledWith("/library?style=noir", { scroll: false });
+  });
+
   it("Süz: karakter, stil, seri, tarih, yüklenenler ve görünümler adrese yazılır; temizle hepsini kaldırır; İngilizce", () => {
     const view = renderIn(<LibraryView data={data([photo("a")])} query={{ ...base, style: "ink" }} />);
     fireEvent.click(screen.getByRole("button", { name: tr("library-view.filterCount", { n: 1 }) }));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByLabelText(tr("library-view.filter.character")), { target: { value: "mira" } });
-    fireEvent.change(within(dialog).getByLabelText(tr("library-view.filter.style")), { target: { value: "" } });
+    // Stil, aynı stil penceresinden: süzgeç kaldırılır.
+    fireEvent.click(within(within(dialog).getByRole("group", { name: tr("library-view.filter.style") })).getByRole("button", { name: tr("tools.style.change") }));
+    fireEvent.click(screen.getByRole("button", { name: tr("tools.style.useAny") }));
+    expect(within(dialog).getByText(tr("tools.style.any"))).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText(tr("library-view.filter.series")), { target: { value: "-" } });
     fireEvent.change(within(dialog).getByLabelText(tr("library-view.filter.from")), { target: { value: "2026-12-01" } });
     fireEvent.change(within(dialog).getByLabelText(tr("library-view.filter.to")), { target: { value: "2026-12-31" } });

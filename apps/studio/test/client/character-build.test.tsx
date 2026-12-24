@@ -6,6 +6,7 @@ import { BuildView } from "../../src/app/characters/[id]/build/build-view.tsx";
 import { CharacterExtras } from "../../src/app/characters/[id]/character-extras.tsx";
 import { LookIcon } from "../../src/app/characters/[id]/look-icons.tsx";
 import { LooksView } from "../../src/app/characters/[id]/looks-view.tsx";
+import { STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import { PhotoPanel } from "../../src/app/studio/photo-panel.tsx";
 import type { StudioCharacter } from "../../src/app/studio/types.ts";
 import type { BuildWork, CharacterBuild, LookBox, LookGroup } from "../../src/lib/character-build-types.ts";
@@ -441,7 +442,7 @@ describe("06: görünümleri seç", () => {
 
 describe("07: görünüm onayı", () => {
   const looks = (over: Partial<CharacterBuild> = {}, props: Partial<Parameters<typeof LooksView>[0]> = {}) =>
-    renderIn(<LooksView build={build(over)} packs={[{ id: "flat", name: "Düz" }, { id: "clay", name: "Kil" }]} {...props} />);
+    renderIn(<LooksView build={build(over)} {...props} />);
   const ready = (over: Record<string, Partial<LookBox>> = {}) => fixed(ALL, over);
   const poses = { "pose-2": { reasons: ["el bozuk"] }, "pose-3": { reasons: ["el bozuk"] }, "pose-4": { reasons: ["yüz farklı"] } };
 
@@ -546,7 +547,7 @@ describe("07: görünüm onayı", () => {
   it("çizim sürerken istek sıraya girer ve bitince tek tek gönderilir", async () => {
     const calls = server();
     const running = build({ boxes: fixed(["front", "right", "back"], { left: { requested: true } }), work: work({ state: "running" }) });
-    const view = (value: CharacterBuild) => <LooksView build={value} packs={[]} />;
+    const view = (value: CharacterBuild) => <LooksView build={value} />;
     const { rerender } = renderIn(view(running));
     expect(screen.getByRole("status").textContent).toContain(tr("character-build.page.drawing", { done: 2, total: 3 }));
     expect(screen.getByText(tr("character-build.box.drawing"))).toBeTruthy();
@@ -572,12 +573,12 @@ describe("07: görünüm onayı", () => {
   it("işi olmayan eski kartta yeniden çizim önce boş bir iş açar, sonra o işe gönderir", async () => {
     const calls = server();
     const old = build({ boxes: ready() });
-    const { rerender } = renderIn(<LooksView build={old} packs={[]} ret={toVideo} />);
+    const { rerender } = renderIn(<LooksView build={old} ret={toVideo} />);
     await click(tr("character-build.box.redraw", { name: tr("panels.character.slot.back") }));
     await click(tr("character-build.redraw.action"));
     expect(posts(calls)).toEqual([{ url: "/api/projects/p9/works", method: "POST", body: { kind: "character", input: { characterId: "mira", mainItemId: "i-front", slots: [] } } }]);
     const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
-    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...old, work: work({ gate: "review" }) }} packs={[]} ret={toVideo} /></LocaleProvider>); });
+    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...old, work: work({ gate: "review" }) }} ret={toVideo} /></LocaleProvider>); });
     expect(posts(calls)[1]).toEqual({ url: ACTION, method: "POST", body: { action: "redraw-slots", slots: ["back"] } });
   });
 
@@ -599,7 +600,7 @@ describe("07: görünüm onayı", () => {
     const calls = server((call) => (call.url === ACTION && first ? ((first = false), new Promise<Response>((resolve) => { finish = resolve; })) : undefined));
     const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
     const value = build({ boxes: ready(poses), work: work({ state: "done" }) });
-    const { rerender } = renderIn(<LooksView build={value} packs={[]} />);
+    const { rerender } = renderIn(<LooksView build={value} />);
     await click(tr("character-build.page.redrawPoses", { n: 3 }));
     await click(tr("character-build.page.redrawPoses", { n: 3 }));
     await click(tr("character-build.box.redraw", { name: tr("panels.character.slot.back") }));
@@ -609,7 +610,7 @@ describe("07: görünüm onayı", () => {
     expect(within(part("gorunum-penceresi")).queryByRole("button", { name: tr("character-build.redraw.action") })).toBeNull();
     await act(async () => { finish(json({ ok: true })); });
     expect(posts(calls)).toHaveLength(1);
-    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...value }} packs={[]} /></LocaleProvider>); });
+    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...value }} /></LocaleProvider>); });
     expect(posts(calls).map((call) => call.body)).toEqual([
       { action: "redraw-slots", slots: ["pose-2", "pose-3", "pose-4"] },
       { action: "redraw-slots", slots: ["back"] },
@@ -710,7 +711,7 @@ describe("07: görünüm onayı", () => {
 
   it("ana resmi olmayan karakter ana resim adımına yönlendirilir; adaylar çizilirken onay sorulmaz", () => {
     server();
-    renderIn(<LooksView build={fresh()} packs={[]} />);
+    renderIn(<LooksView build={fresh()} />);
     expect(screen.getByRole("heading", { name: tr("character-build.page.chooseMain") })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: new RegExp(tr("character-build.step.main")) }).at(-1)!.getAttribute("href")).toBe("/characters/mira/build?step=main");
     expect(screen.queryByRole("link", { name: tr("character-build.use.video") })).toBeNull();
@@ -741,22 +742,26 @@ describe("07: görünüm onayı", () => {
     expect(screen.getByRole("alert").textContent).toBe(tr("character-build.card.drawFailed"));
     await click(tr("character-build.card.draw"));
     expect(within(part("cizim-penceresi").closest("dialog")!).getByText(tr("character-build.card.drawNote"))).toBeTruthy();
-    expect((screen.getByLabelText(tr("bank.add.pack")) as HTMLSelectElement).value).toBe("clay");
+    const chosen = () => within(screen.getByRole("group", { name: tr("bank.add.pack") }));
+    expect(chosen().getByText(stylePackOf("clay")!.name.tr)).toBeTruthy();
     expect(posts(calls)).toEqual([]);
-    fireEvent.change(screen.getByLabelText(tr("bank.add.pack")), { target: { value: "flat" } });
+    await click(tr("tools.style.change"));
+    // Çizim hazır paket ister: pencerede kendi stil kurulamaz.
+    expect(screen.queryByRole("button", { name: new RegExp(tr("tools.own.title")) })).toBeNull();
+    fireEvent.doubleClick(screen.getByRole("button", { name: stylePackOf("noir")!.name.tr }));
     await click(tr("character-build.card.drawStart"));
     expect(screen.getByText(tr("character-build.page.actionFailed", { reason: "Zaten çiziliyor" }))).toBeTruthy();
     refuse = false;
     await click(tr("character-build.card.drawStart"));
-    expect(posts(calls).at(-1)).toEqual({ url: "/api/characters/studio/mira/vector", method: "POST", body: { confirmed: true, pack: "flat" } });
+    expect(posts(calls).at(-1)).toEqual({ url: "/api/characters/studio/mira/vector", method: "POST", body: { confirmed: true, pack: "noir" } });
     expect(screen.queryByRole("dialog")).toBeNull();
     await click(tr("character-build.card.draw"));
     await click(tr("character-build.edit.cancel"));
     expect(screen.queryByRole("dialog")).toBeNull();
     cleanup();
-    renderIn(<LooksView build={build({ stylePack: "yok" })} packs={[]} />);
+    renderIn(<LooksView build={build({ stylePack: "yok" })} />);
     await click(tr("character-build.card.draw"));
-    expect(button(tr("character-build.card.drawStart")).disabled).toBe(true);
+    expect(chosen().getByText(STYLE_PACKS[0]!.name.tr)).toBeTruthy();
   });
 
   it("çizim sürerken sayfa sık yenilenir", async () => {
@@ -826,7 +831,7 @@ describe("07: görünüm onayı", () => {
 
   it("İngilizcede de okunur", () => {
     server();
-    renderIn(<LooksView build={build({ boxes: ready() })} packs={[]} />, "en");
+    renderIn(<LooksView build={build({ boxes: ready() })} />, "en");
     expect(screen.getByRole("heading", { name: en("character-build.page.ready", { n: 12 }) })).toBeTruthy();
   });
 });
@@ -953,7 +958,7 @@ describe("git, tamamla, dön: panel → karakter → panel", () => {
     second.unmount();
 
     // 3. Onay ekranı: onaylayınca panele dönülür.
-    const third = renderIn(<LooksView build={build({ boxes: fixed([...ALL]), work: work({ gate: "review" }) })} ret={readReturn(toApproval.searchParams)!} packs={[]} />);
+    const third = renderIn(<LooksView build={build({ boxes: fixed([...ALL]), work: work({ gate: "review" }) })} ret={readReturn(toApproval.searchParams)!} />);
     await click(tr(`character-build.approveReturn.${returnKind(ret)}`));
     const back = pushed();
     expect(back.pathname + back.search).toBe("/?tool=photo&project=p1&characterId=mira");
@@ -969,14 +974,14 @@ describe("git, tamamla, dön: panel → karakter → panel", () => {
 describe("07: uzun tarif", () => {
   it("uzun tarif kapalı başlar ve düğmeyle açılır; kısa tarifte düğme yoktur", () => {
     const long = "Uzun bir tarif. ".repeat(30);
-    const first = renderIn(<LooksView build={build({ description: long })} packs={[]} />);
+    const first = renderIn(<LooksView build={build({ description: long })} />);
     const text = () => screen.getByText(long.trim(), { exact: false });
     expect(text().className).toContain("line-clamp-4");
     fireEvent.click(screen.getByRole("button", { name: tr("character-build.description.more") }));
     expect(text().className).not.toContain("line-clamp-4");
     expect(screen.getByRole("button", { name: tr("character-build.description.less") }).getAttribute("aria-expanded")).toBe("true");
     first.unmount();
-    renderIn(<LooksView build={build({ description: "Kısa." })} packs={[]} />);
+    renderIn(<LooksView build={build({ description: "Kısa." })} />);
     expect(screen.queryByRole("button", { name: tr("character-build.description.more") })).toBeNull();
   });
 });

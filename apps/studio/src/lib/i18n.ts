@@ -11,6 +11,7 @@ import { jobFailureEn, jobFailureTr } from "./i18n/job-failure.ts";
 import { jobsEn, jobsTr } from "./i18n/jobs.ts";
 import { lookEn, lookTr } from "./i18n/look.ts";
 import { toolsEn, toolsTr } from "./i18n/tools.ts";
+import { styleAboutEn, styleAboutTr } from "./i18n/style-about.ts";
 import { studioEn, studioTr } from "./i18n/studio.ts";
 import { videoStopsEn, videoStopsTr } from "./i18n/video-stops.ts";
 import { charactersEn, charactersTr } from "./i18n/characters.ts";
@@ -40,6 +41,7 @@ const tr = {
   ...jobsTr,
   ...lookTr,
   ...toolsTr,
+  ...styleAboutTr,
   ...studioTr,
   ...videoStopsTr,
   ...charactersTr, ...characterBuildTr,
@@ -808,6 +810,7 @@ const en: Record<MessageKey, string> = {
   ...jobsEn,
   ...lookEn,
   ...toolsEn,
+  ...styleAboutEn,
   ...studioEn,
   ...videoStopsEn,
   ...charactersEn, ...characterBuildEn,

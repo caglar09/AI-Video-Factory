@@ -158,7 +158,7 @@ describe("onay paneli", () => {
 describe("çizim karakterinin sayfası", () => {
   it("görünüm yokken çizimle video ana eylemdir; ana resim istemez; fotoğraf görünümü ayrı ve ikincildir", () => {
     const calls = server();
-    renderIn(<LooksView build={drawn()} packs={[]} />);
+    renderIn(<LooksView build={drawn()} />);
     expect(screen.queryByText(tr("character-build.page.chooseMain"))).toBeNull();
     expect(screen.queryByRole("link", { name: tr("character-build.step.main") })).toBeNull();
     expect(part("cizim-paneli")!.textContent).toContain(tr("character-build.drawn.title"));
@@ -174,7 +174,7 @@ describe("çizim karakterinin sayfası", () => {
 
   it("onaylı fotoğraf görünümü ayrı başlıkta durur; kapak çizim kalır; kaldırma sorar", async () => {
     const calls = server();
-    renderIn(<LooksView build={withLook({ work: work({ state: "done" }) })} packs={[]} />);
+    renderIn(<LooksView build={withLook({ work: work({ state: "done" }) })} />);
     expect(screen.getByRole("heading", { name: tr("character-build.drawn.look") })).toBeTruthy();
     expect(screen.getByRole("img", { name: "Evliya" }).getAttribute("src")).toBe(`/api/assets/${DRAWING}`);
     expect(screen.getAllByRole("link", { name: tr("character-build.use.video") })).toHaveLength(1);
@@ -194,32 +194,32 @@ describe("çizim karakterinin sayfası", () => {
 
   it("kaldırma reddedilirse neden pencerede kalır; çizim sürerken kaldırılamaz", async () => {
     server(PRICE, () => json({ error: "İş sürüyor" }, 409));
-    renderIn(<LooksView build={withLook()} packs={[]} />);
+    renderIn(<LooksView build={withLook()} />);
     await click(tr("character-build.drawn.remove"));
     await click(tr("character-build.drawn.removeConfirm"), within(part("gorunum-kaldirma")!));
     expect(part("gorunum-kaldirma")!.textContent).toContain("İş sürüyor");
     cleanup();
     // JSON olmayan hata gövdesinde durum kodu yazar.
     server(PRICE, () => new Response("bozuk", { status: 502 }));
-    renderIn(<LooksView build={withLook()} packs={[]} />);
+    renderIn(<LooksView build={withLook()} />);
     await click(tr("character-build.drawn.remove"));
     await click(tr("character-build.drawn.removeConfirm"), within(part("gorunum-kaldirma")!));
     expect(part("gorunum-kaldirma")!.textContent).toContain("502");
     cleanup();
     // Gövdede neden yazmıyorsa da durum kodu yazar.
     server(PRICE, () => json({}, 503));
-    renderIn(<LooksView build={withLook()} packs={[]} />);
+    renderIn(<LooksView build={withLook()} />);
     await click(tr("character-build.drawn.remove"));
     await click(tr("character-build.drawn.removeConfirm"), within(part("gorunum-kaldirma")!));
     expect(part("gorunum-kaldirma")!.textContent).toContain("503");
     cleanup();
-    renderIn(<LooksView build={withLook({ work: work({ state: "running" }) })} packs={[]} />);
+    renderIn(<LooksView build={withLook({ work: work({ state: "running" }) })} />);
     expect(button(tr("character-build.drawn.remove")).disabled).toBe(true);
   });
 
   it("onaysız eski görünümde ücretli düğmeler yoktur, onay bağlantısı vardır", () => {
     server();
-    renderIn(<LooksView build={withLook({ photoConfirm: true, work: work({ gate: "views" }) })} packs={[]} />);
+    renderIn(<LooksView build={withLook({ photoConfirm: true, work: work({ gate: "views" }) })} />);
     expect(screen.queryByRole("button", { name: tr("character-build.box.redraw", { name: tr("panels.character.slot.right") }) })).toBeNull();
     expect(screen.queryByRole("button", { name: tr("character-build.add.button") })).toBeNull();
     expect(part("gorunumler")!.textContent).toContain(tr("character-build.drawn.confirmFirst"));
@@ -231,7 +231,7 @@ describe("çizim karakterinin sayfası", () => {
   it("onaysız eski kartta işaretli görünümler tek düğmeyle de yeniden çizdirilemez", () => {
     server();
     const boxes = fixed(["front", "right"]).map((b) => (b.slotId === "right" ? { ...b, reasons: ["kesik"] } : b));
-    renderIn(<LooksView build={withLook({ photoConfirm: true, boxes })} packs={[]} />);
+    renderIn(<LooksView build={withLook({ photoConfirm: true, boxes })} />);
     expect(screen.queryByRole("button", { name: tr("character-build.page.redrawFlagged", { n: 1 }) })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: tr("character-build.box.open", { name: tr("panels.character.slot.right") }) }));
     expect(screen.queryByRole("button", { name: tr("character-build.redraw.action") })).toBeNull();
@@ -239,7 +239,7 @@ describe("çizim karakterinin sayfası", () => {
 
   it("ana resmi seçilmemiş görünümde yarım olduğunu söyler, çizimi ana eylem bırakır", () => {
     server();
-    renderIn(<LooksView build={drawn({ photoConfirm: false, hasCard: true, work: work({ gate: "main" }) })} packs={[]} />);
+    renderIn(<LooksView build={drawn({ photoConfirm: false, hasCard: true, work: work({ gate: "main" }) })} />);
     expect(screen.queryByText(tr("character-build.page.chooseMain"))).toBeNull();
     expect(part("gorunumler")!.textContent).toContain(tr("character-build.drawn.unfinished"));
     expect(href(tr("character-build.step.main"))).toBe("/characters/evliya/build?step=main");
@@ -248,7 +248,7 @@ describe("çizim karakterinin sayfası", () => {
 
   it("karma karakterin sayfası değişmez", () => {
     server();
-    renderIn(<LooksView build={withLook({ drawnOnly: false, image: front.image, drawn: false })} packs={[]} />);
+    renderIn(<LooksView build={withLook({ drawnOnly: false, image: front.image, drawn: false })} />);
     expect(part("cizim-paneli")).toBeNull();
     expect(screen.queryByRole("button", { name: tr("character-build.drawn.remove") })).toBeNull();
     expect(screen.getByRole("button", { name: tr("character-build.add.button") })).toBeTruthy();

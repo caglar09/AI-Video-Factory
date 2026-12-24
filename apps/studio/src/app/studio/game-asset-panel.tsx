@@ -14,7 +14,7 @@ import { Secenek } from "../../ui/kit/choice-group";
 import type { Failure } from "../../ui/kit/failure-line";
 import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
-import { StilPenceresi, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilPenceresi, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { characterStyleOf, Alan, FIELD, postJson, SinirAlani, useEstimate } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
@@ -64,7 +64,6 @@ export interface GameAssetPanelProps {
   project?: string;
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
-  samples?: StyleSamples;
   customs?: readonly CustomStyleOption[];
   prefill?: GameAssetPrefill;
   onPrefilled?: () => void;
@@ -73,7 +72,7 @@ export interface GameAssetPanelProps {
 }
 
 /** Oyun varlığı paneli (04, §6.13): önde yalnız öğeler, tür ve stil; geri kalanı Gelişmiş'te. */
-export function GameAssetPanel({ project, projects, characters, samples, customs = [], prefill, onPrefilled, onStarted, onClose }: GameAssetPanelProps) {
+export function GameAssetPanel({ project, projects, characters, customs = [], prefill, onPrefilled, onStarted, onClose }: GameAssetPanelProps) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -242,7 +241,7 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
         {styled.style === STYLE_CUSTOM && styled.customStyleId && <p className="text-kit-tiny text-kit-soft">{[...createdStyles, ...customs].find((style) => style.id === styled.customStyleId)?.name ?? t("tools.style.custom")}</p>}
         {own && <p className="text-kit-tiny text-kit-soft">{t("tools.style.fromCharacter")}</p>}
         {values.styleText.trim() && <p className="text-kit-tiny text-kit-soft">{t("panels.game.styleFromText")}</p>}
-        <StilPenceresi open={styles} value={{ stylePack: styled.style, customStyleId: styled.customStyleId }} customs={[...createdStyles, ...customs.filter((style) => !createdStyles.some((item) => item.id === style.id))]} onCreated={(style) => { setCreatedStyles((list) => [style, ...list]); router.refresh(); }} onPick={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleText: "", styleChosen: true })} onClose={() => setStyles(false)} samples={samples} />
+        <StilPenceresi open={styles} value={{ stylePack: styled.style, customStyleId: styled.customStyleId }} customs={[...createdStyles, ...customs.filter((style) => !createdStyles.some((item) => item.id === style.id))]} onCreated={(style) => { setCreatedStyles((list) => [style, ...list]); router.refresh(); }} onPick={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleText: "", styleChosen: true })} onClose={() => setStyles(false)} />
       </div>
 
       <div className="flex flex-col gap-1">

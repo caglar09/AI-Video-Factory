@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CHARACTER_SLOT_LIMITS } from "@ys/core";
+import { STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import type { CharacterBuild, LookBox } from "../../../lib/character-build-types";
 import { boxName, FIXED_GROUPS, keepReturn, returnKind } from "../../../lib/character-steps";
 import { returnHref, type ReturnRequest } from "../../../lib/return-to";
@@ -11,6 +12,7 @@ import { characterBuildHref, toolHref, workDetailHref } from "../../../lib/route
 import { approveWorkCostRequest, CostApprovalCard } from "../../../ui/cost-approval-card";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Pencere } from "../../../ui/kit/dialog";
+import { StilSatiri } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
 import { Alan, FIELD } from "../../studio/panel-common";
 import { createWork, deleteTo, postTo, resumeWork, useActions, workAction, type WorkRef } from "./actions";
@@ -81,10 +83,9 @@ function useRedraws(build: CharacterBuild, project: string) {
   return { ...actions, request, queued: new Set(queue.flatMap((item) => item.slots)) };
 }
 
-export function LooksView({ build, ret, packs, notice, extras }: {
+export function LooksView({ build, ret, notice, extras }: {
   build: CharacterBuild;
   ret?: ReturnRequest;
-  packs: { id: string; name: string }[];
   notice?: "referenceFailed";
   extras?: ReactNode;
 }) {
@@ -107,7 +108,7 @@ export function LooksView({ build, ret, packs, notice, extras }: {
   return (
     <CharacterShell build={build} active="approve" ret={ret}>
       <div className="mx-auto flex max-w-[1360px] flex-wrap items-start gap-8 px-6 pt-7 pb-8 max-[1100px]:px-4">
-        <Summary build={build} packs={packs} />
+        <Summary build={build} />
         <div data-part="gorunumler" className="flex min-w-0 flex-[999_1_560px] flex-col gap-7">
           {notice === "referenceFailed" && <p role="alert" className="text-kit-red">{t("characters.referenceFailed")}</p>}
           {build.drawnOnly && <Drawn build={build} ret={ret} />}
@@ -169,7 +170,7 @@ export function LooksView({ build, ret, packs, notice, extras }: {
 
 const DOTS = { ready: "bg-kit-green", waiting: "bg-kit-accent", none: "bg-kit-dashed" } as const;
 
-function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string; name: string }[] }) {
+function Summary({ build }: { build: CharacterBuild }) {
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -200,31 +201,30 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
       {build.vector === "none" && build.hasCard && <Dugme size={48} full onClick={() => setChoosing(true)}>{t("character-build.card.draw")}</Dugme>}
       <Dugme look="ghost" full onClick={() => setEditing(true)}>{t("character-build.card.edit")}</Dugme>
       <EditDialog open={editing} onClose={() => setEditing(false)} character={build} />
-      {choosing && <DrawDialog build={build} packs={packs} onClose={() => setChoosing(false)} />}
+      {choosing && <DrawDialog build={build} onClose={() => setChoosing(false)} />}
     </div>
   );
 }
 
 /** Çizgi video çizimi: stil seçilir, tutar yazar, sonra başlar. */
-function DrawDialog({ build, packs, onClose }: { build: CharacterBuild; packs: { id: string; name: string }[]; onClose: () => void }) {
+function DrawDialog({ build, onClose }: { build: CharacterBuild; onClose: () => void }) {
   const { t } = useI18n();
   const { busy, error, run } = useActions();
-  const [pack, setPack] = useState(packs.some((p) => p.id === build.stylePack) ? build.stylePack! : packs[0]?.id ?? "");
+  const [pack, setPack] = useState(() => (stylePackOf(build.stylePack) ?? STYLE_PACKS[0]!).id);
   const start = async () => {
     if (await run(() => postTo(`/api/characters/studio/${encodeURIComponent(build.id)}/vector`, { confirmed: true, pack }))) onClose();
   };
   return (
     <Pencere open onClose={onClose} title={t("character-build.card.draw")} sub={t("character-build.card.drawNote")} part="cizim-penceresi">
-      <label className="flex flex-col gap-2 font-medium">
-        {t("bank.add.pack")}
-        <select className={`${FIELD} min-h-11 py-2`} value={pack} onChange={(event) => setPack(event.target.value)}>
-          {packs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-      </label>
+      <div role="group" aria-label={t("bank.add.pack")} className="flex flex-col gap-2">
+        <span className="font-medium">{t("bank.add.pack")}</span>
+        {/* Çizim yalnız hazır paketle yapılır: kendi stilin burada yok. */}
+        <StilSatiri value={{ stylePack: pack }} canCreate={false} onChange={(pick) => setPack(pick.stylePack)} />
+      </div>
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex justify-end gap-2">
         <Dugme look="ghost" onClick={onClose}>{t("character-build.edit.cancel")}</Dugme>
-        <Dugme look="primary" busy={busy} disabled={!pack} onClick={() => void start()}>{t("character-build.card.drawStart")}</Dugme>
+        <Dugme look="primary" busy={busy} onClick={() => void start()}>{t("character-build.card.drawStart")}</Dugme>
       </div>
     </Pencere>
   );

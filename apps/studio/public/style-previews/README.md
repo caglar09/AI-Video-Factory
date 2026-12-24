@@ -1,12 +1,13 @@
-# Local style previews
+# Style pictures
 
-Original procedural SVG/JSON fixtures rendered by this repository (MIT). No external video, artwork or paid generation is included. Each MP4 is an 8-second silent 1920x1080, 240-frame comparison of the same message-to-server sequence. Posters show the settled composition.
+One picture per built-in style pack (`<pack-id>.jpg`, 640×360, metadata removed), shown by Studio's style window. The pictures were made by the repository owner with an image model; the originals are not committed.
 
-Regenerate and install from the repository root:
+Add or replace them from the repository root with the folder that holds the originals:
 
-~~~powershell
-pnpm.cmd motion:styles:preview out/style-craft --render
-pnpm.cmd motion:styles:install out/style-craft
+~~~sh
+pnpm styles:previews <folder>
 ~~~
 
-Installation verifies dimensions, duration and frame count before copying any previews, and updates cache-busting content hashes in src/lib/style-previews.ts. See docs/STYLE_CRAFT.md for native runtime limits and review evidence. These are technical material samples, not narrated episodes.
+A file is named either `<pack-id>.<png|jpg|jpeg|webp>` or `<number>. …` (the numbers 1–65 are listed in `scripts/install-style-previews.ts`). The script crops to 16:9, keeps each file at or under 80 KB and rewrites the content hashes in `apps/studio/src/lib/style-previews.ts`, which bust the browser cache.
+
+A new style pack needs a picture here and a `style-about.<id>` description (TR and EN) in `apps/studio/src/lib/i18n/style-about.ts`; `apps/studio/test/server/style-pictures.test.ts` fails without them.

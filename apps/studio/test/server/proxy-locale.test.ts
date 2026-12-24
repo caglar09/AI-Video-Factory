@@ -18,7 +18,7 @@ const passed = (res: Response) => res.headers.get("x-middleware-next") === "1";
 describe("proxy: Stüdyo API'sine yalnız Stüdyo sayfası yazar", () => {
   it("sayfaları ve API'yi kapsar, derlenmiş statik dosyaları kapsamaz", () => {
     const matcher = new RegExp(`^${config.matcher}$`);
-    for (const path of ["/", "/episodes/e1", "/api/episodes", "/style-previews/isometric.mp4"]) expect(matcher.test(path), path).toBe(true);
+    for (const path of ["/", "/episodes/e1", "/api/episodes", "/style-previews/isometric.jpg"]) expect(matcher.test(path), path).toBe(true);
     for (const path of ["/_next/static/chunks/a.js", "/_next/image", "/favicon.ico"]) expect(matcher.test(path), path).toBe(false);
   });
 

@@ -7,7 +7,7 @@ import type { CharacterBox } from "../../ui/kit/character-boxes";
 import type { ProjectChoice } from "../../ui/kit/project-switch";
 import type { RefItem } from "../../ui/kit/reference-drop";
 import type { ReturnRequest } from "../../lib/return-to";
-import type { CustomStyleOption, StyleSamples } from "../../ui/kit/style-picker";
+import type { CustomStyleOption } from "../../ui/kit/style-picker";
 
 export type PhotoAspect = "16:9" | "9:16" | "1:1";
 export type PhotoSize = "small" | "medium" | "large";
@@ -208,7 +208,6 @@ export interface StudioViewProps {
   type?: WorkKindId;
   projects: StudioProject[];
   characters: StudioCharacter[];
-  samples?: StyleSamples;
   video?: VideoChoices;
   prefill?: PhotoPrefill;
   videoPrefill?: VideoPrefill;

@@ -16,7 +16,7 @@ import type { Failure } from "../../ui/kit/failure-line";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, postJson, SinirAlani, useEstimate, isProjectStyle } from "./panel-common";
@@ -106,7 +106,6 @@ export function characterDrawing(values: CharacterValues, characterId?: string) 
 export interface CharacterPanelProps {
   project?: string;
   projects: readonly StudioProject[];
-  samples?: StyleSamples;
   customs?: readonly CustomStyleOption[];
   prefill?: CharacterPrefill;
   onPrefilled?: () => void;
@@ -115,7 +114,7 @@ export interface CharacterPanelProps {
 }
 
 /** Karakter paneli (04, §6.7): ad, tarif, örnek fotoğraf, görünüm seti, stil ve kullanım yeri. */
-export function CharacterPanel({ project, projects, samples, customs, prefill, onPrefilled, onStarted, onClose }: CharacterPanelProps) {
+export function CharacterPanel({ project, projects, customs, prefill, onPrefilled, onStarted, onClose }: CharacterPanelProps) {
   const { t } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -302,7 +301,6 @@ export function CharacterPanel({ project, projects, samples, customs, prefill, o
         onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "" })}
         allowNone
         noneKind="none"
-        samples={samples}
         hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 

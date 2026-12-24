@@ -3,10 +3,9 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { STYLE_PACKS, type StylePack } from "@ys/core/styles";
-import { STYLE_PREVIEWS } from "../../src/lib/style-previews.ts";
-import { foldText, NO_STYLE, PaletteScene, StilPenceresi, StilSatiri, type StylePick } from "../../src/ui/kit/style-picker.tsx";
-import { renderIn } from "./fixtures.tsx";
+import { STYLE_GROUPS, STYLE_PACKS, type StylePack } from "@ys/core/styles";
+import { foldText, NO_STYLE, PaletteScene, StilPenceresi, StilSatiri, stylePicture, type StylePick } from "../../src/ui/kit/style-picker.tsx";
+import { en, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => {
   cleanup();
@@ -14,7 +13,8 @@ afterEach(() => {
 });
 
 const dialog = () => screen.getByRole("dialog");
-const gridItems = () => within(screen.getByRole("group", { name: /^(Stiller|Styles)$/ })).queryAllByRole("button");
+const gridItems = () => within(screen.getByRole("group", { name: /^(Stiller|Styles)$/ })).queryAllByRole("button").filter((button) => button.hasAttribute("data-grid-item"));
+const headings = () => [...document.querySelectorAll("[data-part=stil-grubu]")].map((heading) => heading.textContent);
 const cards = () => gridItems().filter((button) => button.hasAttribute("data-style-option"));
 const names = () => cards().map((card) => card.textContent);
 const search = (text: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value: text } });
@@ -103,14 +103,41 @@ describe("StilPenceresi", () => {
     grid.style.gridTemplateColumns = "171px 171px";
     const list = gridItems();
     list[0]!.focus();
+    // "Kendi stilin" tek başına bir satırdır; altında ilk grubun ilk satırı.
     fireEvent.keyDown(list[0]!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(list[2]);
-    fireEvent.keyDown(list[2]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(list[1]);
+    fireEvent.keyDown(list[1]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[3]);
+    fireEvent.keyDown(list[3]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(list[1]);
+    fireEvent.keyDown(list[1]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(list[0]);
+    fireEvent.keyDown(list[0]!, { key: "ArrowUp" });
     expect(document.activeElement).toBe(list[0]);
     // Çizilmemiş ızgara ("none"): dört kolon kabul edilir.
     grid.style.gridTemplateColumns = "none";
-    fireEvent.keyDown(list[0]!, { key: "ArrowDown" });
-    expect(document.activeElement).toBe(list[4]);
+    fireEvent.keyDown(list[1]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[5]);
+  });
+
+  it("Aşağı ve Yukarı ok grup sınırını geçer; kısa satırda sonuncuya gider", () => {
+    renderIn(<StilPenceresi open canCreate={false} value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
+    const list = gridItems();
+    const historical = STYLE_PACKS.filter((p) => p.group === "historical").length;
+    const lastRow = historical - ((historical - 1) % 4) - 1;
+    // Tarihî'nin son satırının dördüncü kolonu olmayabilir: bir sonraki grubun aynı kolonuna inilir.
+    list[lastRow]!.focus();
+    fireEvent.keyDown(list[lastRow]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[historical]);
+    fireEvent.keyDown(list[historical]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(list[lastRow]);
+    // Dördüncü kolondan kısa satıra: satırın sonu.
+    const above = lastRow - 4 + 3;
+    fireEvent.keyDown(list[above]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[Math.min(lastRow + 3, historical - 1)]);
+    // Son satırın altı son karttır.
+    fireEvent.keyDown(list.at(-1)!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list.at(-1));
   });
 
   it("klavye: ızgara tek durak, oklar dört kolonda gezer, Home/End, Enter ön seçer", () => {
@@ -202,33 +229,108 @@ describe("StilPenceresi", () => {
     expect(names()).toEqual(["Kâğıt poster", "Belgesel ışığı"]);
   });
 
-  it("kart resmi: hareketli önizleme karesi (üstüne gelince video), örnek mekân ve karakter, yoksa paletten çizim", () => {
-    vi.stubGlobal("matchMedia", (q: string) => ({ matches: false, media: q }));
-    renderIn(<StilPenceresi open value={NO_STYLE} samples={{ watercolor: { background: "library/bg.svg", character: "library/c.svg" }, noir: { background: "library/n.svg", character: "library/m.svg", figure: "library/f.png" }, clay: { character: "library/x.svg" } }} onPick={vi.fn()} onClose={vi.fn()} />);
-    const card = (name: string) => screen.getByRole("button", { name });
-    const paper = card("Kâğıt kesik");
-    expect(paper.querySelector("img")!.getAttribute("src")).toMatch(/^\/style-previews\/paper-cutout\.jpg\?v=/);
-    expect(paper.querySelector("video")).toBeNull();
-    fireEvent.mouseEnter(paper);
-    expect(paper.querySelector("video")!.getAttribute("src")).toMatch(/^\/style-previews\/paper-cutout\.mp4/);
-    fireEvent.mouseLeave(paper);
-    expect(paper.querySelector("video")).toBeNull();
-    fireEvent.focus(paper);
-    expect(paper.querySelector("video")).toBeTruthy();
-    fireEvent.blur(paper);
-    expect([...card("Suluboya").querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(["/api/styles/watercolor/sample?kind=background&v=library%2Fbg.svg", "/api/styles/watercolor/sample?kind=character&v=library%2Fc.svg"]);
-    expect([...card("Kara film (noir)").querySelectorAll("img")].map((img) => img.getAttribute("src"))[1]).toBe("/api/assets/library/f.png");
-    expect(card("Kil animasyon").querySelector("svg rect")).toBeTruthy();
-    expect(card("Kil animasyon").querySelector("img")).toBeNull();
+  it("her hazır stil kartı resmini ve ekran dilindeki adını gösterir; kendi stilin paletten çizilir", () => {
+    const own = { id: "a".repeat(32), name: "Benim", palette: ["#000000", "#ffffff", "#888888"] };
+    for (const locale of ["tr", "en"] as const) {
+      renderIn(<StilPenceresi open customs={[own]} value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />, locale);
+      for (const pack of STYLE_PACKS) {
+        const card = screen.getByRole("button", { name: pack.name[locale] });
+        const img = card.querySelector("img")!;
+        expect(img.getAttribute("src"), pack.id).toBe(stylePicture(pack.id));
+        expect(img.getAttribute("src")).toMatch(new RegExp(`^/style-previews/${pack.id}\\.jpg\\?v=[0-9a-f]{12}$`));
+        // Geç yüklenir ve yeri baştan ayrılır: resim gelince kartlar kaymaz.
+        expect([img.getAttribute("loading"), img.getAttribute("width"), img.getAttribute("height")]).toEqual(["lazy", "640", "360"]);
+      }
+      const custom = screen.getByRole("button", { name: "Benim" });
+      expect(custom.querySelector("img")).toBeNull();
+      expect(custom.querySelector("svg rect")).toBeTruthy();
+      expect(custom.getAttribute("aria-describedby")).toBeNull();
+      cleanup();
+    }
   });
 
-  it("hareket azaltılmışsa önizleme oynamaz", () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }));
-    renderIn(<StilPenceresi open value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
-    const paper = screen.getByRole("button", { name: "Kâğıt kesik" });
-    fireEvent.mouseEnter(paper);
-    fireEvent.focus(paper);
-    expect(paper.querySelector("video")).toBeNull();
+  it("'Hepsi'de kartlar grup başlıklarıyla ayrılır; grup seçiliyken başlık yok, aramada yalnız dolu gruplar", () => {
+    const own = { id: "a".repeat(32), name: "Benim", palette: [] };
+    renderIn(<StilPenceresi open customs={[own]} value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
+    expect(headings()).toEqual([tr("tools.style.yours"), ...STYLE_GROUPS.map((g) => tr(`tools.style.group.${g}`))]);
+    // Kartlar kendi grubunun başlığı altındadır.
+    expect(names()).toEqual(["Benim", ...STYLE_GROUPS.flatMap((g) => STYLE_PACKS.filter((p) => p.group === g).map((p) => p.name.tr))]);
+    search("piksel");
+    expect(headings()).toEqual([tr("tools.style.group.future")]);
+    search("");
+    filter("Baskı");
+    expect(headings()).toEqual([]);
+    expect(cards()).toHaveLength(STYLE_PACKS.filter((p) => p.group === "print").length);
+  });
+
+  it("açıklama kartta yazılıdır (üstüne gelince ve odakta görünür); 'i' düğmesi seçmeden açar ve kapatır", () => {
+    const onPick = vi.fn();
+    renderIn(<StilPenceresi open value={{ stylePack: "noir" }} onPick={onPick} onClose={vi.fn()} />, "en");
+    const card = screen.getByRole("button", { name: "Watercolour" });
+    const text = document.getElementById(card.getAttribute("aria-describedby")!)!;
+    expect(text.textContent).toBe(en("style-about.watercolor"));
+    // Görünürlük sınıflarla: fareyle üstüne gelince ve klavye odağında.
+    expect(text.className).toContain("group-hover:opacity-100");
+    expect(text.className).toContain("peer-focus-visible:opacity-100");
+    expect(text.hasAttribute("data-open")).toBe(false);
+    const info = screen.getByRole("button", { name: en("tools.style.info", { name: "Watercolour" }) });
+    expect(info.getAttribute("aria-controls")).toBe(text.id);
+    expect(info.tabIndex).toBe(-1);
+    fireEvent.click(info);
+    expect(info.getAttribute("aria-expanded")).toBe("true");
+    expect(text.hasAttribute("data-open")).toBe(true);
+    expect(card.getAttribute("aria-pressed")).toBe("false");
+    expect(onPick).not.toHaveBeenCalled();
+    fireEvent.click(info);
+    expect(text.hasAttribute("data-open")).toBe(false);
+    // Bir kart seçilince açık açıklama kapanır.
+    fireEvent.click(info);
+    fireEvent.click(card);
+    expect(text.hasAttribute("data-open")).toBe(false);
+  });
+
+  it("açılınca seçili kart kaydırma alanının ortasına gelir; seçim yoksa kaymaz", () => {
+    const places = { offsetTop: 900, offsetHeight: 180, clientHeight: 400 };
+    const kept = Object.entries(places).map(([name]) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const);
+    for (const [name, value] of Object.entries(places)) Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: () => value });
+    try {
+      renderIn(<StilPenceresi open value={{ stylePack: "origami" }} onPick={vi.fn()} onClose={vi.fn()} />);
+      expect(document.querySelector<HTMLElement>("[data-part=stil-kartlari]")!.scrollTop).toBe(900 - (400 - 180) / 2);
+      cleanup();
+      renderIn(<StilPenceresi open value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
+      expect(document.querySelector<HTMLElement>("[data-part=stil-kartlari]")!.scrollTop).toBe(0);
+      // Grup değişince liste başa döner.
+      cleanup();
+      renderIn(<StilPenceresi open value={{ stylePack: "origami" }} onPick={vi.fn()} onClose={vi.fn()} />);
+      filter("Baskı");
+      expect(document.querySelector<HTMLElement>("[data-part=stil-kartlari]")!.scrollTop).toBe(0);
+    } finally {
+      for (const [name, descriptor] of kept) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor);
+        else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+      }
+    }
+  });
+
+  it("süzgeçte: paket olmayan kayıtlı değer seçilir, kendi stilin kurulmaz, 'Stil süzgecini kaldır' boş seçim verir", () => {
+    const onPick = vi.fn();
+    const others = [{ stylePack: "auto", name: "Otomatik" }, { stylePack: "custom", name: "Kendi stilin" }];
+    renderIn(<StilPenceresi open allowNone canCreate={false} noneKind="any" others={others} packs={STYLE_PACKS.filter((p) => p.id === "noir")} value={{ stylePack: "" }} onPick={onPick} onClose={vi.fn()} />);
+    expect(names()).toEqual(["Otomatik", "Kendi stilin", "Kara film (noir)"]);
+    expect(screen.queryByRole("button", { name: /\+ Kendi stilin/ })).toBeNull();
+    expect(screen.getByText(tr("tools.style.any"))).toBeTruthy();
+    expect(screen.getByText(tr("tools.style.anyHint"))).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Bu stili kullan" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(cards()[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+    expect(onPick).toHaveBeenLastCalledWith({ stylePack: "auto" });
+    fireEvent.click(cards()[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+    expect(onPick).toHaveBeenLastCalledWith({ stylePack: "custom" });
+    fireEvent.click(screen.getByRole("button", { name: tr("tools.style.useAny") }));
+    expect(onPick).toHaveBeenLastCalledWith({ stylePack: "" });
+    search("otomatik");
+    expect(names()).toEqual(["Otomatik"]);
   });
 
   it("paletten çizim: renksiz ya da tek renkli palette de çizer", () => {
@@ -256,13 +358,13 @@ describe("StilSatiri", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(change);
     expect(screen.getByText("Kâğıt kesik")).toBeTruthy();
-    expect(document.querySelector("[data-part=stil-satiri] img")!.getAttribute("src")).toMatch(/paper-cutout\.jpg/);
+    expect(document.querySelector("[data-part=stil-satiri] img")!.getAttribute("src")).toBe(stylePicture("paper-cutout"));
   });
 
   it("alt satır verilmezse grubun cümlesi; stil yok, konuya göre ve kendi stilin", () => {
     const { unmount } = renderIn(<Harness initial={{ stylePack: "pixel" }} />);
     expect(screen.getByText("Bilim kurgu ve teknoloji konuları için uygun")).toBeTruthy();
-    expect(document.querySelector("[data-part=stil-satiri] svg")).toBeTruthy();
+    expect(document.querySelector("[data-part=stil-satiri] img")!.getAttribute("src")).toBe(stylePicture("pixel"));
     unmount();
     renderIn(<Harness initial={NO_STYLE} part="ozel" />);
     expect(screen.getByText("Stil yok")).toBeTruthy();
@@ -307,18 +409,14 @@ describe("StilSatiri kapak görünümü (proje paneli)", () => {
   const cover = { note: "Bu projede her araç bu stille açılır.", action: "Stili değiştir" };
   const picture = () => document.querySelector("[data-part=stil-kapagi] img")?.getAttribute("src");
 
-  it("hareketli önizlemesi, örnek mekânı ya da paleti olan stili büyük çizer", () => {
-    const sampled = STYLE_PACKS.find((pack) => !STYLE_PREVIEWS[pack.id])!;
-    const moving = STYLE_PACKS.find((pack) => STYLE_PREVIEWS[pack.id])!;
-    renderIn(<StilSatiri cover={cover} value={{ stylePack: moving.id }} onChange={() => {}} />);
-    expect(picture()).toContain(`/style-previews/${moving.id}.jpg`);
+  it("hazır stili resmiyle, kendi stilini paletiyle büyük çizer", () => {
+    renderIn(<StilSatiri cover={cover} value={{ stylePack: "noir" }} onChange={() => {}} />);
+    expect(picture()).toBe(stylePicture("noir"));
     cleanup();
-    renderIn(<StilSatiri cover={cover} value={{ stylePack: sampled.id }} samples={{ [sampled.id]: { background: "k1" } }} onChange={() => {}} />);
-    expect(picture()).toContain(`/api/styles/${sampled.id}/sample?kind=background`);
-    cleanup();
-    renderIn(<StilSatiri cover={cover} value={{ stylePack: sampled.id }} onChange={() => {}} />);
+    renderIn(<StilSatiri cover={cover} value={{ stylePack: "custom", customStyleId: "c".repeat(32) }} customs={[{ id: "c".repeat(32), name: "Benim", palette: ["#000000", "#ffffff"] }]} onChange={() => {}} />);
     expect(picture()).toBeUndefined();
-    expect(screen.getByRole("heading", { name: sampled.name.tr })).toBeTruthy();
+    expect(document.querySelector("[data-part=stil-kapagi] svg rect")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Benim" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stili değiştir" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
   });

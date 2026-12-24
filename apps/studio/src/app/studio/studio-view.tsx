@@ -43,7 +43,7 @@ const PANEL = "sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_3
  * Stüdyo (01, 02): araç rayı, açık araç paneli ve ortada canlı iş kartları. Hiç iş yoksa ilk açılış (01) görünür. Üretim
  * başlayınca sayfa değişmez, akışa kart eklenir; araç, proje ve tür süzgeci adreste durur (`/?tool=photo&project=…`).
  */
-export function StudioView({ tool: firstTool, project: firstProject, type: firstType, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
+export function StudioView({ tool: firstTool, project: firstProject, type: firstType, projects, characters, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [tool, setTool] = useState(firstTool);
@@ -166,7 +166,6 @@ export function StudioView({ tool: firstTool, project: firstProject, type: first
             project={project}
             projects={projects}
             characters={characters}
-            samples={samples}
             customs={video.customs}
             prefill={prefill.value}
             onPrefilled={() => prefilled("photo")}
@@ -183,7 +182,6 @@ export function StudioView({ tool: firstTool, project: firstProject, type: first
             projects={projects}
             characters={characters}
             choices={video}
-            samples={samples}
             prefill={videoPrefill.value}
             onPrefilled={() => prefilled("video")}
             onStarted={onStarted}
@@ -193,17 +191,17 @@ export function StudioView({ tool: firstTool, project: firstProject, type: first
       )}
       {tool === "character" && (
         <div className={PANEL}>
-          <CharacterPanel key={`${character.key}`} project={project} projects={projects} samples={samples} customs={video.customs} prefill={character.value} onPrefilled={() => prefilled("character")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <CharacterPanel key={`${character.key}`} project={project} projects={projects} customs={video.customs} prefill={character.value} onPrefilled={() => prefilled("character")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       {tool === "game-asset" && (
         <div className={PANEL}>
-          <GameAssetPanel key={`${gameAsset.key}`} project={project} projects={projects} characters={characters} samples={samples} customs={video.customs} prefill={gameAsset.value} onPrefilled={() => prefilled("game-asset")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <GameAssetPanel key={`${gameAsset.key}`} project={project} projects={projects} characters={characters} customs={video.customs} prefill={gameAsset.value} onPrefilled={() => prefilled("game-asset")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       {tool === "model3d" && (
         <div className={PANEL}>
-          <Model3dPanel key={`${model3d.key}`} project={project} projects={projects} characters={characters} samples={samples} prefill={model3d.value} onPrefilled={() => prefilled("model3d")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <Model3dPanel key={`${model3d.key}`} project={project} projects={projects} characters={characters} prefill={model3d.value} onPrefilled={() => prefilled("model3d")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       <div className={`flex min-w-0 flex-[999_1_560px] flex-col ${welcome ? "gap-7 px-10 pt-6 pb-12 max-[700px]:px-4" : "gap-[18px] px-6 pt-5 pb-8 max-[700px]:px-4"}`}>
