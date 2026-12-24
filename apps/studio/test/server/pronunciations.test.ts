@@ -78,6 +78,18 @@ describe("listening to one word", () => {
     expect((await made.json()).key).toMatch(/^assets\//);
   });
 
+  it("calls a voice with no reported price only when the request names it", async () => {
+    await fixture();
+    const generate = vi.fn(async () => ({ files: [{ bytes: new TextEncoder().encode("ses"), mimeType: "audio/mpeg" }] }));
+    deps.ledger = new InMemoryLedger();
+    deps.gateway = new MediaGateway({ providers: [{ id: "omni:tts", local: false, capabilities: ["tts"], limits: {}, qualityPrior: 0.5, price: { unit: "unknown" }, generate }], store: deps.store as MemStore, ledger: deps.ledger as InMemoryLedger });
+    expect((await listen({ usd: 0 })).status).not.toBe(200);
+    expect((await listen({ usd: 0, unpriced: ["other", 3] })).status).not.toBe(200);
+    expect(generate).not.toHaveBeenCalled();
+    expect((await listen({ usd: 0, unpriced: ["omni:tts"] })).status).toBe(200);
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
   it("adds a voice estimate for the scenes to be read again, without calling", async () => {
     await fixture();
     const generate = paidVoice();

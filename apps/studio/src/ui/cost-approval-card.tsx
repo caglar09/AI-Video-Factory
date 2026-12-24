@@ -40,13 +40,13 @@ export function CostApprovalCard({ request, onApprove, onSeeShots, disabled }: {
       title={unpriced ? (clips ? t("cost.approve.clipsUnpriced", { total: clips.shots, n: clips.moving }) : t("cost.approve.unpriced")) : clips ? t("cost.approve.clips", { total: clips.shots, n: clips.moving, amount }) : t("cost.approve.title", { amount })}
       action={{ label: t("cost.approve.action"), busy, disabled, onClick: () => void approve() }}
       cost={unpriced ? { usd: null, priceKnown: false, unknownProviders: request.unknownProviders } : { usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
-      note={t("cost.approve.note")}
+      note={t(unpriced ? "cost.approve.noteUnpriced" : "cost.approve.note")}
     >
       {/* Daha önce harcama varsa "en çok" tutarı yalnız yeni harcamadır: toplamı ayrıca söyle. */}
-      {request.spentUsd > 0 && <p>{t("cost.spentSoFar", { usd: money(request.spentUsd, locale), total: money(request.spentUsd + request.ceilingUsd, locale) })}</p>}
+      {request.spentUsd > 0 && !unpriced && <p>{t("cost.spentSoFar", { usd: money(request.spentUsd, locale), total: money(request.spentUsd + request.ceilingUsd, locale) })}</p>}
       {request.clipUpperUsd !== undefined && <p>{t("cost.approve.clipsLater", { amount: money(request.clipUpperUsd, locale) })}</p>}
       {clips && onSeeShots && <Dugme size={40} onClick={onSeeShots}>{t("cost.approve.seeShots")}</Dugme>}
-      <LimitNote services={request.unknownProviders} />
+      {!unpriced && <LimitNote services={request.unknownProviders} />}
       {error && <p role="alert" className="text-bad">{error}</p>}
     </OnayKarti>
   );

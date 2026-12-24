@@ -92,7 +92,7 @@ function WordForm({ id, start, view, busy, reload, onDone }: { id: string; start
   };
   const send = (body: Record<string, unknown>) => post(id, body, t("video-stops.reads.failed"));
   const listen = () => run(async () => {
-    const { key: sound } = await post<{ key: string }>(id, { type: "listen", written: word, spoken, usd: cost!.usd }, t("video-stops.reads.failed"));
+    const { key: sound } = await post<{ key: string }>(id, { type: "listen", written: word, spoken, usd: cost!.usd, unpriced: cost!.unknownProviders }, t("video-stops.reads.failed"));
     player.current!.src = asset(sound);
     await player.current!.play();
   });

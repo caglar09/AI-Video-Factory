@@ -172,7 +172,8 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
 export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
   // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
   const { clips, clipShots, clipUnpriced } = state.costApproval ?? {};
-  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
+  // "Hareketi dene" sorusunun onayı yalnız o denemeye aittir; bölümün onayı ona karışmaz.
+  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd, state.costRequest?.trial ? undefined : state.costApproval);
   if (state.costRequest!.trial) state.trialApproval = approval;
   else {
     // Kapsam: bu soruda görülen çekimler; fiyatsız servisler öncekilerle birikir (yoksa iki servis sırayla sordurur).

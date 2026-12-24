@@ -20,7 +20,7 @@ import {
   formatUsd,
   trText,
   usd,
-  markUnpriced,
+  askedLabel, markUnpriced,
   spendLabel,
   UNPRICED_LABEL,
 } from "@ys/core";
@@ -166,7 +166,7 @@ Ortak seçenekler:
   --tier ultra|economy|standard|premium   (varsayılan: economy)
   --quality draft|standard|hero           (varsayılan: standard)
   --aspect 16:9|9:16|1:1
-  --episode <id>  --budget <usd>  --no-cache  --no-local
+  --episode <id>  --budget <usd>  --allow-unpriced <servis>  --no-cache  --no-local
   --provider <id>                         Sadece bu sağlayıcıyı kullan
 `;
 
@@ -203,9 +203,9 @@ async function episodeLimits(store: AssetStore, episodeId: string | undefined, c
 }
 
 /** Sınır yazılmamış ücretli iş durduysa nasıl onaylanacağını söyler (JSON çıktısını bozmamak için stderr). */
-function printCostWait(command: string, work: { projectId: string; id: string; waitingFor?: string; costRequest?: { usd: number } }): void {
+function printCostWait(command: string, work: { projectId: string; id: string; waitingFor?: string; costRequest?: { usd: number; unknownProviders: string[] } }): void {
   if (work.waitingFor !== "cost" || !work.costRequest) return;
-  console.error(`⏸ Harcama onayı bekleniyor: yaklaşık ${formatUsd(usd(work.costRequest.usd))}  →  pnpm ys ${command} approve-cost ${work.projectId} ${work.id}`);
+  console.error(`⏸ Harcama onayı bekleniyor: yaklaşık ${askedLabel(work.costRequest)}  →  pnpm ys ${command} approve-cost ${work.projectId} ${work.id}`);
 }
 
 function createLedger(): CostLedger {
@@ -237,6 +237,7 @@ async function main(): Promise<void> {
       quality: { type: "string", default: "standard" },
       episode: { type: "string" },
       budget: { type: "string" },
+      "allow-unpriced": { type: "string" },
       provider: { type: "string" },
       "no-cache": { type: "boolean", default: false },
       "no-local": { type: "boolean", default: false },
@@ -662,7 +663,8 @@ async function main(): Promise<void> {
     const [, , projectId, workId] = positionals;
     if (!projectId || !workId) throw new Error(`Kullanım: ${command} approve-cost <proje> <iş>`);
     const approved = await approveWorkCost(createStoreFromEnv(process.env), projectId, workId);
-    console.log(`Harcama onaylandı: ${formatUsd(usd((approved.input.costApproval as CostApproval).usd))}  →  pnpm ys ${command} run ${projectId} ${workId}`);
+    const approval = approved.input.costApproval as CostApproval;
+    console.log(`Harcama onaylandı: ${askedLabel({ usd: approval.usd, unknownProviders: approval.unpriced ?? [] })}  →  pnpm ys ${command} run ${projectId} ${workId}`);
     return;
   }
 
@@ -721,7 +723,7 @@ async function main(): Promise<void> {
         onQualityResult: qualityDeps.onAgentResult,
         onQualityFailure: qualityDeps.onAgentFailure,
       }), { from: values.from, signal }));
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, outputs: markUnpriced(completed.input.photoOutputs) }, null, 2));
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: markUnpriced(completed.costRequest), outputs: markUnpriced(completed.input.photoOutputs) }, null, 2));
       printCostWait("photo", completed);
     };
     if (positionals[1] === "run") {
@@ -782,7 +784,7 @@ async function main(): Promise<void> {
       // İnceleme bekleyen işte `--retry-item` o öğeleri yeniden çizer.
       if (retryItems?.length && !only) await reopenGameAssetItems(store, projectId, state.id, retryItems);
       const completed = await withCliCancellation((signal) => runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { only, from: only ? undefined : values.from, signal }));
-      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, items: markUnpriced(completed.items), paidImageCostMicroUsd: completed.items?.some((item) => item.priceKnown === false) && !completed.paidImageCostMicroUsd ? null : completed.paidImageCostMicroUsd }, null, 2));
+      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: markUnpriced(completed.costRequest), items: markUnpriced(completed.items), paidImageCostMicroUsd: completed.items?.some((item) => item.priceKnown === false) && !completed.paidImageCostMicroUsd ? null : completed.paidImageCostMicroUsd }, null, 2));
       printCostWait("game-asset", completed);
       return completed;
     };
@@ -850,7 +852,7 @@ async function main(): Promise<void> {
         const work = state ?? await repo.createWork(projectId, "character", input);
         const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
         const completed = await withCliCancellation((signal) => runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only, signal }));
-        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, identityCard: markUnpriced(await characters.getIdentityCard(characterId)) }, null, 2));
+        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: markUnpriced(completed.costRequest), identityCard: markUnpriced(await characters.getIdentityCard(characterId)) }, null, 2));
         printCostWait("character", completed);
       } finally {
         await release();
@@ -918,6 +920,9 @@ async function main(): Promise<void> {
     } else throw new Error("Kullanım: character list | create --name ... --desc ... | edit <karakter> | new <proje> --character <id> [--budget <USD>] [--slot id]... [--photo-look drawing|realistic] | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
     return;
   }
+  const limits = values.budget
+    ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
+    : await episodeLimits(store, values.episode, command === "video");
   const run: RunOptions = {
     policy: {
       tier,
@@ -928,9 +933,9 @@ async function main(): Promise<void> {
     stage: `cli:${command}`,
     // Bölüm verilmişse sınır bölümün defterine, verilmemişse bu tek çağrının tutarına uygulanır. --budget yoksa
     // bölümün kendi sınırı ya da onayı geçerlidir.
-    ...(values.budget
-      ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
-      : await episodeLimits(store, values.episode, command === "video")),
+    ...limits,
+    // Fiyat bildirmeyen servis yalnız adıyla onaylanınca çağrılır (--budget onu durduramaz).
+    ...(values["allow-unpriced"] ? { approvedUnpriced: [values["allow-unpriced"]] } : {}),
     noCache: values["no-cache"],
   };
 
@@ -975,7 +980,9 @@ main()
   .catch(async (e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
     if (e instanceof CostApprovalRequiredError) {
-      console.error("Onay vermek için komuta --budget <USD> ekleyin (ya da sınırı/onayı olan bölümü --episode ile verin).");
+      console.error(e.unknownProviders.includes(e.providerId) && !e.estimateMicros
+        ? `Fiyat bildirmeyen servisi onaylamak için komuta --allow-unpriced ${e.providerId} ekleyin.`
+        : "Onay vermek için komuta --budget <USD> ekleyin (ya da sınırı/onayı olan bölümü --episode ile verin).");
     }
     await exit(1);
   });

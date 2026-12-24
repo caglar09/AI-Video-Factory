@@ -555,10 +555,10 @@ describe("episode run, show, preview", () => {
       costRequest: { usd: 0, at: "x", spentUsd: 0, providerId: "video:unknown", ceilingUsd: 0, unknownProviders: ["video:unknown"], trial: true },
     })]);
     await episodeCommand(pipeline, "show", "e1", {});
-    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık fiyat bildirmiyor  →  pnpm ys episode approve-cost e1");
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık video:unknown: fiyat bildirmiyor  →  pnpm ys episode approve-cost e1");
     out = [];
     await episodeCommand(pipeline, "approve-cost", "e1", {});
-    expect(out).toEqual(["Harcama onaylandı: fiyat bildirmiyor  →  pnpm ys episode run e1"]);
+    expect(out).toEqual(["Harcama onaylandı: video:unknown: fiyat bildirmiyor  →  pnpm ys episode run e1"]);
     expect(calls.saved.at(-1)?.costApproval).toBeUndefined();
     expect(calls.saved.at(-1)?.trialApproval).toMatchObject({ usd: 0 });
   });

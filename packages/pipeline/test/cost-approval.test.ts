@@ -151,15 +151,45 @@ describe("bölüm: sınır yazılmamış", () => {
     expect(now.costApproval).toBeUndefined();
   });
 
-  it("ücretsiz ve fiyat bildirmeyen iş hiç sormaz", async () => {
-    for (const make of [free, unknown]) {
+  it("ücretsiz iş hiç sormaz", async () => {
+    const { h, state, voice } = episode([free()]);
+    const id = await h.seed(state);
+    await voice(id);
+    expect(calls).toHaveLength(2);
+    expect((await h.load(id)).waitingFor).toBeUndefined();
+  });
+
+  it("fiyat bildirmeyen servis ilk çağrıdan önce sorar, sınır yazılmış olsa da; onay işte bir kez yeter", async () => {
+    for (const budgetUsd of [undefined, 5]) {
       calls.length = 0;
-      const { h, state, voice } = episode([make()]);
+      const { h, state, voice } = episode([unknown()], { budgetUsd });
       const id = await h.seed(state);
       await voice(id);
-      expect(calls).toHaveLength(2);
-      expect((await h.load(id)).waitingFor).toBeUndefined();
+      let now = await h.load(id);
+      expect(calls).toEqual([]);
+      expect(now.costRequest).toMatchObject({ providerId: "p:unknown", usd: 0, unknownProviders: ["p:unknown"] });
+      await approve(h, id);
+      await voice(id);
+      now = await h.load(id);
+      expect(calls).toEqual(["p:unknown", "p:unknown"]);
+      expect(now.waitingFor).toBeUndefined();
+      expect(now.costApproval!.unpriced).toEqual(["p:unknown"]);
     }
+  });
+
+  it("video içindeki resimler de sorar; onaydan sonra devam edince çizilir", async () => {
+    const store = new MemStore();
+    const gateway = new MediaGateway({ providers: [provider("p:unknown", { unit: "unknown" }, { capabilities: ["t2i", "i2i_multiref"] })], store, ledger: new InMemoryLedger() });
+    const h = harness({ store, gateway });
+    const cast = { characters: [], locations: [{ id: "l1", name: "Sokak", visualDescription: "dar sokak", scenes: ["s1"] }] };
+    const id = await h.seed(makeState({ budgetUsd: undefined, motionMode: "still" }, { style: STYLE, script: SCRIPT, cast, done: { style: "t", story: "t", script: "t", cast: "t" }, approvals: { script: "approved" } }));
+    await h.pipeline.run(id, { only: "concept" });
+    expect(calls).toEqual([]);
+    expect((await h.load(id)).costRequest).toMatchObject({ providerId: "p:unknown", usd: 0 });
+    await approve(h, id);
+    await h.pipeline.run(id, { only: "concept" });
+    expect(calls).toEqual(["p:unknown", "p:unknown"]);
+    expect((await h.load(id)).waitingFor).toBeUndefined();
   });
 
   it("eski işin yazılı sınırı onaydır: sorulmaz, sınırı aşan çağrı yapılmaz", async () => {
@@ -281,6 +311,70 @@ describe("medya işi (fotoğraf): sınır yazılmamış", () => {
     await runWork(p.store, await p.load(), module);
     expect((await p.load()).costRequest).toMatchObject({ usd: 0.2 });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("medya işleri: fiyat bildirmeyen servis", () => {
+  const images = (id: string) => provider(id, { unit: "unknown" }, { capabilities: ["t2i", "i2i_multiref"] });
+  type Kind = "photo" | "character" | "character-stepped" | "game-asset";
+
+  async function setup(kind: Kind) {
+    const store = new MemStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Fiyatsız");
+    onAgent("assetGuess", () => ({ guess: "Mina", confidence: 9 }));
+    onAgent("assetGate", () => ({ recognizable: 9, fidelity: 9, limbs: null, defects: [] }));
+    let work;
+    if (kind === "photo") work = await repo.createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Bir sandalye" }));
+    else if (kind === "game-asset") work = await repo.createWork(project.id, "game-asset", validateWorkCreateInput("game-asset", project.id, { projectId: project.id, assetType: "item", names: ["kılıç"], count: 1, styleDescription: "piksel", budgetUsd: 5 }, [images("p:unknown")]));
+    else {
+      const { id } = await putSlotCard(store, "Mina", [{ id: "front", color: "#c33" }]);
+      work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: id, ...(kind === "character-stepped" ? { slots: ["right"] } : {}) }));
+    }
+    const load = async () => (await repo.getWork(project.id, work.id))!;
+    const run = async (serviceId = "p:unknown") => {
+      const gateway = new MediaGateway({ providers: [images(serviceId)], store, ledger: new InMemoryLedger() });
+      const module = kind === "photo" ? PhotoWorkModule({ store, gateway }) : kind === "game-asset" ? GameAssetWorkModule({ store, gateway }) : CharacterWorkModule({ store, gateway });
+      // Sahte baytlar resim işleme adımlarında düşebilir; burada yalnız ağ çağrısı sayılır.
+      await runWork(store, await load(), module).catch(() => {});
+    };
+    return { store, project, work, load, run };
+  }
+
+  it.each(["photo", "character", "character-stepped", "game-asset"] as Kind[])("%s: ilk çağrıdan önce sorar; onaydan sonra çizer", async (kind) => {
+    const w = await setup(kind);
+    await w.run();
+    await w.run();
+    let now = await w.load();
+    expect(calls).toEqual([]);
+    expect(now.waitingFor).toBe("cost");
+    expect(now.costRequest).toMatchObject({ providerId: "p:unknown", usd: 0, unknownProviders: ["p:unknown"] });
+    await approveWorkCost(w.store, w.project.id, w.work.id, 0);
+    await w.run();
+    now = await w.load();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(new Set(calls)).toEqual(new Set(["p:unknown"]));
+    expect(now.waitingFor).not.toBe("cost");
+    expect(now.input.costApproval).toMatchObject({ unpriced: ["p:unknown"] });
+  });
+
+  it("yeni bir fiyatsız servis yeniden sorar; onaylar birikir", async () => {
+    const w = await setup("photo");
+    await w.run();
+    await approveWorkCost(w.store, w.project.id, w.work.id);
+    await w.run("p:other");
+    expect(calls).toEqual([]);
+    expect((await w.load()).costRequest).toMatchObject({ providerId: "p:other" });
+    await approveWorkCost(w.store, w.project.id, w.work.id);
+    expect((await w.load()).input.costApproval).toMatchObject({ unpriced: ["p:unknown", "p:other"] });
+  });
+
+  it("yalnız fiyatsız servis soran onay önceki tavanı küçültmez", () => {
+    const request = { usd: 0, at: "x", spentUsd: 0.2, providerId: "u", ceilingUsd: 0, unknownProviders: ["u"] };
+    const previous = { usd: 2, at: "x", spentUsd: 0, unpriced: ["a"] };
+    expect(approvalFor("cost", request, 0, previous)).toMatchObject({ usd: 2, spentUsd: 0, unpriced: ["a", "u"] });
+    expect(approvalFor("cost", request, 0, { usd: 0, at: "x" })).toMatchObject({ usd: 0, spentUsd: 0.2, unpriced: ["u"] });
+    expect(spendLimits(3, previous)).toEqual({ budgetCapMicros: usd(3), approvedUnpriced: ["a"] });
   });
 });
 

@@ -472,7 +472,8 @@ function parseMicroField(raw: unknown, id: string): Micros | undefined {
 }
 
 function normalizeBilling(raw: unknown, id: string): OpenAiProviderBilling {
-  if (raw === undefined || raw === null) return { kind: "free" };
+  // Fiyat yazılmamış kayıt ücretsiz sayılmaz: "bilinmiyor" ücretli gibi davranır (yalnız açık "free" ücretsizdir).
+  if (raw === undefined || raw === null) return { kind: "unknown" };
   if (typeof raw !== "object" || Array.isArray(raw)) {
     throw new LocalizedError(msg("api.config.openaiInvalidBilling", { id }));
   }

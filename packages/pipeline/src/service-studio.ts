@@ -14,6 +14,7 @@ import {
   DEFAULT_TIER_MODEL,
   formatText,
   formatUsd,
+  spendLabel,
   GALLERY_ITEM_ID,
   isLocalizedError,
   LineStyle,
@@ -38,6 +39,7 @@ import {
   openaiUsable,
   type AgentRole,
   type Capability,
+  type CostApproval,
   type GalleryItem,
   type MessageLocale,
   type ModelSettings,
@@ -1165,7 +1167,7 @@ export async function approveWorkCost(store: AssetStore, projectId: string, work
   try {
     const work = await repo.getWork(projectId, workId);
     if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
-    const approval = approvalFor(work.waitingFor, work.costRequest, seenUsd);
+    const approval = approvalFor(work.waitingFor, work.costRequest, seenUsd, work.input.costApproval as CostApproval | undefined);
     work.input = { ...work.input, costApproval: approval };
     delete work.costRequest;
     delete work.waitingFor;
@@ -1173,7 +1175,7 @@ export async function approveWorkCost(store: AssetStore, projectId: string, work
       at: approval.at,
       stage: "generate",
       level: "info",
-      text: msg("log.cost.approved", { usd: formatUsd(usd(approval.usd)), ceiling: formatUsd(usd(approvalCeilingUsd(approval.usd))) }),
+      text: msg("log.cost.approved", { usd: spendLabel(usd(approval.usd), !approval.usd && Boolean(approval.unpriced)), ceiling: spendLabel(usd(approvalCeilingUsd(approval.usd)), !approval.usd && Boolean(approval.unpriced)) }),
     });
     await repo.saveWork(work);
     return work;

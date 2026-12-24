@@ -30,7 +30,7 @@ pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --a
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
-pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget; with a motion note the clips are asked again when the shots are known)
+pnpm ys episode approve-cost <id>          # approve once (a priced call of an episode without --budget, or any service that reports no price; with a motion note the clips are asked again when the shots are known)
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
@@ -66,7 +66,7 @@ pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset exp
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank fix <drawing> [--note "…"]; bank mascot <id> --series "S" [--remove]
 pnpm ys library [--backfill]
-pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget; a service with no price needs --allow-unpriced <provider-id> (--budget does not cover it)
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
 pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```

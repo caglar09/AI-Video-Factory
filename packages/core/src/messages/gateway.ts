@@ -42,6 +42,10 @@ export const GATEWAY_MESSAGES = {
     tr: "{provider} ücretli (yaklaşık {usd}). Harcama onayı ya da sınırı olmadan çağrılmaz.",
     en: "{provider} is paid (about {usd}). It is not called without a spending approval or limit.",
   },
+  "gw.costApprovalUnpriced": {
+    tr: "{provider} fiyatını bildirmiyor. Harcama onayı olmadan çağrılmaz.",
+    en: "{provider} does not report a price. It is not called without a spending approval.",
+  },
   "gw.costCeiling": {
     tr: "Onaylanan tavan {cap} aşılacak ({provider}, yaklaşık {usd}). Yeniden onay gerekiyor.",
     en: "The approved ceiling {cap} would be exceeded ({provider}, about {usd}). A new approval is needed.",

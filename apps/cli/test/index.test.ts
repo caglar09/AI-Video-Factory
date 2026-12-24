@@ -1019,6 +1019,17 @@ describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
     expect(r.err).toContain("--budget <USD>");
   });
 
+  it("fiyat bildirmeyen servis --allow-unpriced ister; verilen ad ağ geçidine geçer", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    fake.state.generateError = new CostApprovalRequiredError("omni:x", "t2i", 0, 0, undefined, ["omni:x"]);
+    const stopped = await cli("image", "--prompt", "x", "--budget", "1");
+    expect(stopped.code).toBe(1);
+    expect(stopped.err).toContain("--allow-unpriced omni:x");
+    fake.state.generateError = undefined;
+    expect((await cli("image", "--prompt", "x", "--allow-unpriced", "omni:x")).code).toBe(0);
+    expect(lastGateway().generated[0]![1]).toMatchObject({ approvedUnpriced: ["omni:x"] });
+  });
+
   it("dry-run ve sonuç fiyatı bilinmeyen serviste sayı yazmaz", async () => {
     const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Unpriced");
     fake.state.planResult = [{ adapter: { id: "omni:x", price: { unit: "unknown" } } as { id: string }, estimateMicros: 0, score: 1 }];

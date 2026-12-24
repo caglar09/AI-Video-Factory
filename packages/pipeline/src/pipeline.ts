@@ -205,7 +205,7 @@ import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import { reapplyAdded, requiredIn } from "./cast.ts";
 import type { EpisodeReview } from "./state.ts";
-import { clipsNeedOwnApproval, costRequestOf, episodeSpendLimits, spendLimits } from "./cost-approval.ts";
+import { costRequestOf, episodeSpendLimits, spendLimits } from "./cost-approval.ts";
 import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
@@ -3288,9 +3288,8 @@ export class EpisodePipeline {
         scene.id,
       );
       const still = frame.files[0]!;
-      // Ayrı onay yalnız bu denemeye verildiyse onun tavanıyla çalışılır.
-      const separate = clipsNeedOwnApproval(state);
-      const approved = separate && state.trialApproval ? spendLimits(undefined, state.trialApproval) : undefined;
+      // Onay yalnız bu denemeye verildiyse onun tavanı ve servisleriyle çalışılır.
+      const approved = state.trialApproval ? spendLimits(undefined, state.trialApproval) : undefined;
       const res = await this.deps.gateway.generate(
         {
           capability: "i2v",
@@ -3301,7 +3300,7 @@ export class EpisodePipeline {
           durationSec: TRIAL_CLIP_SEC,
           aspectRatio: this.aspect(state),
         },
-        { ...this.runOptions(state, "concept", signal, "trial", true), ...approved, requireCostApproval: separate && !approved },
+        { ...this.runOptions(state, "concept", signal, "trial", true), ...approved },
       );
       delete state.trialApproval;
       concept.trial = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType };

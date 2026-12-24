@@ -150,7 +150,7 @@ async function waitForWorkRun(
         timedOut,
         status,
         waitingFor: work.waitingFor ?? null,
-        ...(work.costRequest ? { costRequest: work.costRequest } : {}),
+        ...(work.costRequest ? { costRequest: markUnpriced(work.costRequest, UNPRICED_LABEL[locale]) } : {}),
         lastError: formatWorkLastError(work, locale),
         logs: deps.jobs.recentLogs(workId),
       };

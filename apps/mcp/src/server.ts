@@ -282,7 +282,7 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     waitingFor: state.waitingFor ?? null,
     waitingGates: state.waitingFor && state.waitingFor !== "cost" ? [state.waitingFor] : [],
     // "cost": harcama onayı yalnız Stüdyo ya da CLI'dan verilir; MCP'de onay aracı yoktur.
-    ...(state.costRequest ? { costRequest: state.costRequest } : {}),
+    ...(state.costRequest ? { costRequest: markUnpriced(state.costRequest, UNPRICED_LABEL[locale]) } : {}),
     approvals: state.approvals ?? {},
     draftBelow: below,
     package: state.package ?? null,

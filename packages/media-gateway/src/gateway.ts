@@ -28,7 +28,8 @@ export class NoProviderError extends LocalizedError {}
 export class BudgetExceededError extends LocalizedError {}
 
 /**
- * Fiyatı bilinen ücretli bir çağrı sırada ama harcama sınırı ya da onayı yok (ya da onaylanan tavan aşılacak).
+ * Fiyatı bilinen ücretli bir çağrı sırada ama harcama sınırı ya da onayı yok (ya da onaylanan tavan aşılacak), ya da
+ * servis fiyat bildirmiyor ve adıyla onaylanmadı.
  * Sağlayıcı ÇAĞRILMADI; iş kullanıcıya sorup bekler. Bu hata yakalanıp yutulmamalı.
  */
 export class CostApprovalRequiredError extends LocalizedError {
@@ -44,7 +45,9 @@ export class CostApprovalRequiredError extends LocalizedError {
     readonly unknownProviders: readonly string[] = [],
   ) {
     super(
-      capMicros === undefined
+      capMicros === undefined && !estimateMicros && unknownProviders.includes(providerId)
+        ? msg("gw.costApprovalUnpriced", { provider: providerId })
+        : capMicros === undefined
         ? msg("gw.costApproval", { provider: providerId, usd: formatUsd(estimateMicros) })
         : msg("gw.costCeiling", { provider: providerId, usd: formatUsd(estimateMicros), cap: formatUsd(capMicros) }),
     );
@@ -111,9 +114,7 @@ export interface RunOptions {
    * İkisi de yoksa fiyatı bilinen ücretli hiçbir sağlayıcı çağrılmaz.
    */
   approvalCapMicros?: Micros;
-  /** Ayrı onay bekleyen çağrıda fiyatı bildirilmeyen sağlayıcıyı da durdurur. */
-  requireCostApproval?: boolean;
-  /** `requireCostApproval` ile: kullanıcının daha önce onayladığı, fiyat bildirmeyen servisler. */
+  /** Kullanıcının bu iş için onayladığı, fiyat bildirmeyen servisler. Listede olmayan böyle bir servis çağrılmaz. */
   approvedUnpriced?: readonly string[];
   /** Bu üretime özel yedek sırası ("Olmazsa denenecek"); doluysa görevin sırası yerine geçer. */
   fallbackProviderIds?: readonly string[];
@@ -357,7 +358,8 @@ export class MediaGateway {
       // Fiyatı bilinmiyorsa deftere "ücretsiz" sanılmasın diye işaretlenir.
       const unpriced = priceKnown(adapter.price) ? {} : ({ priceKnown: false } as const);
       const fits = await this.budgetTurn(episode, async () => {
-        if (run.requireCostApproval && !priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
+        // Fiyat bildirmeyen servisi ne sınır ne onay tavanı durdurur: adıyla onaylanmadıysa hiç çağrılmaz.
+        if (!priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
           const spent = episode ? (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0) : 0;
           throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, undefined, [adapter.id]);
         }

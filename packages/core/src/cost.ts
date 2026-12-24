@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatUsd, type Micros } from "./money.ts";
+import { formatUsd, usd as usdToMicros, type Micros } from "./money.ts";
 
 /*
  * Harcama onayı (plan §7.10, seçim C): sınır yazılmamışsa fiyatı bilinen ücretli çağrıdan önce tutar bir kez sorulur.
@@ -21,6 +21,8 @@ export const CostApproval = z.object({
   clipShots: z.array(z.string()).optional(),
   /** `clips` ile: kartta adı yazan, fiyat bildirmeyen servisler. Listede olmayan böyle bir servis yeniden sorar. */
   clipUnpriced: z.array(z.string()).optional(),
+  /** Onaylanan soruda adı yazan, fiyat bildirmeyen servisler: bu işte yeniden sorulmadan çağrılır (klipler hariç). */
+  unpriced: z.array(z.string()).optional(),
 });
 export type CostApproval = z.infer<typeof CostApproval>;
 
@@ -46,7 +48,7 @@ export const CostRequest = z.object({
 export type CostRequest = z.infer<typeof CostRequest>;
 
 /** Sente yukarı yuvarlar; kayan nokta artığı bir sent eklemesin diye küçük pay düşülür. */
-export const centsUp = (value: number): number => Math.ceil(value * 100 - 1e-6) / 100;
+export const centsUp = (value: number): number => Math.ceil(value * 100 - 1e-6) / 100 || 0; // -0 yazılmasın
 
 export const approvalCeilingUsd = (amount: number): number => centsUp(amount * APPROVAL_CEILING);
 
@@ -61,6 +63,12 @@ export function spendLabel(micros: Micros, unpriced: number | boolean | undefine
   return micros > 0 ? `${formatUsd(micros)} + ${label}` : label;
 }
 
+/** Sorulan tutarın yazısı: tamamı fiyat bildirmeyen servisteyse "$0" değil, servis adı ve "fiyat bildirmiyor". */
+export function askedLabel(request: Pick<CostRequest, "usd" | "unknownProviders">, label: string = UNPRICED_LABEL.tr): string {
+  if (!request.usd && request.unknownProviders.length) return `${request.unknownProviders.join(", ")}: ${label}`;
+  return formatUsd(usdToMicros(request.usd));
+}
+
 const AMOUNT_KEYS = ["costMicros", "paidImageCostMicroUsd", "micros", "estimateMicros"];
 
 /**
@@ -72,6 +80,12 @@ export function markUnpriced<T>(value: T, label: string = UNPRICED_LABEL.tr): T 
   if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) out[key] = markUnpriced(item, label);
+  // Tamamı fiyat bildirmeyen servisteki harcama sorusu: "0" yerine boş tutar.
+  if (out.usd === 0 && Array.isArray(out.unknownProviders) && out.unknownProviders.length) {
+    out.usd = null;
+    if (out.ceilingUsd === 0) out.ceilingUsd = null;
+    out.price = label;
+  }
   if (out.priceKnown === false || (typeof out.unpriced === "number" && out.unpriced > 0)) {
     for (const key of AMOUNT_KEYS) if (out[key] === 0) out[key] = null;
     out.price = label;
