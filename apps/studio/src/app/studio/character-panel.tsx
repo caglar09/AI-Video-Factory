@@ -314,8 +314,6 @@ export function CharacterPanel({ project, projects, samples, customs, prefill, o
         {values.photo && (
           <ModelSecici capability={refs.length ? "i2i_multiref" : "t2i"} label={t("studio.photo.drawModel")} value={{ model: values.model, backups: values.backups }} onChange={(next) => set({ model: next.model, backups: next.backups })} hint={t("studio.photo.backupNote")} />
         )}
-        <ModelSecici role="asset-gate" backups={false} label={t("panels.character.gateModel")} value={{ model: values.gateModel, backups: [] }} onChange={(next) => set({ gateModel: next.model })} />
-        <ModelSecici role="asset-guess" backups={false} label={t("panels.character.guessModel")} value={{ model: values.guessModel, backups: [] }} onChange={(next) => set({ guessModel: next.model })} />
         {values.drawn && (
           <>
             <Alan label={t("panels.character.role")} value={values.role} maxLength={80} placeholder={t("panels.character.roleExample")} onChange={(role) => set({ role })} />
@@ -324,10 +322,17 @@ export function CharacterPanel({ project, projects, samples, customs, prefill, o
               <option value="">{t("panels.character.lineFromStyle")}</option>
               {LINES.map((line) => <option key={line} value={line}>{t(`line.${line}` as MessageKey)}</option>)}
             </SecimKutusu>
-            <ModelSecici role="asset-planner" backups={false} label={t("panels.character.planModel")} value={{ model: values.planModel, backups: [] }} onChange={(next) => set({ planModel: next.model })} />
-            <ModelSecici role="vector-designer:character" backups={false} label={t("panels.character.drawnModel")} value={{ model: values.drawModel, backups: [] }} onChange={(next) => set({ drawModel: next.model })} />
           </>
         )}
+        {/* Adım modelleri tek yerde; planlayan ve çizen yalnız çizgi görünümünde etkilidir. */}
+        {values.drawn && (
+          <>
+            <ModelSecici role="asset-planner" backups={false} label={t("panels.character.planModel")} hint={t("panels.character.planModelHint", { task: t("task.drawing.name") })} value={{ model: values.planModel, backups: [] }} onChange={(next) => set({ planModel: next.model })} />
+            <ModelSecici role="vector-designer:character" backups={false} label={t("panels.character.drawnModel")} hint={t("panels.character.drawnModelHint", { task: t("task.drawing.name") })} value={{ model: values.drawModel, backups: [] }} onChange={(next) => set({ drawModel: next.model })} />
+          </>
+        )}
+        <ModelSecici role="asset-gate" backups={false} label={t("panels.character.gateModel")} hint={t("panels.character.gateModelHint", { task: t("task.asset-check.name") })} value={{ model: values.gateModel, backups: [] }} onChange={(next) => set({ gateModel: next.model })} />
+        <ModelSecici role="asset-guess" backups={false} label={t("panels.character.guessModel")} hint={t("panels.character.guessModelHint", { task: t("task.asset-check.name") })} value={{ model: values.guessModel, backups: [] }} onChange={(next) => set({ guessModel: next.model })} />
         {values.photo && <SinirAlani value={values.limit} onChange={(limit) => set({ limit })} services={estimate.unknown} />}
       </GelismisBolum>
     </AracPaneli>
