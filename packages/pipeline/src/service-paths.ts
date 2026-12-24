@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants, lstatSync, realpathSync, type Stats } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -50,7 +50,7 @@ export function imageExtOf(target: string): string {
 
 /**
  * Ham baytları uzantı izin listesi, boyut sınırı ve magic byte imzasıyla doğrulayıp
- * içerik adresli bekleme alanına (`uploads/footage/<sha24>.<ext>`) yazar.
+ * bekleme alanına (`uploads/footage/<sha24>-<yükleme>.<ext>`) yazar.
  */
 export async function storeFootageUpload(
   store: AssetStore,
@@ -70,7 +70,8 @@ export async function storeFootageUpload(
   if (!sniffFootage(params.bytes.subarray(0, 16), ext)) {
     throw new LocalizedError(msg("api.footage.type", { name }));
   }
-  const key = `uploads/footage/${createHash("sha256").update(params.bytes).digest("hex").slice(0, 24)}.${ext}`;
+  // Her yükleme kendi anahtarını alır: aynı dosyayı bekleyen bir bölüm, bölümü henüz yazılmamış yeni yüklemeyi silmesin.
+  const key = `uploads/footage/${createHash("sha256").update(params.bytes).digest("hex").slice(0, 24)}-${randomUUID().slice(0, 8)}.${ext}`;
   await store.put(key, params.bytes, FOOTAGE_TYPES[ext]);
   return { key, name, size: params.bytes.byteLength, ext };
 }

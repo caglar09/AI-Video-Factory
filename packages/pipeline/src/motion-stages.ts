@@ -4,6 +4,7 @@ import { motionDirector, type AgentResult, type MotionFilmOut } from "@ys/agents
 import { errorText, LocalizedError, MOTION_FILM, msg, shotPasses, type MotionFilm, type ShotReviewRecord, type Text, type Timeline } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { lintFilm, type FilmIssue } from "@ys/video/film";
+import { releaseUploads } from "./actions.ts";
 import { pendingBytes } from "./footage-stages.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { filmScript, filmShots, filmTimeline, fitToVoice, MOTION, normalizeFilm, type MotionInput } from "./motion.ts";
@@ -130,7 +131,7 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
         if (!m.pending.length) delete m.pending;
         // Geçici dosya kayıt diske yazıldıktan sonra silinir: arada kesilen iş dosyayı yitirmez.
         await ctx.save(state);
-        await ctx.store.delete(p.key);
+        await releaseUploads(ctx.store, [p.key]);
       }
       state.story ??= { title: state.input.topic, logline: state.input.topic, premise: "", hook: "", beats: [] };
     },

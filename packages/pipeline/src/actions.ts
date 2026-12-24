@@ -102,6 +102,26 @@ export class EpisodeRepo {
 }
 
 /** Bölümün depodaki kendi dosyaları: inceleme kareleri, efekt ve müzik izleri; durum ve çalışma kilidi en sonda. */
+const pendingUploads = (state: EpisodeState | null): string[] =>
+  [...(state?.input?.footage?.pending ?? []), ...(state?.input?.motion?.pending ?? [])].map((p) => p.key);
+
+/**
+ * Geçici yüklemeleri siler; başka bir bölümün hâlâ beklediği kalır, onu son alan (ya da son silinen) bölüm siler.
+ * Çağıran kendi kaydından anahtarı düşürdükten sonra çağırır: aynı anda alan iki bölümden en az biri ötekini
+ * beklemiyor görür. Bir bölümün durumu okunamıyorsa hiçbiri silinmez.
+ */
+export async function releaseUploads(store: AssetStore, keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const waiting = new Set<string>();
+  for (const file of await store.list("episodes/")) {
+    if (!file.endsWith("/state.json")) continue;
+    const state = await getJson<EpisodeState>(store, file).catch(() => "unreadable" as const);
+    if (state === "unreadable") return;
+    for (const key of pendingUploads(state)) waiting.add(key);
+  }
+  for (const key of keys) if (!waiting.has(key)) await store.delete(key);
+}
+
 export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `episodes/${id}/`];
 
 /**
@@ -111,6 +131,8 @@ export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`
  * Render klasörü (yerel disk) çağıranın işidir.
  */
 export async function deleteEpisode(store: AssetStore, id: string, release?: () => Promise<void>): Promise<number> {
+  // Henüz alınmamış yüklemeler durum silinmeden okunur; okunamayan durum silmeyi engellemez.
+  const waiting = await getJson<EpisodeState>(store, stateKey(id)).then((s) => pendingUploads(s), () => []);
   let n = 0;
   const own = `episodes/${id}/`;
   for (const prefix of episodePrefixes(id)) {
@@ -130,6 +152,7 @@ export async function deleteEpisode(store: AssetStore, id: string, release?: () 
     await release().catch(() => undefined);
     await store.delete(lockFile);
   }
+  await releaseUploads(store, waiting);
   return n;
 }
 

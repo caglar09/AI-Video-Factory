@@ -6,6 +6,7 @@ import { footageEditor, footageInspector, type AgentResult, type FootageCheckOut
 import { errorText, LocalizedError, msg, type Text, type Timeline, type WordTiming } from "@ys/core";
 import { CostApprovalRequiredError, type MediaGateway, type RunOptions } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
+import { releaseUploads } from "./actions.ts";
 import { FOOTAGE, FOOTAGE_TYPES, fitCuts, footageKindOf, footageTimeline, frameTimes, isFootageExt, normalizePlan, planScript, type FootageCut, type FootageSource } from "./footage.ts";
 import { cutVideo, extractAudio, frameImage, probeMedia, sampleFrame } from "./footage-media.ts";
 import type { EpisodeState, Stage } from "./state.ts";
@@ -38,8 +39,10 @@ export async function pendingBytes(store: AssetStore, key: string, copyDir: stri
   const staged = await store.get(key);
   if (staged) return staged;
   const name = basename(key);
-  const copy = await store.get(`${copyDir}/${name}`);
-  if (copy && hash(copy).slice(0, 24) === name.slice(0, name.lastIndexOf("."))) return copy;
+  // Geçici ad `<özet>[-<yükleme>].<uzantı>`, bölümdeki kopya `<özet>.<uzantı>`.
+  const digest = name.slice(0, 24);
+  const copy = await store.get(`${copyDir}/${digest}${extname(name)}`);
+  if (copy && hash(copy).slice(0, 24) === digest) return copy;
   throw new LocalizedError(msg("err.store.missing", { key }));
 }
 
@@ -213,7 +216,7 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
         if (!footage.pending.length) delete footage.pending;
         // Geçici dosya kayıt diske yazıldıktan sonra silinir: arada kesilen iş dosyayı yitirmez.
         await ctx.save(state);
-        await ctx.store.delete(p.key);
+        await releaseUploads(ctx.store, [p.key]);
       }
       const scans = (state.footageScan ??= {});
       const times = frameTimes(footage.sources);
