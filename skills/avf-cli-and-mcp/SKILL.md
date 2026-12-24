@@ -59,7 +59,7 @@ pnpm ys photo new <project> --prompt "…" [--budget 1] [--dry-run --mode variat
 pnpm ys photo run <project> <work>
 pnpm ys character list|create --name --desc|new <project> --character <id> [--budget 2] [--slot id]...|run <project> <work>
 pnpm ys character new <project> --character <id> --budget 2 [--photo-look drawing|realistic]   # --photo-look is required for a drawn bank character (a paid image service makes the pictures)
-pnpm ys character select|views|redraw|add-view|accept|approve <project> <work> [--item id] [--slot id]... [--note "…"] [--label "…" --desc "…"]   # stepped character work (see avf-media-studio-tools); accept also works while the work is drawing
+pnpm ys character select|views|redraw|add-view|accept|approve <project> <work> [--item id] [--slot id]... [--note "…"] [--label "…" --desc "…"]   # stepped character work (see avf-media-studio-tools); accept also works while the work is drawing and takes `--item id` (the picture you saw); the answer names the accepted picture
 pnpm ys character edit <character-id> [--name "…"] [--desc "…"]   # rename / re-describe; drawn pictures stay
 pnpm ys game-asset new <project> --asset-name "…" --style "…" [--max-cost-usd 2] [--count 30 --dry-run]
 pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir

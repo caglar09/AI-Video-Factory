@@ -94,6 +94,9 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
     ...[...customs].sort(([a], [b]) => a.localeCompare(b)).map(([slotId, custom]) => box(slotId, "custom", bySlot.get(slotId), custom)),
   ];
 
+  const shown = new Set(boxes.map((b) => b.slotId));
+  const hiddenItems = slots.filter((slot) => !shown.has(slot.slotId)).map((slot) => slot.itemId);
+
   const frontId = bySlot.get("front")?.itemId;
   const frontKey = frontId ? keyOf.get(frontId) : undefined;
   const front = frontId && frontKey ? { itemId: frontId, image: frontKey } : undefined;
@@ -114,6 +117,7 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   const seriesChoices = known.filter((name, i) => known.findIndex((other) => sameSeries(other, name)) === i && !series.some((mine) => sameSeries(mine, name)));
 
   return {
+    ...(hiddenItems.length ? { hiddenItems } : {}),
     id, name: character.name, description: character.description, distinctive: character.distinctive,
     ...(character.stylePack ? { stylePack: character.stylePack } : {}),
     ...(character.lineStyle ? { lineStyle: character.lineStyle } : {}),

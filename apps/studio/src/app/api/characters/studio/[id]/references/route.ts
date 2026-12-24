@@ -14,8 +14,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const item = (await listGallery(store()))
       .find((candidate) => candidate.id === body.itemId);
     if (!item || item.media !== "image" || item.source.kind !== "photo") return apiError(req, msg("err.photo.referenceMissing", { id: body.itemId }), 404);
-    const referenceItemIds = [...new Set([...character.referenceItemIds, item.id])];
-    return Response.json({ character: await repository.update(id, { referenceItemIds }) });
+    return Response.json({ character: await repository.update(id, (current) => ({ referenceItemIds: [...new Set([...current.referenceItemIds, item.id])] })) });
   } catch (error) {
     const notFound = isLocalizedError(error) && error.text.key === "err.character.invalidId";
     return errorResponse(req, error, notFound ? 404 : 400);

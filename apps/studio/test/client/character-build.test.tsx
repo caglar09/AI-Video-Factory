@@ -470,7 +470,7 @@ describe("07: görünüm onayı", () => {
     expect(link(tr("character-build.use.gameAsset"))).toBe("/?tool=game-asset&characterId=mira");
     expect(link(tr("character-build.use.model3d"))).toBe("/?tool=model3d&characterId=mira");
     await click(tr("character-build.page.approve"));
-    expect(posts(calls)).toEqual([{ url: "/api/characters/studio/mira/identity-card", method: "POST", body: { status: "ready" } }]);
+    expect(posts(calls)).toEqual([{ url: "/api/characters/studio/mira/identity-card", method: "POST", body: { status: "ready", items: ALL.map((slot) => `i-${slot}`) } }]);
     expect(router.push).not.toHaveBeenCalled();
     expect(router.refresh).toHaveBeenCalled();
   });
@@ -664,6 +664,31 @@ describe("07: görünüm onayı", () => {
     expect(screen.getByRole("alert").textContent).toBe(tr("character-build.page.actionFailed", { reason: "İş kilitli" }));
   });
 
+  it("onay kutusuz eski görünümleri de gönderir", async () => {
+    const calls = server();
+    looks({ boxes: ready(), hiddenItems: ["gulus"] });
+    await click(tr("character-build.page.approve"));
+    expect(posts(calls).at(-1)!.body).toEqual({ status: "ready", items: [...ALL.map((slot) => `i-${slot}`), "gulus"] });
+  });
+
+  it("reddedilen kabul ve onay sayfayı yeniler; eski işin kartı ilerlemişse bunu yazar", async () => {
+    server((call) => (call.body?.action === "accept-slot" || call.body?.status === "ready" ? json({ error: "Başka resim var" }, 409)
+      : call.body?.action === "redraw-slots" ? json({ mainMoved: true }) : undefined));
+    looks({ boxes: ready({ back: { reasons: ["kıyafet farklı"] } }), work: work({ state: "done" }) });
+    await click(tr("character-build.box.open", { name: tr(slotName("back")) }));
+    router.refresh.mockClear();
+    await click(tr("character-build.view.use"));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    await click(tr("common.close"));
+    await click(tr("character-build.page.approve"));
+    await click(tr("character-build.page.approveAnyway"));
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(tr("character-build.page.mainMoved"))).toBeNull();
+    await click(tr("character-build.box.redraw", { name: tr(slotName("right")) }));
+    await click(tr("character-build.redraw.action"));
+    expect(screen.getByRole("status").textContent).toBe(tr("character-build.page.mainMoved"));
+  });
+
   it("büyük resim: nedeni, indirme ve Bunu kullan; yeniden çiz not penceresine geçer", async () => {
     let refuse = true;
     const calls = server((call) => (call.body?.action === "accept-slot" && refuse ? json({ error: "Kart değişti" }, 409) : undefined));
@@ -680,7 +705,7 @@ describe("07: görünüm onayı", () => {
     refuse = false;
     await click(tr("character-build.view.use"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(posts(calls).at(-1)!.body).toEqual({ action: "accept-slot", slotId: "back" });
+    expect(posts(calls).at(-1)!.body).toEqual({ action: "accept-slot", slotId: "back", itemId: "i-back" });
     await open("left");
     expect(dialog().getByText(new RegExp(tr("character-build.box.accepted")))).toBeTruthy();
     expect(dialog().queryByRole("button", { name: tr("character-build.view.use") })).toBeNull();

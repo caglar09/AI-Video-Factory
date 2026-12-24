@@ -47,6 +47,8 @@ const isFlagged = (box: LookBox) => box.reasons.length > 0 && !box.accepted;
 function useRedraws(build: CharacterBuild, project: string) {
   const actions = useActions();
   const [queue, setQueue] = useState<Redraw[]>([]);
+  /** Eski bir işten istenen yeniden çizim: kartın ana resmi o işten sonra değişmiş. */
+  const [mainMoved, setMainMoved] = useState(false);
   /** İstek gönderildikten sonra yeni sayfa verisi gelmeden ikincisi gönderilmez. */
   const sentFor = useRef<{ build: CharacterBuild; slots: string[] } | undefined>(undefined);
   const running = build.work?.state === "running";
@@ -60,7 +62,10 @@ function useRedraws(build: CharacterBuild, project: string) {
       setQueue([]);
     });
   };
-  const redrawNow = ({ slots, note }: Redraw) => send(slots, () => workAction(build.work!, { action: "redraw-slots", slots, ...(note ? { note } : {}) }));
+  const redrawNow = ({ slots, note }: Redraw) => send(slots, async () => {
+    const answer = await workAction<{ mainMoved?: boolean }>(build.work!, { action: "redraw-slots", slots, ...(note ? { note } : {}) });
+    if (answer.mainMoved) setMainMoved(true);
+  });
 
   useEffect(() => {
     const [next] = queue;
@@ -80,7 +85,7 @@ function useRedraws(build: CharacterBuild, project: string) {
     setQueue([redraw]);
     send([], () => createWork(project, { characterId: build.id, mainItemId: build.front!.itemId, slots: [] }));
   };
-  return { ...actions, request, queued: new Set(queue.flatMap((item) => item.slots)) };
+  return { ...actions, request, mainMoved, queued: new Set(queue.flatMap((item) => item.slots)) };
 }
 
 export function LooksView({ build, ret, notice, extras }: {
@@ -124,6 +129,7 @@ export function LooksView({ build, ret, notice, extras }: {
             </div>
           )}
           {(!build.drawnOnly || look) && <Banner build={build} ret={ret} redraw={redraws.request} />}
+          {redraws.mainMoved && <p role="status" className="text-kit-accent">{t("character-build.page.mainMoved")}</p>}
           {redraws.error && <p role="alert" className="text-kit-red">{redraws.error}</p>}
           {build.usable && [...FIXED_GROUPS.map((g) => g.group), "custom" as const].map((group) => {
             const boxes = shown.filter((box) => box.group === group);
@@ -345,8 +351,11 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
 
   async function approve() {
     if (missing.length && !warned) return setWarned(true);
-    const ok = await actions.run(() => postTo(`/api/characters/studio/${encodeURIComponent(build.id)}/identity-card`, { status: "ready" }));
-    if (ok && ret) router.push(returnHref(ret, build.id));
+    const items = [...build.boxes.flatMap((box) => box.itemId ?? []), ...(build.hiddenItems ?? [])];
+    const ok = await actions.run(() => postTo(`/api/characters/studio/${encodeURIComponent(build.id)}/identity-card`, { status: "ready", items }));
+    // Reddedilen onayda ekran eskimiş olabilir: yeni resimler gelsin.
+    if (!ok) router.refresh();
+    else if (ret) router.push(returnHref(ret, build.id));
   }
 
   return (
@@ -408,10 +417,13 @@ function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; runnin
 /** Büyük resim: denetim notu, "Bunu kullan", indir, yeniden çiz. Çizim sürerken de kabul edilebilir. */
 function LookDialog({ build, box, redrawable, onClose, onRedraw }: { build: CharacterBuild; box: LookBox; redrawable: boolean; onClose: () => void; onRedraw: () => void }) {
   const { t } = useI18n();
+  const router = useRouter();
   const { busy, error, run } = useActions();
   const name = boxName(box, t);
   const accept = async () => {
-    if (await run(() => workAction(build.work!, { action: "accept-slot", slotId: box.slotId }))) onClose();
+    if (await run(() => workAction(build.work!, { action: "accept-slot", slotId: box.slotId, itemId: box.itemId }))) onClose();
+    // Kutu başka sekmede yeniden çizilmiş olabilir: yeni resim gelsin, pencere nedeni yazarak açık kalır.
+    else router.refresh();
   };
   return (
     <Pencere open onClose={onClose} title={name} part="gorunum-penceresi">

@@ -129,14 +129,23 @@ export class CharacterRepository {
     return [...records.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async update(id: string, patch: CharacterPatch): Promise<SharedCharacterRecord> {
+  /**
+   * Kaydı okunan baytların üstüne yazar (CAS): arada yazan olduysa en yeni kayda yalnız istenen alanlar yeniden
+   * uygulanır. Değişiklik okunan değere bağlıysa işlev verilir; undefined dönerse hiçbir şey yazılmaz.
+   */
+  async update(id: string, patch: CharacterPatch | ((current: SharedCharacterRecord) => CharacterPatch | undefined)): Promise<SharedCharacterRecord> {
     validateId(id);
-    const current = await this.get(id);
-    if (!current) throw new LocalizedError(msg("err.character.notFound", { id }));
-    const changes = CharacterUpdate.parse(patch);
-    const character = SharedCharacter.parse({ ...current, ...changes, id, updatedAt: new Date().toISOString() });
-    await putJson(this.store, characterKey(id), character);
-    return character;
+    if (!this.store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const bytes = await this.store.get(characterKey(id));
+      const current = await this.get(id);
+      if (!current) throw new LocalizedError(msg("err.character.notFound", { id }));
+      const wanted = typeof patch === "function" ? patch(current) : patch;
+      if (!wanted) return current;
+      const character = SharedCharacter.parse({ ...current, ...CharacterUpdate.parse(wanted), id, updatedAt: new Date().toISOString() });
+      if (await this.store.compareAndSwap(characterKey(id), bytes, new TextEncoder().encode(JSON.stringify(character)), "application/json")) return character;
+    }
+    throw new LocalizedError(msg("err.character.cardChanged"));
   }
 
   async delete(id: string): Promise<boolean> {
@@ -232,9 +241,10 @@ export async function withCharacterStyle(store: AssetStore, character: SharedCha
  * Stili hiç olmayan karakterin ilk görünüm işi bir stil seçtiyse stil karaktere yazılır; sonraki işler onu alır.
  */
 export async function keepFirstStyle(store: AssetStore, character: SharedCharacterRecord | null, input: Record<string, unknown>): Promise<void> {
-  if (!character || character.customStyleId || character.stylePack || character.artStyle || character.identityCardId) return;
+  const styled = (record: SharedCharacterRecord) => Boolean(record.customStyleId || record.stylePack || record.artStyle || record.identityCardId);
+  if (!character || styled(character)) return;
   const { customStyleId, stylePackId } = input;
   const patch = typeof customStyleId === "string" && customStyleId && await loadCustomStyle(store, customStyleId) ? { customStyleId }
     : typeof stylePackId === "string" && stylePackOf(stylePackId) ? { stylePack: stylePackId } : undefined;
-  if (patch) await new CharacterRepository(store).update(character.id, patch);
+  if (patch) await new CharacterRepository(store).update(character.id, (current) => (styled(current) ? undefined : patch));
 }

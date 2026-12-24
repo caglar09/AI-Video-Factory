@@ -58,7 +58,7 @@ import { runStatusOf } from "./estimate.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 import { characterWorkRunning } from "./character-jobs.ts";
-import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction } from "./character-work.ts";
+import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction, type CharacterWorkActionResult } from "./character-work.ts";
 import { reopenGameAssetItems } from "./game-asset.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
@@ -910,12 +910,14 @@ async function createOrResumeProjectWorkUnlocked(
     throw new LocalizedError(msg("err.photo.noNewAttempt"));
   }
   const workId = work.id;
+  let forgetUnknown = false;
   const applyPatch = (current: WorkState) => {
     current.input = { ...current.input, ...patch };
     // Hakkı dolan kareye kullanıcının seçtiği bir çizim daha verilir; sayaç sıfırlanmaz.
     if (newAttempt) current.input = withExtraPhotoDraw(current.input);
+    if (forgetUnknown) delete current.input.unknownDraws;
   };
-  const changes = () => newAttempt || Object.keys(patch).length > 0;
+  const changes = () => newAttempt || forgetUnknown || Object.keys(patch).length > 0;
 
   if (options.startRun === false) {
     if (changes()) work = (await changeWork(deps.store, resolvedProjectId, workId, applyPatch)).after;
@@ -947,7 +949,10 @@ async function createOrResumeProjectWorkUnlocked(
   // "Başka modelle dene": seçim, iş başlamadan hemen önce ve yalnız sürdürürken yazılır (yeni işin seçimi girdisindedir).
   if (resumeId) Object.assign(patch, workModelChoice(work, body, availableProviders));
 
-  // Başlatılamayan istek iz bırakmaz: yazılanlar (bütçe, model, ek çizim, yeniden çizim) geri alınır.
+  // "Devam et": sonucu bilinmeyen çizimi yeniden (ücretli) göndermek kullanıcının kararıdır; hata bunu yazar.
+  forgetUnknown = Boolean(resumeId) && work.kind === "character" && Boolean(work.input.unknownDraws);
+
+  // Başlatılamayan istek iz bırakmaz: yazılanlar (bütçe, model, ek çizim, yeniden çizim, belirsiz çizim işareti) geri alınır.
   const reopen = Boolean(resumeId) && redraws.length > 0 && work.waitingFor === "review";
   let written: { before: WorkState; after: WorkState } | undefined;
   if (resumeId && (changes() || reopen)) {
@@ -1162,9 +1167,12 @@ async function runCharacterWorkAction(
   deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined; startJob: (workId: string, label: string, args: string[]) => Promise<unknown> },
   current: WorkState,
   body: CharacterWorkAction,
-): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
+): Promise<Omit<CharacterWorkActionResult, "run"> & { job?: unknown }> {
   const characterId = String(current.input.characterId);
-  if (body.action === "accept-slot") return { work: (await applyCharacterWorkAction(deps.store, current, body)).work };
+  if (body.action === "accept-slot") {
+    const { run: _run, ...accepted } = await applyCharacterWorkAction(deps.store, current, body);
+    return accepted;
+  }
   const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
   try {
     if (deps.getJob(current.id)?.status === "running") throw busyError();
@@ -1180,10 +1188,11 @@ async function runCharacterWorkAction(
     } finally {
       await releaseWork();
     }
-    if (!result.run) return { work: result.work, ...(result.slotId ? { slotId: result.slotId } : {}) };
+    const { run, ...applied } = result;
+    if (!run) return applied;
     try {
       const job = await deps.startJob(result.work.id, WORK_JOB_LABELS.character, ["character", "run", result.work.projectId, result.work.id]);
-      return { work: result.work, job };
+      return { ...applied, job };
     } catch (error) {
       // Eylem kayıtlı kalır: "Devam et" aynı yerden sürdürür.
       if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });

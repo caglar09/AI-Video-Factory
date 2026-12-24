@@ -196,6 +196,10 @@ const WHOLE_JOB = new Set(["no_provider", "paid_fallback_off", "budget", "qualit
  * yalnız yarıda kalan adım söylenir; kayıttaki neden iş sayfasında ve logda durur.
  */
 export function explainStoredFailure(failure: StoredFailure, attempts: readonly AttemptRecord[] | null, locale: Locale): Required<Failure> {
+  // Sonucu bilinmeyen ücretli çizimde ne olduğunu ve yeni isteğin ücretli olduğunu hatanın kendisi söyler.
+  if (failure.text?.key === "err.character.drawUnknown") {
+    return { sentence: formatText(locale, failure.text), action: "retry", button: translator(locale)("job-failure.button.retry") };
+  }
   const steps = (attempts ?? []).filter((entry) => entry.stage === failure.stage && entry.at <= failure.at);
   const failed = steps.filter((entry) => entry.outcome === "failed");
   const fromService = /^(gw|agent)\./.test(failure.text?.key ?? "") || steps.at(-1)?.outcome === "failed";

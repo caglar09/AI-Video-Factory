@@ -98,6 +98,24 @@ describe("1: geri çevrilen devam isteği iz bırakmaz", () => {
     expect((await repo.getWork(project.id, work.id))!.input).toMatchObject({ budgetUsd: 5, note: "başka yazar" });
   });
 
+  it("karakter işinin belirsiz çizim işareti yalnız iş başlarsa silinir", async () => {
+    const store = newStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Araç");
+    const made = await character(store, project.id);
+    const unknownDraws = { right: { jobId: "job-7", at: "2026-12-24T00:00:00.000Z" } };
+    const work = await repo.createWork(project.id, "character", { characterId: made.id, slots: [], budgetUsd: 2, unknownDraws });
+    const marks = async () => (await repo.getWork(project.id, work.id))!.input.unknownDraws;
+    const fail = vi.fn(async () => { throw new Error("spawn"); });
+
+    await expect(createOrResumeProjectWork(await deps(store, { startJob: fail }), project.id, { workId: work.id })).rejects.toThrow("spawn");
+    expect(await marks()).toEqual(unknownDraws);
+    await createOrResumeProjectWork(await deps(store), project.id, { workId: work.id }, { startRun: false });
+    expect(await marks()).toEqual(unknownDraws);
+    await createOrResumeProjectWork(await deps(store), project.id, { workId: work.id });
+    expect(await marks()).toBeUndefined();
+  });
+
   it("kabul edilen istek başlatmadan da yazar; kilitli ya da silinmiş iş yazılmaz", async () => {
     const store = newStore();
     const { repo, project, work } = await newWork(store, "photo", input());
