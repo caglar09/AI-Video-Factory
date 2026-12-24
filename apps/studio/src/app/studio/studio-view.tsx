@@ -11,7 +11,7 @@ import type { ToolId } from "../../ui/kit/icons";
 import { ProjeSecici } from "../../ui/kit/project-switch";
 import { AracRayi } from "../../ui/kit/tool-rail";
 import { useVisiblePoll } from "../../ui/use-work-poll";
-import { Feed, FeedFilters } from "./feed";
+import { Feed, FeedFilters, FeedTypeFilter } from "./feed";
 import { CharacterPanel } from "./character-panel";
 import { GameAssetPanel } from "./game-asset-panel";
 import { Model3dPanel } from "./model3d-panel";
@@ -22,9 +22,10 @@ import { VideoPanel } from "./video-panel";
 import { Welcome } from "./welcome";
 
 /** Akışı okur. `projesiz` hiçbir projede olmayan işlerdir; proje seçilmemişse bütün işler gösterilir. */
-export function feedUrl(project: string | undefined, filter: FeedFilter): string {
+export function feedUrl(project: string | undefined, filter: FeedFilter, type?: WorkKindId): string {
   const query = new URLSearchParams({ feed: "1", filter });
   if (project) query.set("project", project);
+  if (type) query.set("type", type);
   return `/api/jobs/hub?${query}`;
 }
 
@@ -40,14 +41,15 @@ const PANEL = "sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_3
 
 /**
  * Stüdyo (01, 02): araç rayı, açık araç paneli ve ortada canlı iş kartları. Hiç iş yoksa ilk açılış (01) görünür. Üretim
- * başlayınca sayfa değişmez, akışa kart eklenir; araç ve proje adreste durur (`/?tool=photo&project=…`).
+ * başlayınca sayfa değişmez, akışa kart eklenir; araç, proje ve tür süzgeci adreste durur (`/?tool=photo&project=…`).
  */
-export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
+export function StudioView({ tool: firstTool, project: firstProject, type: firstType, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [tool, setTool] = useState(firstTool);
   const [project, setProject] = useState(firstProject);
   const [filter, setFilter] = useState<FeedFilter>("all");
+  const [type, setType] = useState(firstType);
   const [feed, setFeed] = useState(firstFeed);
   const [failed, setFailed] = useState(false);
   const [started, setStarted] = useState<FeedItem[]>([]);
@@ -57,16 +59,16 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   const [gameAsset, setGameAsset] = useState<{ key: number; value?: GameAssetPrefill }>({ key: 0, value: firstGameAsset });
   const [model3d, setModel3d] = useState<{ key: number; value?: Model3dPrefill }>({ key: 0, value: firstModel3d });
 
-  // Adres yalnız araç ve projeyi taşır; bir kerelik sorgular (örnek, dönüş karakteri) uygulanınca silinir. Durum `null`
+  // Adres yalnız araç, proje ve tür süzgecini taşır; bir kerelik sorgular (örnek, dönüş karakteri) uygulanınca silinir. Durum `null`
   // verilir: Next'in kendi durumuyla yapılan yazım yönlendiricinin adresini güncellemez, `router.refresh()` eski sorguyu
   // geri getirirdi. İlk kuruluşta yazılmaz: bu efekt Next'in `replaceState`'i sarmasından önce çalışır, o an `null`
   // yazmak geçmiş kaydını bozar (Geri düğmesi çalışmaz).
-  const address = useRef({ tool: firstTool, project: firstProject });
+  const address = useRef({ tool: firstTool, project: firstProject, type: firstType });
   useEffect(() => {
-    if (address.current.tool === tool && address.current.project === project) return;
-    address.current = { tool, project };
-    window.history.replaceState(null, "", studioHref({ tool, project }));
-  }, [tool, project]);
+    if (address.current.tool === tool && address.current.project === project && address.current.type === type) return;
+    address.current = { tool, project, type };
+    window.history.replaceState(null, "", studioHref({ tool, project, type }));
+  }, [tool, project, type]);
 
   // Uygulanan dolgu bırakılır: panel kapanıp açılınca taslağın üstüne yeniden yazılmasın. `key` değişmez.
   const prefilled = (next: ToolId) => {
@@ -76,7 +78,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
     else if (next === "character") setCharacter(clear);
     else if (next === "game-asset") setGameAsset(clear);
     else setModel3d(clear);
-    window.history.replaceState(null, "", studioHref({ tool: next, project }));
+    window.history.replaceState(null, "", studioHref({ tool: next, project, type }));
   };
 
   // Aynı sayfadaki bağlantı (kartın "Buna benzer üret"i) görünümü yeniden kurmaz; yeni dolgu burada panele verilir.
@@ -99,7 +101,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
-      const response = await fetch(feedUrl(project, filter), { cache: "no-store", signal });
+      const response = await fetch(feedUrl(project, filter, type), { cache: "no-store", signal });
       if (!response.ok) throw new Error(String(response.status));
       const data = (await response.json()) as FeedData;
       setFeed(data);
@@ -110,13 +112,13 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
       if (!signal?.aborted) setFailed(true);
     }
     // Kart yazıları sunucuda çevrilir: dil değişince akış yeniden istenir.
-  }, [project, filter, locale]);
+  }, [project, filter, type, locale]);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     void load();
   }, [load]);
-  useVisiblePoll(load, feed.running || started.length > 0, `${project}/${filter}`);
+  useVisiblePoll(load, feed.running || started.length > 0, `${project}/${filter}/${type}`);
 
   // Karakter işi durum değiştirince (ana resim geldi, hata verdi) panelin karakter kutuları sunucudan yenilenir.
   const characterSignature = feed.items.filter((item) => item.kind === "character").map((item) => `${item.id}:${item.card}`).join();
@@ -127,14 +129,16 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
     router.refresh();
   }, [characterSignature, router]);
 
-  const items = useMemo(() => [...started.filter((item) => !feed.items.some((known) => known.id === item.id)), ...feed.items], [started, feed.items]);
-  const welcome = feed.empty && filter === "all" && started.length === 0;
+  const items = useMemo(() => [...started.filter((item) => (!type || item.kind === type) && !feed.items.some((known) => known.id === item.id)), ...feed.items], [started, feed.items, type]);
+  const welcome = feed.empty && filter === "all" && !type && started.length === 0;
 
   const onStarted = (work: StartedWork) => {
     const said = work.title || work.input?.prompt || work.input?.topic;
     const title = typeof said === "string" && said ? said : work.kind && work.kind !== "photo" && work.kind !== "video" ? t(`common.tool.${work.kind}` as never) : t(work.kind === "video" ? "video-panel.title" : "studio.example.photo.title");
     setStarted((list) => [startedItem(work, project, title), ...list]);
     setFilter((current) => (current === "done" || current === "waiting" ? "all" : current));
+    // Başlayan iş süzgecin dışında kalmasın.
+    setType((current) => (current && current !== (work.kind ?? "photo") ? undefined : current));
     void load();
   };
   const openVideo = (source: VideoSource) => {
@@ -208,12 +212,13 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
         <div className="flex flex-wrap items-center gap-3">
           <ProjeSecici projects={projects} value={project} onChange={choose} />
           {project && <Link href={projectHref(project)} className="kit-focus rounded px-1 py-3 text-kit-soft hover:text-kit-text">{t("studio.openProject")}</Link>}
+          {!welcome && <FeedTypeFilter value={type} onChange={setType} />}
           {!welcome && <FeedFilters value={filter} onChange={setFilter} />}
         </div>
         {failed && <p role="alert" className="text-kit-small text-kit-red">{t("studio.feed.loadFailed")}</p>}
         {welcome
           ? <Welcome project={project} onPhotoExample={() => { setTool("photo"); setPrefill((old) => ({ key: old.key + 1, value: { values: { prompts: [t("studio.example.photo.prompt")] } } })); }} onVideo={openVideo} onTool={openTool} />
-          : <Feed items={items} filter={filter} project={project} projects={projects} truncated={feed.truncated} onChanged={() => void load()} serverNow={now} />}
+          : <Feed items={items} filter={filter} type={type} project={project} projects={projects} truncated={feed.truncated} onChanged={() => void load()} serverNow={now} />}
       </div>
     </div>
   );

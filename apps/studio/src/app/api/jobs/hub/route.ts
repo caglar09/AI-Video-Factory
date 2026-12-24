@@ -1,3 +1,4 @@
+import { WORK_KINDS } from "@ys/core";
 import { isLocalizedError, msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../../lib/api";
 import { deleteHubItems, loadJobsHubCached } from "../../../../lib/jobs-hub";
@@ -10,7 +11,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * İşler sayfası ve üst çubuk göstergesi için bütün işlerin durum özeti (`?summary=1` yalnız sayaçları verir).
- * `?feed=1` Stüdyo akışıdır (02): en yeni kartlar, `filter=all|running|waiting|done`, `project=<id>|projesiz`.
+ * `?feed=1` Stüdyo akışıdır (02): en yeni kartlar, `filter=all|running|waiting|done`, `project=<id>|projesiz`,
+ * `type=video|photo|character|game-asset|model3d`.
  */
 export async function GET(req: Request) {
   try {
@@ -18,7 +20,8 @@ export async function GET(req: Request) {
     const params = new URL(req.url).searchParams;
     if (params.get("feed") === "1") {
       const filter = FEED_FILTERS.find((f) => f === params.get("filter")) ?? "all";
-      return Response.json(await loadStudioFeed(locale, { filter, project: params.get("project") || undefined }));
+      const type = WORK_KINDS.find((kind) => kind === params.get("type"));
+      return Response.json(await loadStudioFeed(locale, { filter, type, project: params.get("project") || undefined }));
     }
     const filter = HUB_FILTERS.find((f) => f === params.get("filter")) ?? ("all" as HubFilter);
     const asked = Number(params.get("limit"));

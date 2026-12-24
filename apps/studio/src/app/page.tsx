@@ -1,3 +1,4 @@
+import { WORK_KINDS } from "@ys/core";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
 import { getI18n } from "../lib/locale";
@@ -92,7 +93,7 @@ function model3dPrefillOf(query: Query, { refOf }: StudioData, work: Work, examp
 
 /**
  * `/` Stüdyo'dur (01, 02). `?tool=` araç panelini açar (photo, video, character, game-asset, model3d). Bir kerelik
- * sorgular: `example`, `characterId`, `ref`, `fromWork` ya da `again`; videoda ayrıca `source`, `from`, `series`,
+ * sorgular: `example`, `characterId`, `ref`, `fromWork` ya da `again`; `type=` akışın içerik türü süzgecidir; videoda ayrıca `source`, `from`, `series`,
  * `characters`, `refs`; karakterde `photo`, dönüş (`return`, `pick`) ve çizgi çizimi alanları.
  */
 export default async function Home({ searchParams }: { searchParams?: Promise<Query> } = {}) {
@@ -103,7 +104,8 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
   const wanted = one(query.project);
   // Silinmiş ya da listede olmayan proje (ve sistemin "projesiz" kaydı) panele taşınmaz: Stüdyo projesiz açılır.
   const project = wanted && data.projects.some((p) => p.id === wanted) ? wanted : undefined;
-  const feed = await loadStudioFeed(locale, { project });
+  const type = WORK_KINDS.find((kind) => kind === one(query.type));
+  const feed = await loadStudioFeed(locale, { project, type });
 
   const fromWork = one(query.again) ?? one(query.fromWork);
   const source = wanted && fromWork ? await new ProjectRepo(store()).getWork(wanted, fromWork).catch(() => null) : null;
@@ -113,6 +115,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
       <StudioView
         tool="video"
         project={project}
+        type={type}
         projects={data.projects}
         characters={data.characters}
         samples={data.samples}
@@ -131,6 +134,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
       <StudioView
         tool={tool}
         project={project}
+        type={type}
         projects={data.projects}
         characters={data.characters}
         samples={data.samples}
@@ -154,6 +158,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
     <StudioView
       tool={tool === "photo" || prefill ? "photo" : undefined}
       project={project}
+      type={type}
       projects={data.projects}
       characters={data.characters}
       samples={data.samples}
