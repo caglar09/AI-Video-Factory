@@ -3418,8 +3418,8 @@ export class EpisodePipeline {
         pack = inherited;
         this.log(msg("log.style.series", { series: String(seriesOf(state)), pack: packName(pack.id) }));
       } else {
-        // "auto" (varsayılan): hazır paketlerden konuya uyanı ucuz bir ajan seçer.
-        const packs = stylePacksFor(state.input.look);
+        // "auto": çizgi videoda yeni fotoğraf stilleri seçilmez; eski gerçekçi paket korunur.
+        const packs = stylePacksFor(state.input.look).filter((p) => state.input.motionMode !== "vector" || p.realistic || p.character.fit !== "photo");
         const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state)));
         pack = packs.find((p) => p.id === pick.packId) ?? packs[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));

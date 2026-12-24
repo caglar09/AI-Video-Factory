@@ -64,5 +64,16 @@ export const STYLE_PREVIEWS: Record<string, string> = {
   "paper-quilling": "7c8db8e6d015",
   "origami": "2ec3271d233b",
   "wood-inlay": "befdd36616da",
-  "terracotta-relief": "da07bfd75a40"
+  "terracotta-relief": "da07bfd75a40",
+  "chibi": "25269140de9c",
+  "sticker": "695fdff13c68",
+  "semi-real-portrait": "013a4754e0a2",
+  "animated-film-3d": "792908b9c482",
+  "game-hero-3d": "860a207654ea",
+  "fantasy-hero": "4f48d779503a",
+  "caricature": "b885a10758cc",
+  "webtoon": "d33f26cb60ee",
+  "ligne-claire": "f52bec62cd56",
+  "rubber-hose": "9fc695eed88e",
+  "karagoz-shadow": "d8d47541fbf1"
 };

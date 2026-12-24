@@ -111,7 +111,7 @@ Bunlar gizlenmeden, seçilen çözümle birlikte yazılıdır.
 | 7 | 04'teki 3D panelinde stil satırı yok, kodda stil, karakter ve palet girdisi var (`packages/core/src/model3d.ts:70`) | Panel tasarımdaki gibi kalır; stil ve karakter Gelişmiş'e iner, projeden gelen stil kendiliğinden uygulanır |
 | 8 | 04 oyun varlığı panelinde karakter, varyant, atlas ayarı yok | Gelişmiş'e iner (§6.13) |
 | 9 | "Harcama sınırı: Sınır yok" yazıyor; kodda karakter, oyun varlığı, foto ve videoda sınır zorunlu (`packages/core/src/characters.ts:76`, `packages/core/src/work-kinds.ts:51`, `packages/pipeline/src/service.ts:244`) | Sınır isteğe bağlı olur. Yerine tek seferlik tutar onayı gelir (§7.10) |
-| 10 | "65 stil içinde ara" | `STYLE_PACKS` bugün tam 65 kayıt (`packages/core/src/styles.ts:39`). Sayı koddan gelir, metne gömülmez |
+| 10 | "76 stil içinde ara" | `STYLE_PACKS` bugün tam 76 kayıt (`packages/core/src/styles.ts:39`). Sayı koddan gelir, metne gömülmez |
 | 11 | 14'te stil süzgeçleri var; kodda stil grubu alanı yok (`packages/core/src/styles.ts:14`) | F7 grup alanını ekler; dağılım §7.7 |
 | 12 | 16'daki teknik logda "ayrıntı yok" satırları var; yönerge bunu yasaklıyor | Yönerge kazanır (§7.9) |
 | 13 | 18'de sekiz görev var; kodda 19 (`packages/core/src/model-tasks.ts:18`) | Sekizi önde, kalanı aynı gruplarda "Diğer işler" açılırında (§6.16) |
@@ -1335,7 +1335,7 @@ Girdiye isteğe bağlı `look: "animation" | "drawing" | "realistic"` yazılır.
 
 ### 7.7 Stil grupları
 
-`StylePack.group` alanı eklenir. Her paket tam bir gruptadır; test, 65 paketin hepsinin grubu olduğunu denetler.
+`StylePack.group` alanı eklenir. Her paket tam bir gruptadır; test, 76 paketin hepsinin grubu olduğunu denetler.
 
 | Grup | Paketler |
 | --- | --- |
@@ -2308,7 +2308,7 @@ flowchart LR
 - [ ] Sahte yönetmen "yalnız yolculuk sahneleri" notunda iki çekimi seçince yalnız iki klip isteği gidiyor; not yokken hepsi
 - [ ] "Hiçbiri" seçiliyken not klip açtıramıyor
 - [ ] Notlu ve ücretli klipli işte onaydan önce klip servisi 0 kez çağrılıyor
-- [ ] 65 paketin 65'i gruplu, paket sayısı artmadı
+- [ ] 76 paketin 76'sı gruplu
 - [ ] Proje varsayılanı bozuk değerde açık hata, eski değer duruyor
 
 **1440 px karşılaştırması.** Ekran yok.
@@ -2409,7 +2409,7 @@ flowchart LR
 - [ ] Panele yaz, sayfayı kapat, aç: değerler duruyor
 - [ ] `return=https://…` yok sayılıyor
 - [ ] PNG uzantılı HTML dosyası reddediliyor
-- [ ] Stil penceresi 65 stili 200 ms içinde süzüyor (sahte resimlerle ölçüldü)
+- [ ] Stil penceresi 76 stili 200 ms içinde süzüyor (sahte resimlerle ölçüldü)
 
 **1440 px karşılaştırması.** Stil penceresi: 14. ekran, pencere alanı ±4 px.
 

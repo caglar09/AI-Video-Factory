@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/ersinkoc/AI-Video-Factory)](https://github.com/ersinkoc/AI-Video-Factory/releases)
 
-![AI Video Factory 0.6.0 — 64 styles, one video factory.](docs/assets/ai-video-factory-0.6.0-styles.png)
+![AI Video Factory style catalogue.](docs/assets/ai-video-factory-0.6.0-styles.png)
 
 Turn a topic into a narrated, animated YouTube video. Claude agents write the story and script, plan shots, design vector art and review the result. Media providers supply voice, images and clips; Remotion renders the final cut. The same factory cuts vertical Shorts from your own footage or a YouTube video and makes motion-graphics films from a brief. The web Studio keeps the process visible and puts approvals in your hands.
 
@@ -14,7 +14,7 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 
 - **Four visual modes:** rigged vector animation, moving stills, a mix of stills and AI clips, or fully generated clips.
 - **3D scenes (experimental):** a vector episode can be drawn in 3D with three.js: the room is projected onto a floor and a wall, people and objects stand at their depths as the episode's own drawings, and the camera moves through them in every shot. In a 3D-style pack people become 3D figures and desks, seats and laptops are built in 3D.
-- **64 styles:** consistent palettes, drawing rules and textures, with reusable characters, presenters and series settings.
+- **76 styles:** consistent palettes, drawing rules and textures, with reusable characters, presenters and series settings.
 - **Narrated videos in multiple languages:** synchronized captions, lip sync, music and sound effects. The Studio supports English and Turkish.
 - **A publishing package:** video, `.srt` subtitles, title, description, chapters, tags, thumbnail and a vertical Short from horizontal episodes.
 - **Shorts from your own footage:** upload videos and photos, pick a length (15–180 s), and AI edits a 9:16 Short with narration or the original speech, captions, on-screen texts, music and sound effects.
@@ -132,7 +132,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
   - *Key moments:* stills plus a share of AI video clips.
   - *All:* an AI clip for every shot.
 - **Style:**
-  - **Style:** *Automatic*, one of the 64 styles, or *Custom*.
+  - **Style:** *Automatic*, one of the 76 styles, or *Custom*.
   - **Style hint:** optional free text.
   - **Line style:** bold outline, flat with no outline, hand-drawn or ink. Vector mode only.
   - **Characters from the character bank:** a presenter and up to five cast members. Vector mode only.

@@ -37,9 +37,9 @@ export function clashesWithRealistic(stylePack: string | undefined): boolean {
   return pack !== undefined && !allowsStyle("realistic", pack);
 }
 
-/** Stil penceresinin ve otomatik stil seçiminin listesi; görünüm yazmayan eski videoda bütün paketler. */
+/** Stil penceresinin ve otomatik stil seçiminin listesi; çizgi görünümde fotoğraf stilleri dışarıda. */
 export const stylePacksFor = (look: VideoLook | undefined, packs: readonly StylePack[] = STYLE_PACKS): StylePack[] =>
-  packs.filter((pack) => !look || allowsStyle(look, pack));
+  packs.filter((pack) => (!look || allowsStyle(look, pack)) && (look !== "drawing" || pack.character.fit !== "photo"));
 
 /** Görünüm değişince önerilen stil: Gerçekçi'de gerçekçi bir stil (kendi stilin kalır), ondan çıkınca önceki stil. */
 export function styleForLook(look: VideoLook, stylePack: string, before: string = STYLE_AUTO): string {

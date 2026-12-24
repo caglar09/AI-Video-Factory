@@ -66,6 +66,17 @@ export const styleAboutTr = {
   "style-about.origami": "Katlanmış kâğıttan, keskin kırışıklı ve sade figürler.",
   "style-about.wood-inlay": "Farklı tonda ahşap parçaların yan yana kakılmasıyla yapılan resim.",
   "style-about.terracotta-relief": "Pişmiş kilden yontulmuş, hafif kabartmalı tek renk sahne.",
+  "style-about.chibi": "Kocaman başlar, kısa kollar ve parlak gözler çizime sevimli bir hava verir.",
+  "style-about.sticker": "Parlak renkli çıkartmanın kesim hattı boyunca beyaz bir şerit uzanır.",
+  "style-about.semi-real-portrait": "Doğal yüz hatları ve yumuşak fırça izleri, elle boyanmış hissi verir.",
+  "style-about.animated-film-3d": "Yumuşak ışıkta saç tutamları ve kumaş dokusu üç boyutlu film ayrıntısıyla görünür.",
+  "style-about.game-hero-3d": "İri, köşeli biçimler ve elle boyanmış ışıklar üç boyutlu oyun havası verir.",
+  "style-about.fantasy-hero": "Altın ışık, serin gölgeler ve ince işlenmiş dokular destansı bir hava yaratır.",
+  "style-about.caricature": "İri başlar, kıvrak çizgiler ve hafif renk lekeleriyle sıcak bir karikatür.",
+  "style-about.webtoon": "İnce renkli çizgiler, yumuşak gölgeler ve parlak saçlar webtoon havası verir.",
+  "style-about.ligne-claire": "Hep aynı incelikte siyah çizgiler ve düz renklerle her ayrıntı net görünür.",
+  "style-about.rubber-hose": "Lastik gibi kıvrılan kollar ve bacaklar, eski siyah beyaz çizgi filmleri anımsatır.",
+  "style-about.karagoz-shadow": "Arkadan gelen ışık, renkli deri kuklanın boyalarını ve küçük deliklerini parlatır.",
 } as const;
 
 export const styleAboutEn: Record<keyof typeof styleAboutTr, string> = {
@@ -134,4 +145,15 @@ export const styleAboutEn: Record<keyof typeof styleAboutTr, string> = {
   "style-about.origami": "Plain figures of folded paper with sharp creases.",
   "style-about.wood-inlay": "Picture pieced together from woods of different shades.",
   "style-about.terracotta-relief": "A single-colour scene carved in shallow relief from fired clay.",
+  "style-about.chibi": "Oversized heads, short arms and shiny eyes give the drawing a playful charm.",
+  "style-about.sticker": "A white strip follows the cut edge of the brightly coloured, glossy sticker.",
+  "style-about.semi-real-portrait": "Natural features and soft brushstrokes give the image a hand-painted feel.",
+  "style-about.animated-film-3d": "Soft light reveals hair and woven fabric in the fine detail of a 3D animated film.",
+  "style-about.game-hero-3d": "Chunky angular shapes and hand-painted highlights give the look of a 3D game.",
+  "style-about.fantasy-hero": "Golden light, cool shadows and finely painted textures lend an epic mood.",
+  "style-about.caricature": "Large heads, lively lines and light washes of colour make a warm, friendly caricature.",
+  "style-about.webtoon": "Fine coloured lines, soft shadows and glossy hair give a modern webtoon look.",
+  "style-about.ligne-claire": "Evenly thin black lines and flat colours keep every detail clear.",
+  "style-about.rubber-hose": "Arms and legs bend like rubber, recalling old black-and-white cartoons.",
+  "style-about.karagoz-shadow": "Light from behind shines through the puppet’s dyed leather and tiny pierced holes.",
 };

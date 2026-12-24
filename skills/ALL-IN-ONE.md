@@ -191,7 +191,7 @@ Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, 
 | Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
 | Series | Typing an existing series name copies the last episode's settings (they win over the project's); a drawn series also brings its characters |
 | Where it will be published | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
-| Style (CLI: style pack) | *Automatic* (cheap agent picks from 64 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
+| Style (CLI: style pack) | *Automatic* (cheap agent picks from 76 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
 | Line shape (advanced) | outline, flat, sketch, ink (vector only; default = the style's own) |
 | People, *Drawn* | Characters that have a drawing: a narrator (*Who narrates?*) + up to 5 others. They are not redrawn and bring their style; drawings in different styles can't be mixed. Series mascots join automatically |
@@ -507,7 +507,7 @@ pnpm install; cp .env.example .env
 pnpm ys doctor [--json] [--check-local]   # tools and effective settings, no secrets, no spend
 pnpm ys providers                          # active/skipped providers
 pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
-pnpm ys styles                             # 64 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
+pnpm ys styles                             # 76 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
 pnpm ys cost [--episode id]
 pnpm ys backup                             # .data/backups/<date>.tar.gz of records; no secrets.json/.env, no image/audio/video/3D files
 pnpm ys version

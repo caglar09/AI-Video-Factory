@@ -4,8 +4,8 @@ import { STYLE_GROUPS, STYLE_PACK_IDS, STYLE_PACKS, styleFromPack, stylePackOf }
 import { Texture, textureLayer } from "../src/texture.ts";
 
 describe("stil paketleri", () => {
-  it("has at least 64 packs with unique names and IDs, valid colours and known line styles", () => {
-    expect(STYLE_PACKS.length).toBeGreaterThanOrEqual(64);
+  it("has at least 76 packs with unique names and IDs, valid colours and known line styles", () => {
+    expect(STYLE_PACKS.length).toBeGreaterThanOrEqual(76);
     expect(new Set(STYLE_PACKS.map((p) => p.name.tr)).size).toBe(STYLE_PACKS.length);
     expect(new Set(STYLE_PACKS.map((p) => p.name.en)).size).toBe(STYLE_PACKS.length);
     expect(new Set(STYLE_PACKS.map((p) => p.id)).size).toBe(STYLE_PACKS.length);
@@ -22,7 +22,7 @@ describe("stil paketleri", () => {
   });
 
   it("puts every pack in exactly one group; the photoreal mark and the photoreal group are the same packs", () => {
-    expect(STYLE_PACKS).toHaveLength(65);
+    expect(STYLE_PACKS).toHaveLength(76);
     const sizes = Object.fromEntries(STYLE_GROUPS.map((group) => [group, STYLE_PACKS.filter((p) => p.group === group).length]));
     expect(Object.values(sizes).reduce((a, b) => a + b, 0)).toBe(STYLE_PACKS.length);
     expect(Math.min(...Object.values(sizes))).toBeGreaterThan(0);
