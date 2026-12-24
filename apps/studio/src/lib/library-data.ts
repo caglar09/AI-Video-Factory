@@ -11,7 +11,7 @@ import { scanJobsCached } from "./jobs-hub";
 import { episodeStyle } from "./library";
 import { pageRows, searchText, type LibraryRow } from "./library-query";
 import { NO_PROJECT, type LibraryData, type LibraryEntry, type LibraryOptions, type LibraryQuery } from "./library-types";
-import { characterHref, resultHref, videoHref } from "./routes";
+import { characterHref, model3dThumbHref, resultHref, videoHref } from "./routes";
 import { store } from "./server";
 
 /** Galerideki tür (çip) karşılıkları; karakter çipi karakter kayıtlarını gösterir, görünüm resimleri yalnız istenince. */
@@ -148,6 +148,7 @@ function itemEntry(item: GalleryItem | undefined, entry: GalleryIndexItem, proje
   return {
     uid: item.id, type: "item", kind: item.source.kind, id: item.id, title, at: item.createdAt,
     ...(item.mimeType.startsWith("image/") ? { image: `/api/assets/${item.key}` } : {}),
+    ...(item.media === "model3d" ? { image: model3dThumbHref(item.key), contain: true } : {}),
     ...(item.source.kind === "game-asset" ? { contain: true } : {}),
     href: resultHref(item.id), projects, link: { type: "item", id: item.id },
     download: { href: `/api/assets/${item.key}`, name: `${title || item.source.kind}.${ext}` },

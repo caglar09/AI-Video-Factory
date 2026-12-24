@@ -33,6 +33,16 @@ export function toolsHref(query: Query = {}): string {
   return studioHref(query);
 }
 
+/** 3D modelin durağan kart resmi (`key` galerideki GLB'nin anahtarı); `/api/assets` yerine bu kullanılır. */
+export function model3dThumbHref(key: string): string {
+  return withQuery("/api/gallery/thumb", { key });
+}
+
+/** Depo anahtarının `<img>` adresi: 3D modelin (`.glb`) resmi çizilmiş PNG'sidir, ötekiler dosyanın kendisidir. */
+export function pictureSrc(key: string): string {
+  return key.endsWith(".glb") ? model3dThumbHref(key) : `/api/assets/${key}`;
+}
+
 export function resultHref(id: string): string {
   return `/library/${encodeURIComponent(id)}`;
 }

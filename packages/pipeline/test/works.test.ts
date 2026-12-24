@@ -1190,6 +1190,11 @@ describe("proje özeti: resimler, kapak ve dörder okuma (F22)", () => {
     expect(summarizeProject({ ...project, cover: "g-clip" }, [], gallery).cover).toBeUndefined();
     expect(summarizeProject({ ...project, cover: "yok" }, [], gallery).cover).toBeUndefined();
     expect(summarizeProject({ ...project, cover: undefined }, [], []).images).toEqual([]);
+    // Yalnız 3D modeli olan proje de resimlidir: model kolaja girer ve kapak seçilebilir.
+    const model = { ...item("g-model", "image", "2026-12-08T00:00:00.000Z"), media: "model3d" as const, key: "gallery/blobs/g-model.glb" };
+    const only = summarizeProject({ ...project, cover: "g-model" }, [], [model]);
+    expect(only.images).toEqual([{ key: "gallery/blobs/g-model.glb", id: "g-model" }]);
+    expect(only.cover).toEqual({ key: "gallery/blobs/g-model.glb", id: "g-model" });
   });
 
   it("karakter sayısı resimleri değil karakterleri sayar", async () => {

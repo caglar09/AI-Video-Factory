@@ -8,7 +8,7 @@ import type { ProjectDetail } from "../../../lib/projects";
 import type { NextStep } from "../../../lib/next-step";
 import type { ProjectCharacter, VideoPreview } from "../../../lib/project-screen";
 import type { MessageKey } from "../../../lib/i18n";
-import { characterHref, projectHref, resultHref, studioHref, toolHref, videoStopHref, workDetailHref } from "../../../lib/routes";
+import { characterHref, model3dThumbHref, projectHref, resultHref, studioHref, toolHref, videoStopHref, workDetailHref } from "../../../lib/routes";
 import { workErrorSummaryText } from "../../../lib/work-failure";
 import { withReturn } from "../../../lib/return-to";
 import { Menu } from "../../../ui/kit/menu";
@@ -127,7 +127,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
             })}
             {shownGallery.map((item) => {
               const flat = item.media !== "model3d";
-              const body = <>{flat ? <span className="block h-[200px] overflow-hidden bg-kit-field"><img className="size-full object-cover object-top" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /></span> : <span className="flex h-[200px] items-center justify-center bg-kit-field">{t("projects.output3d")}</span>}
+              const body = <><span className="block h-[200px] overflow-hidden bg-kit-field"><img className={`size-full ${flat ? "object-cover object-top" : "object-contain"}`} src={flat ? `/api/assets/${item.key}` : model3dThumbHref(item.key)} alt={item.title ?? (flat ? t("gallery.imageAlt") : t("projects.output3d"))} loading="lazy" /></span>
                 <Alt title={item.title ?? t("gallery.untitled")} sub={t("projects.detail.cardSub", { kind: label(item.source.kind), when: when(item.createdAt) })} /></>;
               return !flat && !works.some(({ work }) => work.id === item.source.workId) ? <div key={item.id} className={CARD}>{body}</div>
                 : <Link key={item.id} href={flat ? resultHref(item.id) : workDetailHref(item.source.projectId, item.source.workId)} className={CARD}>{body}</Link>;

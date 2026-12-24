@@ -27,6 +27,7 @@ const root = await vi.hoisted(async () => {
 
 const server = await import("../../src/lib/server.ts");
 const assets = await import("../../src/app/api/assets/[...key]/route.ts");
+const thumb = await import("../../src/app/api/gallery/thumb/route.ts");
 const episodes = await import("../../src/app/api/episodes/route.ts");
 const episodeIndex = await import("../../src/app/api/episodes/index/route.ts");
 const episode = await import("../../src/app/api/episodes/[id]/route.ts");
@@ -2508,5 +2509,23 @@ describe("kadro durağı yanıtı (F18)", () => {
     expect((await get()).styleSample).toBeUndefined();
     await putJson(server.store(), "library/style-samples.json", { noir: { background: "library/vector/background/oda.svg", source: "drawn", at: "t" } });
     expect((await get()).styleSample).toBe("library/vector/background/oda.svg");
+  });
+});
+
+describe("3D model kart resmi", () => {
+  beforeEach(() => resetStudio());
+
+  it("GLB'nin PNG resmini kalıcı önbellekle verir; bilinmeyen ya da bozuk anahtara 404", async () => {
+    const get = (key?: string) => thumb.GET(new Request(`http://localhost:3100/api/gallery/thumb${key ? `?key=${encodeURIComponent(key)}` : ""}`));
+    const { exportModel3dGlb } = await import("@ys/pipeline/model3d-glb");
+    const key = `gallery/blobs/${"c".repeat(64)}.glb`;
+    await server.store().put(key, await exportModel3dGlb({ title: "Küp", summary: "Küp", parts: [{ name: "kup", kind: "box", color: "#ffffff", roughness: 0.5, metalness: 0, position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }] }), "model/gltf-binary");
+    const response = await get(key);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("cache-control")).toContain("immutable");
+    const broken = `gallery/blobs/${"d".repeat(64)}.glb`;
+    await server.store().put(broken, new Uint8Array([1, 2, 3]), "model/gltf-binary");
+    for (const missing of [undefined, "../x", broken]) expect((await get(missing)).status).toBe(404);
   });
 });

@@ -1117,7 +1117,8 @@ describe("Projeler sayfaları", () => {
     expect(text(richHtml)).not.toContain("Sağlayıcı hatası");
     expect(richHtml).toContain('data-part="uretim-izgarasi"');
     expect(text(richHtml)).toContain("Bağlı video silinmiş");
-    expect(text(richHtml)).toContain("3D model · GLB");
+    expect(richHtml).toContain('alt="3D model · GLB"');
+    expect(richHtml).toContain("/api/gallery/thumb?key=");
     expect(richHtml).toContain(`href="/videos/${epWait.id}"`);
     expect(richHtml).toContain(`href="/projects/${rich.id}/works/${modelWait.id}?detail=1"`);
 
