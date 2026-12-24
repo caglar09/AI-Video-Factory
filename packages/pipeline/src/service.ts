@@ -20,10 +20,11 @@ import {
   type AgentModelOverrides as AgentModelSelection,
   type VideoProjectDefaults,
   type CastAddKind,
+  type Billing,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { groupCosts, mediaSpentMicros, priceKnown, type AspectRatio } from "@ys/media-gateway";
+import { groupCosts, mediaSpentMicros, priceKnown, billingOfAdapter, type AspectRatio } from "@ys/media-gateway";
 import { putJson, type AssetStore } from "@ys/storage";
 import {
   acceptAsset,
@@ -681,6 +682,9 @@ export interface PhotoEstimateResult {
   reason?: Text;
   providers: { id: string; unitUsd: number | null }[];
   agentModels: AgentModelSelection;
+  /** Karakter tahmininde seçilen servisin ücret türü ve bu bilgisayarda olup olmadığı: onay panelinin tutar cümlesi. */
+  billing?: Billing;
+  local?: boolean;
 }
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []);
@@ -692,7 +696,9 @@ function imageWorkShape(body: EstimateRequestBody): { count: number; refCount: n
   if (body.kind === "character") {
     const slots = Array.isArray(body.slots) ? strings(body.slots) : undefined;
     const mainItemId = typeof body.mainItemId === "string" && body.mainItemId ? body.mainItemId : undefined;
-    return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount: 1, tier, quality: "standard" };
+    // Yalnız iki aday istenen (kutusu boş) işte referans ve ana resim yoksa adaylar tariften çizilir (yazıdan resme).
+    const refCount = slots?.length === 0 && !mainItemId && !strings(body.referenceItemIds).length ? 0 : 1;
+    return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount, tier, quality: "standard" };
   }
   if (body.kind === "game-asset") {
     return { count: Math.max(1, Math.min(64, Math.trunc(Number(body.count)) || 1)), refCount: charIds.size, tier: "economy", quality: "standard" };
@@ -732,6 +738,7 @@ function estimateImageWork(body: EstimateRequestBody, ctx: EstimateContext, agen
     priceKnown: known,
     unknownProviders: quote.unknownProviders,
     ...(quote.reason ? { reason: quote.reason } : {}),
+    ...(body.kind === "character" && top ? { billing: billingOfAdapter(top.adapter), local: top.adapter.local } : {}),
     providers: quote.ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: priceKnown(adapter.price) ? estimateMicros / 1_000_000 : null })),
     agentModels,
   };

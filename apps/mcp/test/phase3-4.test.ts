@@ -352,6 +352,24 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(charCreated.isError).not.toBe(true);
       const charWorkId = (charCreated.structuredContent as { workId: string }).workId;
 
+      // Çizim (banka) karakteri: onaysız karakter işi açılmaz, photoLook ile çizim stiliyle açılır, look eski işi onaylar.
+      const drawnKey = `library/vector/character/${"d2".padEnd(32, "0")}.svg`;
+      await store.put(drawnKey, new TextEncoder().encode("<svg viewBox='0 0 10 10'/>"));
+      await putJson(store, `${drawnKey}.json`, {
+        check: { kind: "character", name: "Evliya", recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+        identity: { name: "Evliya", description: "Turban", bank: true, pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: [] },
+      });
+      const drawn = (await new CharacterRepository(store).list()).find((c) => c.name === "Evliya")!;
+      const unconfirmed = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: drawn.id, budgetUsd: 1 } });
+      expect(unconfirmed.structuredContent).toMatchObject({ code: "err.character.photoLookUnconfirmed" });
+      const confirmed = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: drawn.id, budgetUsd: 1, photoLook: "drawing", input: { slots: [] } } });
+      expect(confirmed.isError, JSON.stringify(confirmed.structuredContent)).not.toBe(true);
+      const drawnWorkId = (confirmed.structuredContent as { workId: string }).workId;
+      expect((await projectRepo.getWork(project.id, drawnWorkId))!.input).toMatchObject({ photoLook: "drawing", stylePackId: "flat-explainer" });
+      const look = await conn.client.callTool({ name: "work_approve", arguments: { workId: drawnWorkId, action: "confirm-photo-look", look: "realistic" } });
+      expect(look.isError, JSON.stringify(look.structuredContent)).not.toBe(true);
+      expect((await projectRepo.getWork(project.id, drawnWorkId))!.input.photoLook).toBe("realistic");
+
       // 3. Model3d work: create -> approve gate -> rebuild -> wait
       const modelCreated = await conn.client.callTool({
         name: "work_create",

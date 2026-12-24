@@ -583,6 +583,24 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "main" }, ctx)).toMatchObject({ count: 1 });
   });
 
+  it("karakter tahmini: tarifle iki aday yazıdan resme sorulur; ücret türü ve yerel servis söylenir", () => {
+    const image = (id: string, capabilities: string[], over: Record<string, unknown> = {}) =>
+      ({ id, local: false, capabilities, limits: {}, qualityPrior: 0.8, price: { unit: "per_output", usd: 0.2 }, generate: async () => ({ files: [] }), ...over });
+    const ctx = (providers: unknown[]) => ({ providers: providers as never, latency: {}, models: {} });
+    const both = ctx([image("yazidan", ["t2i"]), image("referansli", ["i2i_multiref"])]);
+    // Kutulu işte referans yoksa adaylar yalnız tariften çizilir; referans ya da ana resim varsa referanslı servis çizer.
+    expect(estimateProduction({ kind: "character", slots: [] }, both)).toMatchObject({ capability: "t2i", providerId: "yazidan", count: 2, billing: "paid" });
+    expect(estimateProduction({ kind: "character", slots: [], referenceItemIds: ["r1"] }, both)).toMatchObject({ providerId: "referansli" });
+    expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "m" }, both)).toMatchObject({ providerId: "referansli" });
+    expect(estimateProduction({ kind: "character" }, both)).toMatchObject({ providerId: "referansli" });
+    // Görünüm de istenen işte resimlerin çoğu referansla çizilir.
+    expect(estimateProduction({ kind: "character", slots: ["right"] }, both)).toMatchObject({ providerId: "referansli" });
+    const local = estimateProduction({ kind: "character", slots: [] }, ctx([image("comfy", ["t2i"], { local: true, price: { unit: "per_output", usd: 0 } })]));
+    expect(local).toMatchObject({ billing: "free", local: true });
+    expect(estimateProduction({ kind: "character", slots: [] }, ctx([]))).not.toHaveProperty("billing");
+    expect(estimateProduction({ kind: "photo" }, both)).not.toHaveProperty("billing");
+  });
+
   it("approveEpisodeGate supports candidate-only selection, footage script approval, and concept startRun", async () => {
     await repo.save(
       makeState(

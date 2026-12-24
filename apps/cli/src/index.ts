@@ -79,8 +79,9 @@ Komutlar:
   plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
   photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]... [--custom-style-id id]
-  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... [--custom-style-id id] | run <proje> <iş>
+  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... [--custom-style-id id] [--photo-look drawing|realistic] | run <proje> <iş>
                                     --slot verilirse adım adım: iki ana resim adayı, sonra yalnız seçilen kutular, sonra onay
+                                    Çizim karakterinde --photo-look şart: fotoğraf görünümünü resim servisi üretir (ücretli olabilir)
   character edit <karakter> [--name "..."] [--desc "..."]  Adı ve tarifi değiştirir (çizilmiş görseller kalır)
   character select <proje> <iş> --item <aday>       Ana resmi seçer (önden görünüm)
   character views <proje> <iş> --slot right --slot back...  Yalnız seçilen kutuları çizer
@@ -283,6 +284,7 @@ async function main(): Promise<void> {
       line: { type: "string" },
       "style-pack": { type: "string" },
       "custom-style-id": { type: "string" },
+      "photo-look": { type: "string" },
       custom: { type: "boolean", default: false },
       series: { type: "string" },
       backfill: { type: "boolean", default: false },
@@ -833,7 +835,7 @@ async function main(): Promise<void> {
     const runCharacter = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
-      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, customStyleId: values["custom-style-id"], budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider, ...(values.slot ? { slots: values.slot } : {}) });
+      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, customStyleId: values["custom-style-id"], budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider, photoLook: values["photo-look"], ...(values.slot ? { slots: values.slot } : {}) });
       // Denetim ile iş kilidi ayrı adımlardı: aynı anda verilen iki komut ikisi de denetimi geçebiliyordu. Karakter başına
       // bir çalıştırma kilidi önce alınır, iş bitince (hata olsa da) bırakılır. Stüdyo/MCP'nin `job-start.lock` dosyası kullanılmaz.
       const characterId = input.characterId;
@@ -913,7 +915,7 @@ async function main(): Promise<void> {
     } else if (positionals[1] === "new") {
       if (!positionals[2] || !values.character) throw new Error("Kullanım: character new <proje> --character <id> [--budget <USD>]");
       await runCharacter(positionals[2]);
-    } else throw new Error("Kullanım: character list | create --name ... --desc ... | edit <karakter> | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
+    } else throw new Error("Kullanım: character list | create --name ... --desc ... | edit <karakter> | new <proje> --character <id> [--budget <USD>] [--slot id]... [--photo-look drawing|realistic] | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
     return;
   }
   const run: RunOptions = {

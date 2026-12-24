@@ -38,6 +38,7 @@ export * from "./members.ts";
 export * from "./work-activity.ts";
 export * from "./characters.ts";
 export * from "./character-work.ts";
+export { removePhotoLook } from "./photo-look.ts";
 export * from "./photo.ts";
 export * from "./game-asset-work.ts";
 export * from "./game-asset.ts";

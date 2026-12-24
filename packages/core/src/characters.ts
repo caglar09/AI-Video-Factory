@@ -26,6 +26,20 @@ export const SharedCharacter = z.object({
 });
 export type SharedCharacter = z.infer<typeof SharedCharacter>;
 
+/**
+ * Çizimden doğan (banka) karakter: karakterin kendisi o çizimdir. Fotoğraf görünümü yalnız ayrı bir onayla istenir,
+ * resmi yine çizimdir. Sonradan çizim bağlanan stüdyo kaydı karmadır: foto akışı eskisi gibi yürür.
+ */
+export const isDrawnCharacter = (character: Pick<SharedCharacter, "source">): boolean => character.source.type === "bank";
+
+/** Karakterin çizgi çizimi: banka kaydının kendisi ya da stüdyo kaydına bağlanan çizim. */
+export const drawingKeyOf = (character: Pick<SharedCharacter, "source" | "vector">): string | undefined =>
+  character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
+
+/** Çizim karakterinin fotoğraf görünümü onayı ve görünen stil seçimi: çizimin stili ya da gerçekçi fotoğraf. */
+export const PhotoLook = z.enum(["drawing", "realistic"]);
+export type PhotoLook = z.infer<typeof PhotoLook>;
+
 export const NewCharacter = z.object({
   name: z.string().trim().min(1),
   description: z.string(),
@@ -124,6 +138,10 @@ export type CustomSlotSpec = z.infer<typeof CustomSlotSpec>;
 
 export const CharacterWorkInput = z.object({
   characterId: CharacterId,
+  /** Yalnız çizim karakterinde: ücretli fotoğraf görünümünün onayı; iş açılırken şarttır (`ProjectRepo.createWork`). */
+  photoLook: PhotoLook.optional(),
+  /** Karakterin fotoğraf görünümü kaldırıldı: iş kapandı, karta yeniden yazmaz. İş yazar. */
+  detachedAt: z.string().optional(),
   /**
    * Seçmeli akış: verilirse iş `main` (aday seç), `views` (kutuları seç) ve `review` (onayla) duraklarında bekler ve yalnız
    * istenen kutuları çizer. Verilmezse (eski CLI, MCP, eski iş) bugünkü gibi durmadan on bir görselin tamamı çizilir.

@@ -18,6 +18,8 @@ import {
   usableSlotsOf,
   withCardSlots,
   gatePasses,
+  isDrawnCharacter,
+  PhotoLook,
   stylePackOf,
   msg,
   type CharacterCardSlot,
@@ -30,7 +32,7 @@ import { NoProviderError, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, WorkGateWait, type WorkModule, type WorkStageOptions, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
-import { CharacterRepository } from "./characters.ts";
+import { CharacterRepository, withPhotoLook } from "./characters.ts";
 import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 
 type IssueCode = (typeof CARD_ISSUE_CODES)[number];
@@ -77,6 +79,10 @@ export const CHARACTER_CARD_IMAGES = LEGACY_SLOTS.length;
 /** Ana resim için her turda çizilen aday sayısı. */
 export const MAIN_CANDIDATES = 2;
 
+/** Kaldırılan fotoğraf görünümünün işi karta bir daha yazmaz. */
+const assertAttached = (input: CharacterWorkInput) => {
+  if (input.detachedAt) throw new LocalizedError(msg("err.character.photoLookRemoved"));
+};
 /** Eski işlerin ilerleme ve galeri anahtarı: yan görünüş "side" adıyla kayıtlı. */
 const progressKey = (slotId: string) => (slotId === "right" ? "side" : slotId);
 const customNumber = (slotId: string) => Number(slotId.slice("custom-".length));
@@ -307,6 +313,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       },
       identity: async (state) => {
         const input = CharacterWorkInput.parse(state.input);
+        assertAttached(input);
         const characters = new CharacterRepository(deps.store);
         const character = await characters.get(input.characterId);
         if (!character) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
@@ -330,6 +337,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       },
       generate: async (state, { signal, log }) => {
         const input = CharacterWorkInput.parse(state.input);
+        assertAttached(input);
         logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const agentDeps = agentDepsOf(input, log, "generate");
@@ -346,7 +354,10 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
         if (input.customStyleId && !custom) throw new LocalizedError(msg("api.style.missing"));
         const chosen = custom ? customStylePrompt(custom.recipe) : input.stylePackId ? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
-        const artStyle = custom || input.stylePackId ? character.artStyle || chosen : undefined;
+        // Çizim karakterinde görünen seçim geçerlidir: çizimin stili ya da gerçekçi fotoğraf.
+        const artStyle = input.photoLook === "realistic" ? "photorealistic photograph"
+          : input.photoLook === "drawing" ? character.artStyle || chosen || "hand-drawn illustration, not a photograph"
+            : custom || input.stylePackId ? character.artStyle || chosen : undefined;
         const promptOf = (spec: SlotSpec, note?: string) =>
           `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
 
@@ -609,7 +620,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
 
 // ---------------- eylemler (§7.4) ----------------
 
-export const CHARACTER_WORK_ACTIONS = ["select-main", "redraw-main", "generate-slots", "redraw-slots", "add-slot", "accept-slot", "approve"] as const;
+export const CHARACTER_WORK_ACTIONS = ["select-main", "redraw-main", "generate-slots", "redraw-slots", "add-slot", "accept-slot", "approve", "confirm-photo-look"] as const;
 export type CharacterWorkActionName = (typeof CHARACTER_WORK_ACTIONS)[number];
 export interface CharacterWorkAction {
   action: CharacterWorkActionName;
@@ -619,6 +630,7 @@ export interface CharacterWorkAction {
   label?: unknown;
   description?: unknown;
   slotId?: unknown;
+  look?: unknown;
 }
 
 export const isCharacterWorkAction = (value: unknown): value is CharacterWorkActionName => CHARACTER_WORK_ACTIONS.includes(value as CharacterWorkActionName);
@@ -651,6 +663,7 @@ function slotList(value: unknown, input: CharacterWorkInput, card: IdentityCard 
 export async function applyCharacterWorkAction(store: AssetStore, work: WorkState, body: CharacterWorkAction): Promise<{ work: WorkState; run: boolean; slotId?: string }> {
   if (work.kind !== "character") throw badRequest(msg("err.work.unsupportedActionKind", { kind: work.kind }));
   const input = CharacterWorkInput.parse(work.input);
+  if (input.detachedAt) throw conflict(msg("err.character.photoLookRemoved"));
   const characters = new CharacterRepository(store);
   const card = await characters.readIdentityCard(input.characterId);
   const now = new Date().toISOString();
@@ -736,6 +749,15 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
       if (!card || !hasSlot(card, slotId)) throw badRequest(msg("err.character.slotMissing", { slot: slotId || "-" }));
       // Aynı görsel kalır: kullanıcının kabulü kart onayını düşürmez.
       await updateCard(characters, input.characterId, (current) => withCardSlots(current, cardSlotsOf(current).map((s) => (s.slotId === slotId && s.issues?.length && !s.acceptedAt ? { ...s, acceptedAt: now } : s)), now));
+      return { work, run: false };
+    }
+    case "confirm-photo-look": {
+      // Onaydan önce açılmış çizim karakteri işi: seçim kaydedilir, hiçbir şey çizdirilmez.
+      const look = PhotoLook.safeParse(body.look).data;
+      if (!look) throw badRequest(msg("api.badJson"));
+      const character = await characters.get(input.characterId);
+      if (!character || !isDrawnCharacter(character)) throw badRequest(msg("err.character.photoLookDrawingOnly"));
+      work.input = withPhotoLook(character, { ...work.input, photoLook: look });
       return { work, run: false };
     }
     case "approve": {

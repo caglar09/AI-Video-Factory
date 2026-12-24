@@ -242,6 +242,24 @@ describe("Stüdyo (/)", () => {
     expect((await studio({ tool: "model3d", example: "1" })).model3dPrefill?.values).toEqual({ prompt: "Yuvarlak oturaklı, üç ayaklı ahşap tabure" });
   });
 
+  it("çizim karakterinin seçim kutusu, fotoğraf görünümü olsa da çizimini gösterir", async () => {
+    const svg = (hex: string) => `library/vector/character/${hex.repeat(32)}.svg`;
+    for (const [hex, pack] of [["a", "flat-explainer"], ["b", "kalkmis-paket"]] as const) {
+      await fake.store.put(svg(hex), new TextEncoder().encode("<svg/>"), "image/svg+xml");
+      await putJson(fake.store, `${svg(hex)}.json`, {
+        check: { kind: "character", name: hex, recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+        identity: { name: hex, description: "", artStyle: "a", lineStyle: "outline", pack, episodes: [], mascotOf: [] },
+      });
+    }
+    const front = await addGalleryItem(fake.store, new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    await new CharacterRepository(fake.store).saveIdentityCard("a".repeat(32), {
+      id: "c", characterId: "a".repeat(32), views: {}, expressions: [], poses: [], status: "draft", createdAt: "2026-12-24T00:00:00.000Z", updatedAt: "2026-12-24T00:00:00.000Z",
+      slots: [{ slotId: "front", group: "direction", label: "front", itemId: front.id }],
+    } as never);
+    const { characters } = await studio() as unknown as { characters: { id: string; image?: string }[] };
+    expect(characters.map(({ id, image }) => [id[0], image]).sort()).toEqual([["a", `/api/assets/${svg("a")}`], ["b", `/api/assets/${svg("b")}`]]);
+  });
+
   it("işsiz Stüdyo araçsız ve projesiz açılır; silinmiş ya da sistem projesi adresten alınmaz", async () => {
     const view = await studio();
     expect(view).toMatchObject({ projects: [], characters: [], feed: { items: [], empty: true } });
@@ -616,9 +634,9 @@ describe("Karakter detayı", () => {
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id }) }));
     expect(text(result)).toContain("Çizgi video");
     expect(result).toContain(`href="/?tool=video&amp;characterId=${id}"`);
-    // Kurma sayfası aynı karakterde ana resim adımını açar.
+    // Kurma sayfası çizim karakterinde önce fotoğraf görünümünün onayını ister.
     const { default: CharacterBuildPage } = await import("../../src/app/characters/[id]/build/page");
-    expect(text(await html(CharacterBuildPage({ params: Promise.resolve({ id }) })))).toContain("Ana resmi seç");
+    expect(text(await html(CharacterBuildPage({ params: Promise.resolve({ id }) })))).toContain("Onayla ve 2 aday çiz");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Önce ana resmi seç");
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }), searchParams: Promise.resolve({ referenceFailed: "1" }) }))).toContain("Taslak");

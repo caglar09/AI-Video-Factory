@@ -648,6 +648,27 @@ describe("üretim komutları", () => {
     expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
   });
 
+  it("çizim karakterinde character new onaysız başlamaz; --photo-look ile başlar", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const project = await new ProjectRepo(store).create("Çizim");
+    const hex = "d1".padEnd(32, "0");
+    const key = `library/vector/character/${hex}.svg`;
+    await store.put(key, new TextEncoder().encode("<svg viewBox='0 0 10 10'/>"));
+    await putJson(store, `${key}.json`, {
+      realHeight: 1.7,
+      identity: { name: "Evliya", description: "Turban", pack: "ottoman-miniature", artStyle: "gouache", lineStyle: "outline", episodes: [], bank: true },
+      check: { kind: "character", name: "Evliya", guess: "a man", recognizable: 9, limbs: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+    });
+    const id = (await new CharacterRepository(store).list()).find((c) => c.name === "Evliya")!.id;
+    const refused = await cli("character", "new", project.id, "--character", id, "--budget", "1", "--slot", "right");
+    expect(refused.code).toBe(1);
+    expect(refused.fail).toContain("--photo-look drawing|realistic");
+    expect(await new ProjectRepo(store).listWorks(project.id)).toEqual([]);
+    const started = await cli("character", "new", project.id, "--character", id, "--budget", "1", "--slot", "right", "--photo-look", "drawing");
+    expect(started.code, started.fail).toBe(0);
+    expect((await new ProjectRepo(store).listWorks(project.id))[0]!.input).toMatchObject({ photoLook: "drawing", stylePackId: "ottoman-miniature" });
+  });
+
   it("F6: character new --slot adım adım çizer; select, views, redraw, add-view, accept ve approve eylemleri", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);

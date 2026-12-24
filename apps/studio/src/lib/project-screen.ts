@@ -1,5 +1,5 @@
 import "server-only";
-import { cardSlotsOf } from "@ys/core";
+import { cardSlotsOf, isDrawnCharacter } from "@ys/core";
 import { attemptsKey, isCharacterMember, listGallery, readAttempts, readMembers } from "@ys/pipeline/light";
 import type { CharacterSummary } from "./character-library-types";
 import { loadCharacterLibrary } from "./character-library";
@@ -40,7 +40,8 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     id: entry.id,
     name: entry.name,
     ...(entry.summary.image ? { image: entry.summary.image } : {}),
-    looks: (entry.identityCard ? cardSlotsOf(entry.identityCard) : []).flatMap((slot) => keyOf.get(slot.itemId) ?? []),
+    // Çizim karakterinin kartında fotoğraf görünümleri çiziminin yerine geçmez.
+    looks: (entry.identityCard && !isDrawnCharacter(entry) ? cardSlotsOf(entry.identityCard) : []).flatMap((slot) => keyOf.get(slot.itemId) ?? []),
     status: statusOf(entry.summary),
     state: entry.summary.photo,
     member: built.has(entry.id) || isCharacterMember(project, members, entry.id),

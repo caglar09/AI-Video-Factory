@@ -1,5 +1,5 @@
 import "server-only";
-import { cardSlotsOf, isCardApproved, isCardShaky, isCardUsable, missingSlots, type CharacterIdentityCard, type GalleryItem, type SharedCharacter } from "@ys/core";
+import { cardSlotsOf, drawingKeyOf, isCardApproved, isCardShaky, isCardUsable, isDrawnCharacter, missingSlots, type CharacterIdentityCard, type GalleryItem, type SharedCharacter } from "@ys/core";
 import { CHARACTER_BANK_ID, CharacterRepository, libraryIdOf, listGallery, listLibraryCharacters } from "@ys/pipeline/light";
 import type { CharacterEntry, CharacterPhotoState, CharacterSummary, CharacterVectorState, CharacterWorkRef } from "./character-library-types";
 import type { Locale } from "./i18n";
@@ -7,7 +7,6 @@ import { scanJobsCached } from "./jobs-hub";
 import { getJob, store } from "./server";
 
 /** Çizgi çiziminin depo anahtarı: eski banka kaydının kendisi ya da stüdyo kaydına bağlanan çizim. */
-const drawingOf = (character: SharedCharacter): string | undefined => character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
 
 const PHOTO_BY_WORK: Record<CharacterWorkRef["state"], CharacterPhotoState> = { running: "running", waiting: "waiting", stopped: "stopped", error: "failed" };
 
@@ -19,13 +18,14 @@ export function characterSummary(character: SharedCharacter, card: CharacterIden
   const usable = isCardUsable(card);
   const approved = isCardApproved(card);
   const cardState: CharacterPhotoState = !usable ? "none" : approved && !isCardShaky(card!) ? "ready" : "incomplete";
-  const vectorKey = drawingOf(character);
+  const vectorKey = drawingKeyOf(character);
   const vector: CharacterVectorState = vectorKey ? "ready" : drawing ? "drawing" : "none";
   const slots = card ? cardSlotsOf(card) : [];
   const front = (slots.find((slot) => slot.slotId === "front") ?? slots.find((slot) => slot.slotId === "right"))?.itemId;
   const frontKey = front ? keyOf(front) : undefined;
   const photoKey = character.referenceItemIds[0] ? keyOf(character.referenceItemIds[0]) : undefined;
-  const image = frontKey ?? vectorKey ?? photoKey;
+  // Çizim karakterinin resmi, fotoğraf görünümü olsa da çizimidir.
+  const image = isDrawnCharacter(character) ? vectorKey : frontKey ?? vectorKey ?? photoKey;
   return {
     photo: work ? PHOTO_BY_WORK[work.state] : cardState,
     vector,
@@ -34,7 +34,7 @@ export function characterSummary(character: SharedCharacter, card: CharacterIden
     missing: card ? missingSlots(card, "full").length : 0,
     ...(work ? { work } : {}),
     ...(image ? { image } : {}),
-    ...(image && !frontKey && image === vectorKey ? { drawn: true } : {}),
+    ...(image && image === vectorKey ? { drawn: true } : {}),
     // Video aracı karakteri çizgi çiziminin kimliğiyle seçer (eski banka kaydında bu, kaydın kendi kimliğidir).
     ...(vectorKey ? { videoId: libraryIdOf(vectorKey) } : {}),
   };
@@ -67,7 +67,7 @@ export async function loadCharacterLibrary(locale: Locale): Promise<CharacterEnt
   const byKey = new Map(library.map((item) => [item.key, item]));
   return Promise.all(characters.map(async (character): Promise<CharacterEntry> => {
     const identityCard = await repository.getIdentityCard(character.id);
-    const legacy = byKey.get(drawingOf(character) ?? "");
+    const legacy = byKey.get(drawingKeyOf(character) ?? "");
     const work = works.get(character.id) ?? undefined;
     const summary = characterSummary(character, identityCard, { work, drawing: drawingFor === character.id, keyOf: (id) => keyOf.get(id) });
     return {

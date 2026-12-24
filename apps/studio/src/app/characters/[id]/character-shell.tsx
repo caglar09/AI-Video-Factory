@@ -18,8 +18,8 @@ export function CharacterShell({ build, active, ret, children }: { build: Charac
   const { t } = useI18n();
   const router = useRouter();
   useVisiblePoll(async () => router.refresh(), isDrawing(build), build.id);
-  // Yalnız çizgi çizimi olan karakterin kurulacak adımı yoktur.
-  const stepped = build.hasCard || Boolean(build.work) || build.vector !== "ready";
+  // Yalnız çizgi çizimi olan karakterin kurulacak adımı yoktur; çizim karakterinin sayfasında da adım çizgisi yoktur.
+  const stepped = !(build.drawnOnly && active === "approve") && (build.hasCard || Boolean(build.work) || build.vector !== "ready");
   return (
     <div className="min-h-full bg-kit-ground pb-24 text-kit text-kit-text xl:pb-0">
       {stepped ? (

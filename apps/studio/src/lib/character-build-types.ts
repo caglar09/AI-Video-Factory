@@ -42,6 +42,12 @@ export interface CharacterBuild {
   description: string;
   distinctive: string[];
   stylePack?: string;
+  lineStyle?: string;
+  role?: string;
+  /** Karakter bir çizimdir (banka kaydı): sayfanın resmi ve ana eylemi çizimidir. */
+  drawnOnly: boolean;
+  /** Fotoğraf görünümü onaylanmadı: yeni resim çizdirmeden önce servis, sayı ve tutar onaylanır. */
+  photoConfirm: boolean;
   /** On iki sabit kutu ve özel görünümler. */
   boxes: LookBox[];
   candidates: { itemId: string; image: string }[];
@@ -51,7 +57,7 @@ export interface CharacterBuild {
   /** Önden görünüm var. */
   usable: boolean;
   approved: boolean;
-  /** Kartın resmi: önden görünüm, yoksa çizgi çizimi, yoksa ilk örnek fotoğraf (depo anahtarı). */
+  /** Kartın resmi (depo anahtarı): önden görünüm, yoksa çizgi çizimi, yoksa ilk örnek fotoğraf. Çizim karakterinde çizim öndedir. */
   image?: string;
   /** Resim çizgi çizimi: sığdırılarak gösterilir. */
   drawn: boolean;
