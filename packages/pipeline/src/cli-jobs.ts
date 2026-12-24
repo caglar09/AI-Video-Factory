@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { hasUnknown } from "@ys/media-gateway";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { isLocalizedError, LocalizedError, msg, redactFailureRaw } from "@ys/core";
@@ -273,4 +274,9 @@ export async function persistCliStop(store: AssetStore, args: string[], job: Pic
   } finally {
     await release();
   }
+}
+
+/** Kullanıcının açık "yeniden dene" isteği: sonucu bilinmeyen kayıt varsa CLI'ye bunu silmesi söylenir. */
+export async function retryUnknownArgs(store: AssetStore, workId: string): Promise<string[]> {
+  return (await hasUnknown(store, workId)) ? ["--retry-unknown"] : [];
 }

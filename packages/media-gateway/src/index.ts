@@ -7,6 +7,7 @@ export * from "./probe.ts";
 export * from "./registry.ts";
 export * from "./router.ts";
 export * from "./types.ts";
+export { forgetUnknown, hasUnknown, UnknownResultError, type UnknownRequest } from "./unknown.ts";
 export { ComfyUiAdapter, fillPlaceholders, type ComfyWorkflowSpec } from "./providers/comfyui.ts";
 export { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
 export { FalAdapter, type FalModelSpec } from "./providers/fal.ts";

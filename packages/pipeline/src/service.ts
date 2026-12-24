@@ -1,4 +1,5 @@
 import { existsSync, realpathSync } from "node:fs";
+import { retryUnknownArgs } from "./cli-jobs.ts";
 import { readFile, rm, stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import {
@@ -25,7 +26,7 @@ import {
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { groupCosts, mediaSpentMicros, priceKnown, billingOfAdapter, type AspectRatio } from "@ys/media-gateway";
+import { forgetUnknown, groupCosts, mediaSpentMicros, priceKnown, billingOfAdapter, type AspectRatio } from "@ys/media-gateway";
 import { putJson, type AssetStore } from "@ys/storage";
 import {
   acceptAsset,
@@ -1268,13 +1269,13 @@ export async function dispatchEpisodeAction(
       await episodes.update(id, (s) => selectCandidate(s, action.entityId, action.index));
       break;
     case "regenerate-concept":
-      await deps.startJob(id, "job.regenerate", ["episode", "run", id, "--only", "concept"]);
+      await deps.startJob(id, "job.regenerate", ["episode", "run", id, "--only", "concept", ...(await retryUnknownArgs(deps.store, id))]);
       break;
     case "preview":
-      await deps.startJob(id, "job.preview", ["episode", "preview", id]);
+      await deps.startJob(id, "job.preview", ["episode", "preview", id, ...(await retryUnknownArgs(deps.store, id))]);
       break;
     case "motion-trial":
-      await deps.startJob(id, "job.preview", ["episode", "preview", id, "--trial"]);
+      await deps.startJob(id, "job.preview", ["episode", "preview", id, "--trial", ...(await retryUnknownArgs(deps.store, id))]);
       break;
     case "set-motion": {
       if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));
@@ -1319,6 +1320,8 @@ export async function dispatchEpisodeAction(
     }
     case "redraw":
       await episodes.update(id, (s) => redrawShots(s, action.shotIds, action.note));
+      // Yalnız yeniden çizilen çekimlerin sonucu bilinmeyen kaydı silinir.
+      await forgetUnknown(deps.store, id, { refIds: action.shotIds });
       await deps.startJob(id, "job.redraw", ["episode", "run", id]);
       break;
     case "replan":
@@ -1364,6 +1367,7 @@ export async function dispatchEpisodeAction(
           draw = await addCast(deps.store, s, input);
         }
         await episodes.save(s);
+        if (action.type === "redraw-cast") await forgetUnknown(deps.store, id, { stage: "concept", refIds: [action.castId] });
       } finally {
         await release();
       }
@@ -1401,7 +1405,8 @@ export async function dispatchEpisodeAction(
     }
     case "resume":
       await applyModelChoice(deps, id, action);
-      await deps.startJob(id, "job.resume", ["episode", "run", id]);
+      // "Devam et": sonucu bilinmeyen ücretli isteği yeniden göndermek kullanıcının kararıdır; hata bunu yazar.
+      await deps.startJob(id, "job.resume", ["episode", "run", id, ...(await retryUnknownArgs(deps.store, id))]);
       break;
     case "use-archive":
     case "remove-archive": {

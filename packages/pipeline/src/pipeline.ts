@@ -135,7 +135,7 @@ import {
 } from "@ys/core";
 import {
   BudgetExceededError,
-  CostApprovalRequiredError,
+  CostApprovalRequiredError, UnknownResultError,
   applyRoute,
   type AspectRatio,
   type CostLedger,
@@ -1011,6 +1011,7 @@ export class EpisodePipeline {
       stage,
       refId,
       ...episodeSpendLimits(state, stage === "clips" || clip, refId),
+      holdUnknown: true,
       signal,
     };
   }
@@ -3854,7 +3855,8 @@ export class EpisodePipeline {
           try {
             res = await this.keyframe(state, "keyframes", prompt, shot.characterIds, shot.locationId, opts.signal, shot.id);
           } catch (e) {
-            if (opts.signal?.aborted || e instanceof CostApprovalRequiredError) throw e;
+            // Elde kare yokken sonucu bilinmeyen istek kendi açık mesajıyla durdurur ("kare üretilemedi" listesine girmez).
+            if (opts.signal?.aborted || e instanceof CostApprovalRequiredError || (e instanceof UnknownResultError && !best)) throw e;
             const error = errorText(e);
             // Yeniden çizim başarısızsa eldeki kare kullanılır; ilk çizim başarısızsa diğer çekimler sürer.
             this.log(msg(best ? "log.keyframe.redrawFailed" : "log.keyframe.failed", { shot: shot.id, error }));
@@ -3927,7 +3929,8 @@ export class EpisodePipeline {
           this.log(msg("log.clip.done", { shot: shot.id, provider: res.providerId }));
         } catch (e) {
           // Onay sorusu "klip atlandı" diye yutulmaz: iş bekler.
-          if (e instanceof CostApprovalRequiredError) throw e;
+          // Sonucu bilinmeyen ücretli klip de "atlandı" sayılmaz: iş durur, kullanıcı yeniden isteyene dek gönderilmez.
+          if (e instanceof CostApprovalRequiredError || e instanceof UnknownResultError) throw e;
           if (state.input.providerId) {
             if (!(e instanceof BudgetExceededError)) {
               this.log(msg("log.work.pinnedProviderFailed", { provider: sanitizeWorkText(state.input.providerId, 120), error: sanitizeWorkText(errorText(e), 160) }));

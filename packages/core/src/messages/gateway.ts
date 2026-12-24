@@ -54,6 +54,7 @@ export const GATEWAY_MESSAGES = {
   "gw.http": { tr: "HTTP {status} {url}: {body}", en: "HTTP {status} {url}: {body}" },
   "gw.timeout.request": { tr: "İstek zaman aşımı ({ms} ms): {url}", en: "Request timed out ({ms} ms): {url}" },
   "gw.timeout.poll": { tr: "Zaman aşımı ({ms} ms)", en: "Timed out ({ms} ms)" },
+  "gw.unknownResult": { tr: "{item}: sonuç gelmedi (iş {job}, {at}); ücret alınmış olabilir, tekrar gönderilmedi. “Devam et” ya da yeniden çizim (CLI: --retry-unknown) yeni ücretli istek yollar.", en: "{item}: no result (job {job}, {at}); it may have been charged, nothing was resent. “Resume” or redrawing it (CLI: --retry-unknown) sends a new paid request." },
   "gw.submitted": { tr: "gönderilmiş iş başarısız ({job}): {error}", en: "submitted job failed ({job}): {error}" },
   "gw.fal.nsfw": {
     tr: "fal güvenlik filtresi {n} görseli işaretledi (siyah görsel)",

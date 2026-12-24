@@ -1,4 +1,5 @@
 import { billingOfAdapter, priceKnown } from "@ys/media-gateway";
+import { retryUnknownArgs } from "./cli-jobs.ts";
 import { claudeCatalogModels } from "./refresh-models.ts";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
@@ -973,6 +974,8 @@ async function createOrResumeProjectWorkUnlocked(
       for (const index of retryItems) args.push("--retry-item", String(index));
     }
     if (fromStage) args.push("--from", fromStage);
+    // Fotoğraf işinde "Devam et" (ve "Yeniden çiz") sonucu bilinmeyen isteği yeniden gönderir.
+    if (work.kind === "photo" && resumeId) args.push(...(await retryUnknownArgs(deps.store, work.id)));
     const job = await deps.startJob(work.id, WORK_JOB_LABELS[work.kind], args);
     return { work, job, status: resumeId ? 200 : 201 };
   } catch (error) {

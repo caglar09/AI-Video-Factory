@@ -817,3 +817,16 @@ describe("episode redraw-cast / add-cast", () => {
     await release();
   });
 });
+
+it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını siler", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-unknown-")));
+  const h = fakePipeline([base()]);
+  const id = base().id;
+  const mark = (stage: string) => putJson(store, `unknown/${id}/${stage}~x.json`, {});
+  await mark("concept");
+  await mark("clips");
+  await episodeCommand(h.pipeline, "preview", id, { retryUnknown: true }, store);
+  expect(await store.list(`unknown/${id}/`)).toEqual([`unknown/${id}/clips~x.json`]);
+  await episodeCommand(h.pipeline, "run", id, { retryUnknown: true }, store);
+  expect(await store.list(`unknown/${id}/`)).toEqual([]);
+});
