@@ -143,7 +143,7 @@ describe("LLM yönlendirme", () => {
 
   it("çözümleme önceliği: bu iş > ajan > görev > varsayılan", () => {
     const base = { routing, roleModels: { "script-doctor": "claude-haiku-5-5" } as const, openaiProviders: providers };
-    expect(resolveRole("screenwriter", { ...base, jobModels: { screenwriter: "claude-fable-5-1" } })).toMatchObject({ source: "job", model: "claude-fable-5-1" });
+    expect(resolveRole("screenwriter", { ...base, jobModels: { screenwriter: "claude-fable-5-2" } })).toMatchObject({ source: "job", model: "claude-fable-5-2" });
     expect(resolveRole("script-doctor", base)).toMatchObject({ source: "role", model: "claude-haiku-5-5" });
     expect(resolveRole("screenwriter", base)).toMatchObject({ source: "task", model: "claude-opus-5-5", fallbacks: ["acp:agy:g1", "openai:free:m1"] });
     expect(resolveRole("packager", base)).toMatchObject({ source: "default", model: "claude-sonnet-5-5", fallbacks: [] });

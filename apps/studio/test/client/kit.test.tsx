@@ -377,6 +377,12 @@ describe("ModelSecici", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Resmi çizen model" }), { target: { value: "omni:x" } });
     expect(seen).toHaveBeenCalledWith({ model: "omni:x", backups: ["codex"] });
   });
+  it("yazı işinde listede olmayan kayıtlı Claude modeli seçilebilir kalır", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(answer)));
+    renderIn(<ModelSecici role="art-director" value={{ model: "claude-opus-5-5", backups: [] }} onChange={() => {}} label="Yazı" />);
+    await waitFor(() => expect(texts("Yazı")[0]).toBe("Otomatik, Opus"));
+    expect(within(screen.getByRole("combobox", { name: "Yazı" })).getByRole<HTMLOptionElement>("option", { name: "claude-opus-5-5" }).disabled).toBe(false);
+  });
   it("tek yedek görünür; sıranın kalanı korunur, Otomatik hepsini siler", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ providers: ["a", "b", "c", "d"].map((id) => ({ id })) })));
     const seen = vi.fn();
