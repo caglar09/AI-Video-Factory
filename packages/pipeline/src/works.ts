@@ -425,6 +425,8 @@ export interface GalleryPage {
 const GALLERY_INDEX_KEY = "gallery/index.json";
 const GALLERY_INDEX_VERSION = 2;
 const GALLERY_INDEX_RETRIES = 25;
+/** İndeks kurulurken aynı anda okunan kayıt sayısı: hepsi birden açılırsa büyük galeride okuma hatası üretir. */
+const GALLERY_INDEX_READS = 32;
 const galleryJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 function normalizedSearch(value: string): string {
@@ -471,18 +473,36 @@ function parseGalleryIndex(bytes: Uint8Array | null): GalleryIndex | undefined {
   }
 }
 
+/**
+ * Depo okuma hatası kurulumu durdurur: eksik liste kaydedilirse o çıktılar bir daha görünmez. Yalnız bozuk ya da
+ * geçersiz kayıt atlanıp günlüğe yazılır; listelendikten sonra silinen kayıt zaten yoktur.
+ */
 async function buildGalleryIndex(store: AssetStore): Promise<GalleryIndex> {
   const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
-  const records = await Promise.all(keys.map(async (key) => {
-    try {
-      const value = await getJson<unknown>(store, key);
-      const parsed = GalleryItem.safeParse(value);
-      return parsed.success ? galleryIndexItem(parsed.data) : null;
-    } catch {
-      return null;
-    }
-  }));
-  return { version: GALLERY_INDEX_VERSION, items: records.filter((item): item is GalleryIndexItem => item !== null) };
+  const read = async (key: string): Promise<GalleryIndexItem | null> => {
+    const bytes = await store.get(key).catch((error: unknown) => {
+      throw Object.assign(new LocalizedError(msg("err.gallery.indexRead")), { cause: error });
+    });
+    if (!bytes) return null;
+    const parsed = GalleryItem.safeParse(parseJson(bytes));
+    if (parsed.success) return galleryIndexItem(parsed.data);
+    console.warn(`[gallery] invalid record skipped: ${key}`);
+    return null;
+  };
+  const items: GalleryIndexItem[] = [];
+  for (let at = 0; at < keys.length; at += GALLERY_INDEX_READS) {
+    const batch = await Promise.all(keys.slice(at, at + GALLERY_INDEX_READS).map(read));
+    items.push(...batch.filter((item): item is GalleryIndexItem => item !== null));
+  }
+  return { version: GALLERY_INDEX_VERSION, items };
+}
+
+function parseJson(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 /** İndeksi eksikse veya sürümü eskidiyse tek CAS yazımıyla yeniden kurar. */
