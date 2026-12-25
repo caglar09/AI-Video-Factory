@@ -48,7 +48,7 @@ interface Props {
   pause: () => void;
   busy: boolean;
   act: Act;
-  /** Video çıkmış: sesi yerinde değişmez, yalnız kopyada. */
+  /** Video çıkmışsa kopya seçeneği de sunulur. */
   finished: boolean;
   projectId?: string;
 }
@@ -56,8 +56,8 @@ interface Props {
 /**
  * Önizleme ve Bitti'de altyazıdan okunuş düzeltme (plan §6.1). Altyazı tuvalde ya da videonun içinde çizildiği için o anki
  * altyazı satırı oynatıcının altında basılabilir kelimeler olarak yinelenir. Kelimeye basınca oynatma durur ve Senaryo
- * durağındaki pencere açılır. Çıkmamış videoda "Sesi yenile" neyin yeniden üretileceğini sorar; çıkmış videoda ses yerinde
- * değişmez, kopya önerilir. Satır odaktayken ya da pencere açıkken değişmez: basılacak kelime altından kaymaz.
+ * durağındaki pencere açılır. "Sesi yenile" neyin yeniden üretileceğini sorar; bitmiş videoda kopya da sunulur.
+ * Satır odaktayken ya da pencere açıkken değişmez: basılacak kelime altından kaymaz.
  */
 export function AltyaziKelimeleri({ data, words: given, ms, pause, busy, act, finished, projectId }: Props) {
   const { t, locale, fmt } = useI18n();
@@ -152,14 +152,13 @@ export function AltyaziKelimeleri({ data, words: given, ms, pause, busy, act, fi
           );
         })}
       </div>
-      <p className="text-kit-small text-kit-soft">{t(!finished ? "video-stops.words.hint" : canCopy ? "video-stops.words.finished" : "video-stops.words.fixed")}</p>
+      <p className="text-kit-small text-kit-soft">{t(finished ? "video-stops.words.finished" : "video-stops.words.hint")}</p>
       <p role="status" className="text-kit-small">{saved && t("video-stops.words.saved")}</p>
-      {outdated > 0 && (!finished || canCopy) && (
+      {outdated > 0 && (
         <div className="flex flex-col items-start gap-2">
-          <p className="text-kit-small text-kit-soft">{t("video-stops.words.outdated", { n: outdated })}{finished && ` ${t("video-stops.words.copyNote")}`}</p>
-          {finished
-            ? <Dugme size={40} busy={working} disabled={busy} onClick={() => void copy()}>{t("video-stops.words.copy")}</Dugme>
-            : <Dugme size={40} busy={working} disabled={busy} onClick={() => void review()}>{t("video-stops.reads.redo")}</Dugme>}
+          <p className="text-kit-small text-kit-soft">{t("video-stops.words.outdated", { n: outdated })}{finished && canCopy && ` ${t("video-stops.words.copyNote")}`}</p>
+          <Dugme size={40} busy={working} disabled={busy} onClick={() => void review()}>{t("video-stops.reads.redo")}</Dugme>
+          {finished && canCopy && <Dugme size={40} busy={working} disabled={busy} onClick={() => void copy()}>{t("video-stops.words.copy")}</Dugme>}
         </div>
       )}
       {error && <p role="alert" className="text-kit-small break-words text-kit-red">{error}</p>}

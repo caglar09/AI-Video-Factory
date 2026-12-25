@@ -49,7 +49,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | A drawing looks wrong or off-model | Cast stop → *Redraw with a note*; for a rendered video use the preview note box |
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
-| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice*. Preview or Done: press the word under the player; before the render *Redo the voice*, after it *Copy with the new reading* (a finished video's voice never changes) |
+| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice*. Preview or Done: press the word under the player; *Redo the voice* to update in place; after rendering, *Copy with the new reading* is also available for supported videos |
 | Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |

@@ -227,18 +227,18 @@ describe("AltyaziKelimeleri: çıkmamış videoda sesi yenileme", () => {
 describe("AltyaziKelimeleri: çıkmış videoda", () => {
   const copyButton = () => screen.queryByRole("button", { name: tr("video-stops.words.copy") });
 
-  it("sesin yerinde değişmeyeceğini söyler; eski okunuş yoksa kopya düğmesi yok", async () => {
+  it("önceki videonun saklanacağını söyler; eski okunuş yoksa kopya düğmesi yok", async () => {
     await show({ words: WORDS, finished: true });
     expect(screen.getByText(tr("video-stops.words.finished"))).toBeTruthy();
     expect(copyButton()).toBeNull();
   });
 
-  it("aynı sesle kopya açar ve ona gider; hiçbir sesi yerinde yenilemez", async () => {
+  it("aynı sesle kopya açabilir ve ona gider", async () => {
     pronunciation = () => json(view({ outdated: ["s1"] }));
     write = () => json({ ids: ["kopya-1"] });
     await show({ words: WORDS, finished: true, projectId: "p1", data: makeVideo({}, { voiceId: "v1" }) });
     expect(screen.getByText(`${tr("video-stops.words.outdated", { n: 1 })} ${tr("video-stops.words.copyNote")}`)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: tr("video-stops.reads.redo") })).toBeNull();
+    expect(screen.getByRole("button", { name: tr("video-stops.reads.redo") })).toBeTruthy();
     await click(copyButton()!);
     expect(fetchMock.mock.calls.at(-1)![0]).toBe(`/api/episodes/${ID}/action`);
     expect(posts()).toEqual([{ type: "copy-voice", voiceId: "v1", projectId: "p1" }]);
@@ -247,6 +247,18 @@ describe("AltyaziKelimeleri: çıkmış videoda", () => {
     await click(copyButton()!);
     expect((copyButton() as HTMLButtonElement).disabled).toBe(true);
     expect(posts()).toHaveLength(1);
+  });
+
+  it("bitmiş videoda okunuşu aynı bölümde yeniler", async () => {
+    pronunciation = () => json(view({ outdated: ["s1"] }));
+    write = (body) => body.type === "preview" ? json(impact()) : json({ ok: true });
+    const shown = await show({ words: WORDS, finished: true });
+    await click(screen.getByRole("button", { name: tr("video-stops.reads.redo") }));
+    const dialog = screen.getByRole("dialog", { name: tr("video-stops.words.redoTitle") });
+    await click(within(dialog).getByRole("button", { name: tr("video-stops.reads.redo") }));
+    expect(posts().at(-1)).toMatchObject({ type: "apply" });
+    expect(shown.props.act).toHaveBeenCalledWith({ type: "resume" });
+    expect(nav.push).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -263,11 +275,11 @@ describe("AltyaziKelimeleri: çıkmış videoda", () => {
     expect((copyButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("kopyalanamayan videoda yalnız sonraki videolar için kaydedildiğini söyler", async () => {
+  it("kopyalanamayan videoda da sesi yerinde yenilemeyi sunar", async () => {
     pronunciation = () => json(view({ outdated: ["s1"] }));
     await show({ words: WORDS, finished: true, data: makeVideo({}, { motion: true as never }) }, "en");
-    expect(screen.getByText(en("video-stops.words.fixed"))).toBeTruthy();
+    expect(screen.getByText(en("video-stops.words.finished"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: en("video-stops.words.copy") })).toBeNull();
-    expect(screen.queryByRole("button", { name: en("video-stops.reads.redo") })).toBeNull();
+    expect(screen.getByRole("button", { name: en("video-stops.reads.redo") })).toBeTruthy();
   });
 });
