@@ -924,6 +924,28 @@ describe("episode discard-change", () => {
   });
 });
 
+describe("episode versions", () => {
+  it("listeler ve olmayan sürümde değişikliği reddeder", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-versions-")));
+    await new EpisodeRepo(store).save(base());
+    const { pipeline } = fakePipeline();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await episodeCommand(pipeline, "versions", "e1", {}, store);
+      expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ versions: [], voices: [], renders: [] });
+      for (const sub of ["restore-version", "pin-version", "unpin-version"]) {
+        await expect(episodeCommand(pipeline, sub, "e1", { value: "1" }, store)).rejects.toThrow();
+        await expect(episodeCommand(pipeline, sub, "e1", {}, store)).rejects.toThrow("Kullanım");
+        await expect(episodeCommand(pipeline, sub, "e1", { value: "1" })).rejects.toThrow("depo gerekli");
+      }
+      await expect(episodeCommand(pipeline, "versions", undefined, {}, store)).rejects.toThrow("Kullanım");
+      await expect(episodeCommand(pipeline, "versions", "e1", {})).rejects.toThrow("depo gerekli");
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
 describe("episode use-voice", () => {
   const voiced = (key: string, providerId: string) =>
     base({ input: { ...base().input, motionMode: "motion", motion: { } }, done: { voice: "x", timeline: "x" }, voice: { s1: { key, durationMs: 1000, words: [], text: "merhaba" } }, voiceProviderId: providerId, script: { title: "t", scenes: [{ id: "s1", narration: "merhaba" }] }, motionFilm: { bpm: 120, scenes: [], sections: [] }, shots: [], timeline: { fps: 30, visuals: [], audio: [], captions: [] } } as unknown as Partial<EpisodeState>);

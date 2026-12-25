@@ -152,6 +152,8 @@ Komutlar:
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   episode discard-change <id>        uygulanmamış değişiklikten vazgeçer: son çalışan taslağa döner (üretim başlatmaz)
   episode use-voice <id> <sürüm>     o sürümdeki hazır sese geçer (ücretsiz; render başlamaz)
+  episode versions <id>              sürümleri ve hazır sesleri listeler
+  episode restore-version|pin-version|unpin-version <id> <sürüm>
   photo|character|game-asset approve-cost <proje> <iş>
   episode select <id> <varlık>=<sıra>      örn. c1=2 (konsept adayı seç)
   episode preview <id> [--trial]    seçilen referanslarla deneme kareleri (--trial: tek deneme klibi)

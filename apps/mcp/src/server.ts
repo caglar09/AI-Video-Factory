@@ -62,6 +62,7 @@ import {
   deleteEpisodeById,
   applyModelChoice,
   dispatchEpisodeAction,
+  listVersions,
   estimateProduction,
   characterViewCounts,
   type PhotoEstimateResult,
@@ -530,6 +531,29 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       }
     },
   );
+
+  server.registerTool("episode_versions", {
+    description: "List saved versions, ready voices and renders without changing the episode.",
+    inputSchema: { episodeId: z.string() },
+  }, (args) => runTool(async () => {
+    assertValidEpisodeId(args.episodeId);
+    return { ...await listVersions(deps.store, await deps.repo.load(args.episodeId)) };
+  }));
+
+  for (const [name, type, description] of [
+    ["episode_restore_version", "restore-version", "Restore a saved version without production."],
+    ["episode_pin_version", "pin-version", "Pin a saved version (at most three)."],
+    ["episode_unpin_version", "unpin-version", "Unpin a saved version."],
+    ["episode_use_voice", "use-voice", "Switch to a compatible ready voice without TTS or rendering; preview approval is needed."],
+  ] as const) {
+    server.registerTool(name, {
+      description,
+      inputSchema: { episodeId: z.string(), version: z.number().int().positive() },
+    }, (args) => runTool(async () => {
+      await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type, version: args.version });
+      return { ok: true, episodeId: args.episodeId };
+    }));
+  }
 
   server.registerTool(
     "episode_list",

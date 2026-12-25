@@ -213,7 +213,22 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
-  it("lists all 44 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists versions and refuses operations on missing versions", async () => {
+    await repo.save(makeState("ep-versions"));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const list = await conn.client.callTool({ name: "episode_versions", arguments: { episodeId: "ep-versions" } });
+      expect(list.structuredContent).toMatchObject({ versions: [], voices: [], renders: [] });
+      for (const name of ["episode_restore_version", "episode_pin_version", "episode_unpin_version", "episode_use_voice"]) {
+        const result = await conn.client.callTool({ name, arguments: { episodeId: "ep-versions", version: 1 } });
+        expect(result.isError).toBe(true);
+      }
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("lists all 49 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -238,9 +253,11 @@ describe("apps/mcp server and jobs", () => {
         "episode_list",
         "episode_make_shorts",
         "episode_outputs",
+        "episode_pin_version",
         "episode_redraw",
         "episode_redraw_cast",
         "episode_replan",
+        "episode_restore_version",
         "episode_rewrite_script",
         "episode_run",
         "episode_set_lang",
@@ -248,6 +265,9 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_voice",
         "episode_show",
         "episode_status",
+        "episode_unpin_version",
+        "episode_use_voice",
+        "episode_versions",
         "gallery_get_image",
         "gallery_list",
         "links_set",
@@ -283,6 +303,11 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_voice",
         "episode_delete",
         "episode_discard_change",
+        "episode_versions",
+        "episode_restore_version",
+        "episode_pin_version",
+        "episode_unpin_version",
+        "episode_use_voice",
         "episode_cancel",
         "episode_get_image",
       ]) {
