@@ -4,6 +4,7 @@ Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot w
 
 ## Unreleased
 
+- **An approval now counts only for what you saw.** Script, cast and preview approval check that the content has not changed since the screen was drawn; if it has, nothing is written and you are asked to look again (your own saved edits are not counted against you). A spending approval is refused when the question changed, even if the amount is the same (other service, shots or stage). A 3D model is approved only if the model on screen is still the current one. CLI `episode approve … --seen`, MCP `episode_approve` `seen` and `work_approve` `fileKey` are optional: without them the current record is approved, as before.
 - **Protect jobs and paid retries from stale state.** Bulk deletion rechecks each job under its lock and reports jobs that began running or waiting for approval. CLI episode approvals and selections use the same locked, versioned state update as Studio. An explicit `--retry-unknown` clears a paid-request hold only when that item is actually sent again; rejected requests, unrelated items and cached results keep their holds.
 - Paid or unpriced job-specific media fallbacks now obey the paid-fallback switch, even when a pinned primary is disconnected. An OpenAI-compatible image download failure holds the paid request as an unknown result and records its estimated charge. Long-lived workers refresh their provider connections for each job.
 

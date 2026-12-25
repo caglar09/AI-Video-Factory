@@ -420,7 +420,7 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
   - `episode_make_shorts`: generate vertical Short episodes from YouTube analysis candidates (`candidates`, `review`, `music`, `startRun`, `wait`).
   - `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages. Optional `wait` seconds (capped) polls progress and sends `notifications/progress` when the caller supplies a `progressToken`.
-  - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
+  - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `seen`, the gate's value from `episode_show` `gateDigests`, refuses the approval when that content has changed; optional `wait`).
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
   - `episode_set_voice`: change a video's voice (`episodeId`, `providerId`, `voiceId`; empty `providerId` means the automatic order in Settings; `copy: true` creates a separate copy; optional `wait`).
@@ -448,7 +448,7 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `work_show`: inspect a Media Studio work, its live lock/job status, and gallery outputs.
   - `work_create`: create a `photo`, `character`, `model3d`, or `game-asset` work with Studio form validation (`startRun` defaults to `false`; enforces required per-work USD caps and `YS_MCP_MAX_BUDGET_USD`).
   - `work_run`: start or resume a detached CLI job for an existing Media Studio work (honours `YS_MCP_MAX_BUDGET_USD`, supports `from`, `retryItems`, and `wait` with `notifications/progress`).
-  - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`, or `action: "approve-items"` with `indices`).
+  - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`, with an optional output `fileKey` that refuses the approval if the model was rebuilt; `game-asset`: `approve: "review"` or `gate: "review"`, or `action: "approve-items"` with `indices`).
   - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
   - `work_logs`: read redacted attempts by work or episode. Use `pnpm ys log <id> --errors` for the same data from the CLI.
   - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).

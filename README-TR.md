@@ -420,7 +420,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
   - `episode_make_shorts`: YouTube analizi adaylarından dikey Short bölümleri üretir (`candidates`, `review`, `music`, `startRun`, `wait`).
   - `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
-  - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
+  - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `seen` (`episode_show` yanıtındaki `gateDigests` içinden o kapının değeri) verilirse içerik değiştiğinde onay reddedilir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
   - `episode_set_voice`: videonun sesini değiştirir (`episodeId`, `providerId`, `voiceId`; boş `providerId` Ayarlar'daki otomatik sıradır; `copy: true` ayrı kopya açar; isteğe bağlı `wait`).
@@ -448,7 +448,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `work_show`: bir Media Studio işinin ayrıntılarını, canlı kilit/iş durumunu ve galeri çıktılarını döner.
   - `work_create`: Stüdyo form doğrulamasıyla `photo`, `character`, `model3d` veya `game-asset` işi oluşturur (`startRun` varsayılanı `false`; iş başı USD tavanını ve `YS_MCP_MAX_BUDGET_USD` tavanını zorunlu tutar).
   - `work_run`: mevcut bir Media Studio işi için ayrık CLI işi başlatır/sürdürür (`YS_MCP_MAX_BUDGET_USD` tavanını uygular, `from`, `retryItems` ve `notifications/progress` destekli `wait` kabul eder).
-  - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`, ya da `indices` ile `action: "approve-items"`).
+  - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; isteğe bağlı çıktı `fileKey` değeri verilirse model yeniden kurulduğunda onay reddedilir; `game-asset`: `approve: "review"` veya `gate: "review"`, ya da `indices` ile `action: "approve-items"`).
   - `work_cancel`: bu MCP sunucusunun başlattığı çalışan Media Studio işi CLI sürecini iptal eder.
   - `work_logs`: işin veya videonun redakte denemelerini okur. Aynı veriyi CLI üzerinden `pnpm ys log <id> --errors` ile alabilirsiniz.
   - `work_outputs`: işin çıktılarını ve galeri öğelerini döner; onaylı `game-asset` atlas dosyalarını (`manifest.json`, `sheet.png`, `preview.png`) yalnızca `YS_MCP_ALLOWED_DIRS` içindeki bir klasöre dışa aktarabilir (`overwrite: true` verilmedikçe mevcut dosyaların üzerine yazmayı reddeder).
