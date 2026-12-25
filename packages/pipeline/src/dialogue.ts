@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
+import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, SeriesTempo, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
 import type { StoryOut } from "@ys/agents";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -94,7 +94,11 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     });
     return { ...(location ? { location } : {}), lines };
   });
-  if (body.elements === undefined) return { speakers, scenes };
+  const tempo = body.tempo === undefined ? undefined : SeriesTempo.safeParse(body.tempo);
+  if (tempo && !tempo.success) invalid("tempo");
+  // "normal" saklanmaz: alanı olmayan bölümle aynıdır.
+  const extra = tempo && tempo.data !== "normal" ? { tempo: tempo.data } : {};
+  if (body.elements === undefined) return { speakers, scenes, ...extra };
   const badElement = (message: Msg): never => { throw new LocalizedError(message); };
   if (!Array.isArray(body.elements)) return badElement(msg("err.dialogue.elementsList"));
   if (body.elements.length > DIALOGUE_LIMITS.elements) return badElement(msg("err.dialogue.elementsCount", { max: DIALOGUE_LIMITS.elements }));
@@ -127,7 +131,7 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     if (element.line !== undefined && !(sceneIndex === undefined ? linesByScene.flat() : linesByScene[sceneIndex]!).includes(element.line)) return badElement(msg("err.dialogue.elementLine", { row }));
     return { ...element, ...(speaker ? { speaker: speaker.id } : {}) };
   });
-  return { speakers, scenes, elements };
+  return { speakers, scenes, elements, ...extra };
 }
 
 /** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */

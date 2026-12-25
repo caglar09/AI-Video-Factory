@@ -23,6 +23,7 @@ import {
   type CastAddKind,
   type Billing,
   directionRefs,
+  type SeriesRecord,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
@@ -99,6 +100,8 @@ import { loadShotImage, readSceneImages } from "./scene-images.ts";
 import { readMotionBrief } from "./shot-motion.ts";
 import { changeFonts, readFontChoice } from "./font-planning.ts";
 import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
+import { fillFromSeries } from "./series-episode.ts";
+import { loadSeries } from "./series-store.ts";
 import {
   draftBelow,
   lineStyleOf,
@@ -209,6 +212,8 @@ export interface CreateEpisodeBody {
   motion?: { uploads?: unknown; sec?: unknown; vertical?: unknown; colors?: unknown; narration?: unknown };
   /** Hazır diyalog `{speakers, scenes|lines, elements?}` (`readDialogue`); yalnız çizgi videoda. */
   dialogue?: unknown;
+  /** Seri kaydı: kadro, ses ve ayarlar ondan kopyalanır (yalnız diyaloglu bölüm). */
+  seriesId?: unknown;
 }
 
 export interface CreateEpisodeDeps {
@@ -487,7 +492,13 @@ export async function createNormalEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number; autoApprove?: boolean } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
-  const defaults = await inheritedDefaults(deps, projectId, body.series);
+  let series: SeriesRecord | undefined;
+  if (body.seriesId !== undefined) {
+    series = await loadSeries(deps.store, typeof body.seriesId === "string" ? body.seriesId : "");
+    body = fillFromSeries(body, series);
+  }
+  // Seri kaydından açılan bölümün ayarı kayıttan gelir; adaş eski serinin son bölümünden devralınmaz.
+  const defaults = await inheritedDefaults(deps, projectId, series ? undefined : body.series);
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
   let dialogue: Awaited<ReturnType<typeof readDialogue>> | undefined;
   if (body.dialogue !== undefined) {
@@ -563,6 +574,7 @@ export async function createNormalEpisode(
     lang,
     targetSec: dialogue ? dialogueSeconds(dialogue) : Math.round(minutes * 60),
     ...(dialogue ? { dialogue } : {}),
+    ...(series ? { seriesSetup: { id: series.id, version: series.version, ...(series.setting ? { setting: series.setting } : {}) } } : {}),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
     aiClipRatio: readClipRatio(body.aiClipRatio),
@@ -627,6 +639,7 @@ export async function createEpisode(
   if (body.dialogue !== undefined && (body.footage !== undefined || body.youtube !== undefined || body.motion !== undefined)) {
     throw new LocalizedError(msg("err.dialogue.invalid", { what: "dialogue" }));
   }
+  if (body.seriesId !== undefined && body.dialogue === undefined) throw new LocalizedError(msg("err.series.needsDialogue"));
   // Hareket notu ve sahne resimleri yalnız konudan yazılan videoda çekim planına gider.
   if (body.footage || body.youtube || body.motion) {
     readMotionBrief(body.motionBrief, false);

@@ -10,7 +10,7 @@ import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import type { AssetStore } from "@ys/storage";
 
-export const BACKUP_PREFIXES = ["projects/", "episodes/", "library/characters/", "gallery/", "settings/"] as const;
+export const BACKUP_PREFIXES = ["projects/", "episodes/", "series/", "library/characters/", "gallery/", "settings/"] as const;
 const MEDIA = /\.(png|jpe?g|webp|gif|avif|bmp|tiff?|mp4|mov|webm|mkv|m4v|avi|wav|mp3|m4a|aac|ogg|flac|glb|gltf)$/i;
 const SECRET = /(^|\/)(secrets\.json|\.env(\.[^/]*)?)$/i;
 /** Kilit ve yarım dosyalar geri yüklenince yanlış "çalışıyor" gösterir. */

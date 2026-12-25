@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { applyRoute, BudgetExceededError, CostApprovalRequiredError, UnknownResultError, type GenerationRequest, type MediaGateway, type RunOptions } from "@ys/media-gateway";
-import { LocalizedError, msg, type WordTiming } from "@ys/core";
+import { LocalizedError, msg, TEMPO_GAP_MS, type WordTiming } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { alignWords } from "./align.ts";
 import { decodePcm, joinLines, levelLine, msOfSamples } from "./dialogue-audio.ts";
@@ -120,7 +120,8 @@ export async function voiceDialogue(
         line: { id: line.id, speaker: line.speaker, text: line.text, ...(plan.spoken === line.text ? {} : { spoken: plan.spoken }), voice: { ...speaker.voice } },
       });
     }
-    const joined = joinLines(parts.map((p) => p.samples));
+    const tempo = state.input.dialogue?.tempo;
+    const joined = joinLines(parts.map((p) => p.samples), tempo ? TEMPO_GAP_MS[tempo] : undefined);
     const words = parts.flatMap((part, i) => {
       const from = joined.offsetsMs[i]!;
       const to = from + msOfSamples(part.samples.length);

@@ -1,5 +1,5 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { CastAddKind, ShotIntent, VideoLook, DialogueElement, DialogueLine, DialogueSpeaker, VoicePick } from "@ys/core";
+import type { SeriesTempo, CastAddKind, ShotIntent, VideoLook, DialogueElement, DialogueLine, DialogueSpeaker, VoicePick } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
@@ -116,6 +116,11 @@ export interface EpisodeInput {
   lineStyle?: LineStyle;
   /** Seri adı: bölümler seriye göre gruplanır, seri stil paketini ve karakterlerini paylaşır. */
   series?: string;
+  /**
+   * Bölüm bir seri kaydından açıldıysa hangi kurulumdan (kadro, ses, ayarlar bölüme kopyalanmıştır). Kayıt sonradan
+   * değişse de bölüm değişmez.
+   */
+  seriesSetup?: { id: string; version: number; setting?: string };
   /** Stil paketi: "auto" (varsayılan, konuya göre ajan seçer), "custom" (serbest sanat yönetmeni) ya da paket kimliği. */
   stylePack?: string;
   /** Kare kalite kontrolü (görsel model). Varsayılan açık; false ile kapatılır. */
@@ -213,6 +218,8 @@ export interface DialogueInput {
   speakers: DialogueSpeaker[];
   scenes: DialogueSceneInput[];
   elements?: DialogueElement[];
+  /** Replikler arası sessizlik tercihi; yoksa "normal". */
+  tempo?: SeriesTempo;
 }
 
 /** Senaryo sahnesi; diyalogda `narration` repliklerin birleşimidir. */
