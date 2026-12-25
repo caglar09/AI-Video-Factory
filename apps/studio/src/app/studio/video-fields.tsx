@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from "react";
 import { limitOf } from "../../lib/limit";
 import { VOICES } from "../../lib/voices";
 import { Secenek } from "../../ui/kit/choice-group";
+import { YaziTipiSatiri } from "../../ui/kit/font-picker";
 import { SecimKutusu } from "../../ui/kit/select-box";
 import { Anahtar } from "../../ui/kit/switch";
 import { LimitNote } from "../../ui/limit-note";
@@ -141,5 +142,16 @@ export function BicimSecimi({ values, set, square = false }: FieldProps & { squa
         ]}
       />
     </Satir>
+  );
+}
+
+/** Yazı tipi satırı: konudan, çekimden ve filmden videoda aynı. */
+export function YaziTipiSecimi({ values, set }: FieldProps) {
+  return (
+    <YaziTipiSatiri
+      value={{ heading: values.headingFont, body: values.bodyFont, captionLook: values.captionLook }}
+      lang={values.lang}
+      onChange={({ heading, body, captionLook }) => set({ headingFont: heading, bodyFont: body, captionLook })}
+    />
   );
 }

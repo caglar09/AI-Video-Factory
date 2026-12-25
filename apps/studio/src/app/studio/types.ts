@@ -93,6 +93,10 @@ export interface VideoValues extends Record<string, unknown> {
   preset: VideoPresetId;
   lang: string;
   voiceId: string;
+  /** Yazı tipi seçimi (katalog kimliği; "" = otomatik) ve altyazı görünümü. */
+  headingFont: string;
+  bodyFont: string;
+  captionLook: "" | "plain" | "bold";
   quality: "economy" | "standard" | "premium";
   limit: string;
   captions: boolean;

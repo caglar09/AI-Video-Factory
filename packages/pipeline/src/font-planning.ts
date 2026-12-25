@@ -1,8 +1,11 @@
-import { TURKISH_FONT_SAMPLE, type FontChoice, type ResolvedFont, type ResolvedTypography } from "@ys/core/typography";
+import { FontChoice, TURKISH_FONT_SAMPLE, type ResolvedFont, type ResolvedTypography } from "@ys/core/typography";
+import { LocalizedError, msg } from "@ys/core/messages";
 import { missingWoffGlyphs, woffMetrics } from "@ys/core/woff-glyphs";
 import type { StylePickOut } from "@ys/agents";
 import type { AssetStore } from "@ys/storage";
-import { FONT_CATALOGUE, resolveFont } from "./font-resolver.ts";
+import { FONT_CATALOGUE, resolveFont, type CatalogueFont } from "./font-resolver.ts";
+
+export { FONT_CATALOGUE, resolveFont };
 
 const SHORTLIST = ["ibm-plex-sans", "ibm-plex-mono", "source-serif-4", "nunito-sans", "bitter", "oswald", "inter", "roboto", "montserrat", "lato", "merriweather", "playfair-display", "pt-serif", "lora", "open-sans", "raleway", "poppins", "fira-sans", "source-sans-3", "work-sans", "outfit", "rubik", "dm-sans", "bebas-neue"];
 export const PLANNER_FONTS = SHORTLIST.flatMap((id) => {
@@ -21,6 +24,33 @@ const SAMPLES: Record<string, string> = {
 
 /** Dilin örnek harfleri ağ isteğine değil, yalnız dosya denetimine girer. */
 export const fontLanguageSample = (lang: string) => SAMPLES[lang.toLowerCase().split("-")[0]!] ?? "";
+
+/** Rolün ve altyazı görünümünün isteyeceği ağırlık; kalın altyazıya uygun yüz yoksa undefined. */
+export function fontWeightFor(font: CatalogueFont, role: "heading" | "body", look: "plain" | "bold"): number | undefined {
+  const desired = role === "heading" || look === "bold" ? 700 : 600;
+  const weights = role === "body" && look === "bold" ? font.weights.filter((w) => w >= 700) : font.weights;
+  return [...weights].sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired) || b - a)[0];
+}
+
+/**
+ * İstekten (Stüdyo, CLI, MCP) gelen yazı tipi seçimi. Yalnız katalog adları geçer; ad ya da kimlik verilebilir, kimlik
+ * saklanır. Boş seçim "otomatik" demektir (undefined).
+ */
+export function readFontChoice(raw: unknown): FontChoice | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const parsed = FontChoice.safeParse(raw);
+  if (!parsed.success) throw new LocalizedError(msg("api.fonts.choice"));
+  const out: FontChoice = {};
+  for (const role of ["heading", "body"] as const) {
+    const name = parsed.data[role]?.toLowerCase();
+    if (name === undefined) continue;
+    const font = FONT_CATALOGUE.find((f) => f.id === name || f.family.toLowerCase() === name);
+    if (!font) throw new LocalizedError(msg("api.fonts.unknown", { font: parsed.data[role]! }));
+    out[role] = font.id;
+  }
+  if (parsed.data.captionLook) out.captionLook = parsed.data.captionLook;
+  return Object.keys(out).length ? out : undefined;
+}
 
 async function usableStored(store: AssetStore, face: ResolvedFont | undefined, sample: string): Promise<ResolvedFont | undefined> {
   if (!face || !sample) return undefined;
@@ -52,9 +82,7 @@ export async function planFonts(store: AssetStore, lang: string, choice?: FontCh
     for (const candidate of candidates) {
       const font = FONT_CATALOGUE.find((f) => f.id === candidate || f.family.toLowerCase() === candidate.toLowerCase());
       if (!font || !sample) continue;
-      const desired = name === "heading" || captionLook === "bold" ? 700 : 600;
-      const weights = name === "body" && captionLook === "bold" ? font.weights.filter((w) => w >= 700) : font.weights;
-      const weight = [...weights].sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired) || b - a)[0];
+      const weight = fontWeightFor(font, name, captionLook);
       if (!weight) continue;
       const face = await resolveFont(store, [font.id], weight, lang, sample, fetcher);
       if (face) return { face, reason: userPick ? manual : inherited ? inherited.reason[name] : proposal!.reason.slice(0, 500) };

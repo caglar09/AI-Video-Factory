@@ -93,6 +93,7 @@ import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
 import { loadShotImage, readSceneImages } from "./scene-images.ts";
 import { readMotionBrief } from "./shot-motion.ts";
+import { readFontChoice } from "./font-planning.ts";
 import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
 import {
   draftBelow,
@@ -180,6 +181,8 @@ export interface CreateEpisodeBody {
   reverseViews?: unknown;
   setDressing?: unknown;
   captions?: unknown;
+  /** Yazı tipi seçimi `{heading?, body?, captionLook?}`; yalnız katalog adları. */
+  fontChoice?: unknown;
   sfx?: unknown;
   music?: unknown;
   short?: unknown;
@@ -359,6 +362,7 @@ export async function createFootageEpisode(
     captions: body.captions !== false,
     sfx: body.sfx !== false,
     music: body.music !== false,
+    fontChoice: readFontChoice(body.fontChoice),
     footage: { sources: [], pending: uploads, narration: f!.narration !== false, transcribe: f!.transcribe !== false, texts },
     width: 1080,
     height: 1920,
@@ -406,6 +410,7 @@ export async function createMotionEpisode(
     captions: body.captions !== false,
     sfx: body.sfx !== false,
     music: body.music !== false,
+    fontChoice: readFontChoice(body.fontChoice),
     motion: { colors, images: [], ...(uploads.length ? { pending: uploads } : {}), narration: m.narration === true },
     width: vertical ? 1080 : 1920,
     height: vertical ? 1920 : 1080,
@@ -550,6 +555,7 @@ export async function createNormalEpisode(
     reverseViews: body.reverseViews !== false,
     setDressing: body.setDressing !== false,
     captions,
+    fontChoice: readFontChoice(body.fontChoice),
     sfx: body.sfx !== false,
     music: body.music !== false,
     short,

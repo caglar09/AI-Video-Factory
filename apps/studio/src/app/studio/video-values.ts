@@ -55,6 +55,9 @@ export function videoDefaults(project: StudioProject | undefined, characters: re
     preset,
     lang: project?.lang ?? "tr",
     voiceId: project?.voiceId ?? VOICES[0]!.id,
+    headingFont: "",
+    bodyFont: "",
+    captionLook: "",
     quality: "standard",
     limit: "",
     captions: true,
@@ -168,6 +171,16 @@ function topicBody(values: VideoValues, characters: readonly StudioCharacter[]) 
   };
 }
 
+/** Yazı tipi alanları yalnız seçilince gider: seçim yoksa gövde eskisiyle aynıdır. */
+function fontBody(values: VideoValues) {
+  const choice = {
+    ...(values.headingFont ? { heading: values.headingFont } : {}),
+    ...(values.bodyFont ? { body: values.bodyFont } : {}),
+    ...(values.captionLook ? { captionLook: values.captionLook } : {}),
+  };
+  return Object.keys(choice).length ? { fontChoice: choice } : {};
+}
+
 /** `POST /api/episodes` gövdesi. Haklar onayı taslakta saklanmaz, gönderirken verilir. */
 export function videoBody(values: VideoValues, characters: readonly StudioCharacter[], project: string | undefined, rights = false) {
   const limit = limitOf(values.limit);
@@ -179,9 +192,9 @@ export function videoBody(values: VideoValues, characters: readonly StudioCharac
   };
   const sound = { captions: values.captions, music: values.music, sfx: values.sfx };
   switch (values.source) {
-    case "topic": return { ...shared, ...topicBody(values, characters) };
+    case "topic": return { ...shared, ...fontBody(values), ...topicBody(values, characters) };
     case "footage": return {
-      ...shared, ...sound, voiceId: values.voiceId,
+      ...shared, ...fontBody(values), ...sound, voiceId: values.voiceId,
       footage: { uploads: uploadsOf(values.files), sec: Number(values.sec), narration: values.footageNarration, transcribe: values.transcribe, texts: values.texts.split("\n") },
     };
     case "youtube": return {
@@ -189,7 +202,7 @@ export function videoBody(values: VideoValues, characters: readonly StudioCharac
       youtube: { url: values.url.trim(), count: Number(values.count), minSec: Number(values.minSec), maxSec: Number(values.maxSec), transcribe: values.transcribe, rights },
     };
     case "motion": return {
-      ...shared, ...sound, voiceId: values.voiceId,
+      ...shared, ...fontBody(values), ...sound, voiceId: values.voiceId,
       motion: { uploads: uploadsOf(values.filmFiles), sec: Number(values.sec), vertical: values.aspect === "9:16", colors: colorsOf(values.colors), narration: values.filmNarration },
     };
   }

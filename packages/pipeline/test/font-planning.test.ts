@@ -7,7 +7,7 @@ vi.mock("../src/font-resolver.ts", async (original) => {
   return { ...actual, resolveFont: vi.fn() };
 });
 vi.mock("@ys/core/woff-glyphs", () => ({ woffMetrics: vi.fn(() => ({ weight: 700, em: 0.5 })), missingWoffGlyphs: vi.fn(() => []) }));
-import { planFonts, fontLanguageSample, PLANNER_FONTS } from "../src/font-planning.ts";
+import { planFonts, fontLanguageSample, PLANNER_FONTS, readFontChoice } from "../src/font-planning.ts";
 import { resolveFont } from "../src/font-resolver.ts";
 import { missingWoffGlyphs, woffMetrics } from "@ys/core/woff-glyphs";
 
@@ -60,5 +60,17 @@ describe("font planning", () => {
     expect((await planFonts(store, "tr", undefined, inherited))?.heading).toBeUndefined();
     vi.mocked(store.get).mockRejectedValueOnce(new Error("read"));
     expect((await planFonts(store, "tr", undefined, inherited))?.heading).toBeUndefined();
+  });
+});
+
+describe("istekten gelen yazı tipi seçimi", () => {
+  it("yalnız katalog adlarını kabul eder ve kimlikle saklar", () => {
+    expect(readFontChoice(undefined)).toBeUndefined();
+    expect(readFontChoice(null)).toBeUndefined();
+    expect(readFontChoice({})).toBeUndefined();
+    expect(readFontChoice({ heading: "IBM Plex Sans", body: "ibm-plex-sans", captionLook: "bold" })).toEqual({ heading: "ibm-plex-sans", body: "ibm-plex-sans", captionLook: "bold" });
+    expect(() => readFontChoice({ heading: "https://evil.example/a.woff" })).toThrow("Katalogda");
+    expect(() => readFontChoice({ captionLook: "neon" })).toThrow("geçersiz");
+    expect(() => readFontChoice("inter")).toThrow("geçersiz");
   });
 });
