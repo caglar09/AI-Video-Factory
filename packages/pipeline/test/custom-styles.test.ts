@@ -62,6 +62,20 @@ describe("reference normalization and analysis", () => {
   const saved = await saveCustomStyle(store, a.recipe, a.referenceKey);
   expect((await loadCustomStyle(store, saved.id))!.recipe).toEqual(RECIPE);
  });
+ it("writes one ledger row per paid model when the style analyst falls back", async () => {
+  const chain = (bad: string[]) => ((params: { options: { model: string } }) => (async function* () {
+    yield bad.includes(params.options.model)
+      ? { type: "result", subtype: "error_max_turns", errors: [], total_cost_usd: 0.11, duration_ms: 1 }
+      : { type: "result", subtype: "success", is_error: false, structured_output: RECIPE, total_cost_usd: 0.07, duration_ms: 5 };
+  })()) as unknown as QueryFn;
+  const models = { "style-analyst": "claude-opus-5-5" } as const, fallbacks = { "style-analyst": ["claude-haiku-5-5"] };
+  const ok = new InMemoryLedger();
+  await analyzeStyleReference(new MemStore(), ok, new Uint8Array([3]), { models, fallbacks, queryFn: chain(["claude-opus-5-5"]) });
+  const bad = new InMemoryLedger();
+  await expect(analyzeStyleReference(new MemStore(), bad, new Uint8Array([4]), { models, fallbacks, queryFn: chain(["claude-opus-5-5", "claude-haiku-5-5"]) })).rejects.toThrow(AgentError);
+  expect(ok.entries.map((e) => [e.providerId, e.estimateMicros])).toEqual([["claude:claude-opus-5-5", 110000], ["claude:claude-haiku-5-5", 70000]]);
+  expect(bad.entries.map((e) => [e.providerId, e.estimateMicros])).toEqual([["claude:claude-opus-5-5", 110000], ["claude:claude-haiku-5-5", 110000]]);
+ });
  it("records billed failures, clears the in-flight slot, and retries rather than caching errors", async () => {
   const store = new MemStore(), ledger = new InMemoryLedger();
   const queryFn = (() => (async function* () { yield { type: "result", subtype: "error_max_turns", errors: ["failed"], total_cost_usd: 0.03, duration_ms: 1 }; })()) as unknown as QueryFn;

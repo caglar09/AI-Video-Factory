@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
+import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, parseOpenAiChoice, resolveBareChatModel, type AgentRole, type ModelSettings } from "./models.ts";
 import { openaiUsable, type OpenAiProviderConfig } from "./openai-providers.ts";
 import type { Capability } from "./schemas.ts";
 
@@ -187,6 +187,20 @@ export function llmFallbacks(
   return out;
 }
 
+/**
+ * Etkin birincil belirlendikten sonra denenecek yedekler: birincil ile aynı model ve yinelenenler çıkar (kalıcı hatada aynı
+ * model yedek diye yeniden denenmez). Çalıştırıcı ve ekran özeti aynı listeyi bununla üretir.
+ */
+export function fallbackChain(primary: string, chain: readonly string[], providers: readonly OpenAiProviderConfig[] = []): string[] {
+  const seen = new Set([resolveBareChatModel(primary, providers)]);
+  return chain.filter((model) => {
+    const id = resolveBareChatModel(model, providers);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
 export interface MediaRouteOrder {
   /** Sağlayıcı kimlikleri; ilki birincil, gerisi yedek. */
   order: string[];
@@ -225,13 +239,14 @@ export function resolveRole(
   role: AgentRole,
   input: { jobModels?: ModelSettings; roleModels: ModelSettings; routing: RoutingSettings; openaiProviders?: readonly OpenAiProviderConfig[] },
 ): ResolvedRole {
-  const fallbacks = llmFallbacks(input.routing, input.openaiProviders)[role] ?? [];
+  const chain = llmFallbacks(input.routing, input.openaiProviders)[role] ?? [];
+  const resolved = (model: string, source: ModelSource): ResolvedRole => ({ role, model, source, fallbacks: fallbackChain(model, chain, input.openaiProviders) });
   const job = Object.hasOwn(input.jobModels ?? {}, role) ? input.jobModels![role] : undefined;
-  if (job) return { role, model: job, source: "job", fallbacks };
-  if (Object.hasOwn(input.roleModels, role)) return { role, model: input.roleModels[role]!, source: "role", fallbacks };
+  if (job) return resolved(job, "job");
+  if (Object.hasOwn(input.roleModels, role)) return resolved(input.roleModels[role]!, "role");
   const routed = routedModels(input.routing, {});
-  if (Object.hasOwn(routed, role)) return { role, model: routed[role]!, source: "task", fallbacks };
-  return { role, model: DEFAULT_TIER_MODEL[AGENT_ROLES[role]], source: "default", fallbacks };
+  if (Object.hasOwn(routed, role)) return resolved(routed[role]!, "task");
+  return resolved(DEFAULT_TIER_MODEL[AGENT_ROLES[role]], "default");
 }
 
 // ---------- Arayüz özeti (Stüdyo "Görev yönlendirme" ve araç adım şeridi) ----------
@@ -273,7 +288,9 @@ export function routingView(input: {
       );
       for (const result of resolved) {
         const effective = input.jobModels?.[result.role] ?? input.effectiveModels?.[result.role];
-        if (effective) result.model = effective;
+        if (!effective) continue;
+        result.model = effective;
+        result.fallbacks = fallbackChain(effective, llmFallbacks(input.routing, input.openaiProviders)[result.role] ?? [], input.openaiProviders);
       }
       const first = resolved[0]!;
       const mixed = resolved.some((r) => r.model !== first.model);

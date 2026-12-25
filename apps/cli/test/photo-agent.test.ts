@@ -34,4 +34,15 @@ describe("photo prompt agent wiring", () => {
       expect.objectContaining({ providerId: "claude:?", estimateMicros: 1_000, requestHash: "photo:work-1:prompt:5" }),
     ]);
   });
+
+  it("writes one row per paid model of a fallback chain", async () => {
+    const ledger = new InMemoryLedger();
+    const deps = await photoAgentDependencies(new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-agent-chain-"))), ledger, "work-9", vi.fn());
+    const spent = [{ model: "claude-a", costUsd: 0.11 }, { model: "claude-b", costUsd: 0.07 }];
+    await deps.onAgentResult({ data: {} as never, name: "x", model: "claude-b", costUsd: 0.18, durationMs: 4, spent } as never);
+    await deps.onAgentFailure({ message: "failed", costUsd: 0.18, model: "claude-b", spent } as never);
+    expect(ledger.entries.map((e) => [e.providerId, e.estimateMicros])).toEqual([
+      ["claude:claude-a", 110_000], ["claude:claude-b", 70_000], ["claude:claude-a", 110_000], ["claude:claude-b", 70_000],
+    ]);
+  });
 });

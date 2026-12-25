@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { AgentError, models, styleAnalyst, type AgentDeps } from "@ys/agents";
+import { AgentError, agentSpendOf, models, styleAnalyst, type AgentDeps } from "@ys/agents";
 import { LocalizedError, modelFor, msg, StyleRecipe, usd, type StyleRecipe as Recipe } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "@ys/media-gateway";
@@ -41,10 +41,12 @@ export async function analyzeStyleReference(store: AssetStore, ledger: CostLedge
     let result;
     try { result = await styleAnalyst({ data: bytes, mimeType: "image/jpeg" }, deps); }
     catch (e) {
-      await ledger.record({ at: new Date().toISOString(), stage: "style-reference", refId: "style-analyst", providerId: "claude:" + model, capability: "llm", estimateMicros: usd(e instanceof AgentError ? e.costUsd : 0), cacheHit: false, requestHash: key, error: e instanceof Error ? e.message : String(e) });
+      // Çalıştırıcı ödeme yapılan her hataya model dökümünü koyar; dökümü olmayan hata bedelsizdir.
+      const spent = (e instanceof AgentError ? e.spent : undefined) ?? [{ model, costUsd: 0 }];
+      for (const s of spent) await ledger.record({ at: new Date().toISOString(), stage: "style-reference", refId: "style-analyst", providerId: "claude:" + s.model, capability: "llm", estimateMicros: usd(s.costUsd), cacheHit: false, requestHash: key, error: e instanceof Error ? e.message : String(e) });
       throw e;
     }
-    await ledger.record({ at: new Date().toISOString(), stage: "style-reference", refId: "style-analyst", providerId: "claude:" + result.model, capability: "llm", estimateMicros: usd(result.costUsd), cacheHit: false, requestHash: key, durationMs: result.durationMs });
+    for (const s of agentSpendOf(result)) await ledger.record({ at: new Date().toISOString(), stage: "style-reference", refId: "style-analyst", providerId: "claude:" + s.model, capability: "llm", estimateMicros: usd(s.costUsd), cacheHit: false, requestHash: key, durationMs: result.durationMs });
     const out: StyleAnalysis = { recipe: result.data, referenceKey, costUsd: result.costUsd, cached: false };
     await putJson(store, key, out);
     return out;

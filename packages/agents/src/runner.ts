@@ -1,7 +1,7 @@
 import { agentAttemptObserver } from "./attempt-events.ts";
 import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSettings, failureDiagnostic, fallbackChain, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -17,11 +17,14 @@ import {
   type AgentDeps,
   type AgentImage,
   type AgentResult,
+  type AgentSpend,
 } from "./structured.ts";
 
 export {
   AgentError,
+  agentSpendOf,
   toOutputSchema,
+  type AgentSpend,
   type AgentCall,
   type AgentDeps,
   type AgentEvent,
@@ -136,26 +139,48 @@ async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Prom
       previous?.(event);
     } };
   }
-  const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
+  const chain = call.modelOverride ? [] : fallbackChain(
+    modelFor(call.name, call.model, deps.models),
+    deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? [],
+    deps.openaiProviders,
+  );
+  // Düşen modellerin gideri: yedek başarılı olsa da hepsi düşse de toplamda ve model dökümünde kalır.
+  const spent: AgentSpend[] = [];
   try {
-    return await runStructuredWithRetries(call, deps, chain[0]);
+    return await runStructuredWithRetries(call, deps, spent, chain[0]);
   } catch (first) {
-    if (call.signal?.aborted) throw first;
+    if (call.signal?.aborted) throw withSpent(first, call.name, spent);
     let last = first;
     for (const [index, model] of chain.entries()) {
       deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model}): ${trText(safeErrorText(last))}`);
       try {
-        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps, chain[index + 1]);
+        const res = await runStructuredWithRetries({ ...call, modelOverride: model }, deps, spent, chain[index + 1]);
+        if (!spent.length) return res;
+        const all = [...spent, { agent: call.name, model: res.model, costUsd: res.costUsd }];
+        return { ...res, costUsd: total(all), spent: all };
       } catch (e) {
-        if (call.signal?.aborted) throw e;
+        if (call.signal?.aborted) throw withSpent(e, call.name, spent);
         last = e;
       }
     }
-    throw last;
+    throw withSpent(last, call.name, spent);
   }
 }
 
-async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, fallbackTo?: string): Promise<AgentResult<T>> {
+const total = (spent: readonly AgentSpend[]) => spent.reduce((sum, s) => sum + s.costUsd, 0);
+
+/**
+ * Ödeme yapılmışsa hata bütün gideri taşır. Son hata AgentError değilse (çökme, iptal nedeni) AgentError'a çevrilir:
+ * gideri okuyanlar yalnız onu tanır, iptal ise sinyalden anlaşılır.
+ */
+function withSpent(error: unknown, agent: string, spent: AgentSpend[]): unknown {
+  if (!spent.length) return error;
+  const known = error instanceof AgentError ? error : undefined;
+  const text = error instanceof LocalizedError ? error.text : error instanceof Error ? error.message : String(error);
+  return new AgentError(text, total(spent), known?.model ?? spent.at(-1)!.model, known?.agent ?? agent, known?.transient ?? false, known?.diagnostic ?? failureDiagnostic(error), spent);
+}
+
+async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, spent: AgentSpend[], fallbackTo?: string): Promise<AgentResult<T>> {
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
   for (let attempt = 0; ; attempt++) {
@@ -171,9 +196,9 @@ async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, 
       const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
       const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
       if (call.signal?.aborted || delay === undefined || !isTransientAgentFailure(e)) {
-        const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
-        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost - failedCost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
-        if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient, diagnostic);
+        const cost = e instanceof AgentError ? e.costUsd : 0;
+        if (failedCost + cost > 0) spent.push({ agent: call.name, model, costUsd: failedCost + cost });
+        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: cost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
         throw e;
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
