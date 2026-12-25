@@ -141,6 +141,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 - **Dil ve ses:**
   - **Dil:** Türkçe, İngilizce, İspanyolca, Brezilya Portekizcesi, Almanca, Fransızca, Arapça, Hintçe, Japonca ya da Endonezce.
   - **Anlatıcı sesi.** Sonradan video ekranındaki **Sesi değiştir** ile başka servis, model ve ses seçilir; uygulamadan önce kendi cümlenle örnek dinlenir. Çizimler ve çekimler durur, zamanlar yeni sese uyar; bitmiş videoda ses aynı videoda değişir (önceki video ve ses saklanır, yeni video sen onaylayınca render edilir) ya da istersen yeni sesle ayrı bir kopya açarsın. Seçilen servis başka biriyle değiştirilmez. CLI `episode voice <kimlik> <servis|auto> [--voice <ad>] [--copy]`.
+  - **Yazı tipleri.** Planlayıcı, Google Fonts kataloğundan bir başlık ve bir altyazı yazı tipi seçer; videonun harfleri denetlenir ve dosya bir kez indirilir, seri aynı yazı tiplerini sürdürür. Dilerseniz siz seçin: **Değiştir**, örnek cümleli ve aramalı bir pencere açar; başlık ve altyazı ayrı seçilir, altyazı düz ya da kalın olur. Önizleme ve Bitti ekranları yazı tiplerini ve neden seçildiklerini gösterir ve değiştirmenize izin verir; ses ve çizimler aynı kalır, bitmiş video yalnız siz isteyince yeniden çıkar. Konuşma balonları, harita adları ve ekranlara çizilen yazılar kendi yazı tipinde kalır; kapak görseli de çıkarıldığı yazı tipinde kalır.
   - **Düşen değişiklik önizlemeyi götürmez.** Yeni taslak hazır olana kadar Önizleme durağı son çalışan taslağı oynatır; **Yeniden dene** ya da **Vazgeç** (önceki taslağa ya da videoya dönülür; üretim başlamaz, harcanan ücret geri gelmez) sunar. CLI `episode discard-change <kimlik>`.
   - **Önceki videolar saklanır.** Her render ve Short `.data/episodes/<kimlik>/renders/` altında kendi klasörüne yazılır; önceki taslaklar sürüm olarak kaydedilir (son 10, ayrıca en çok 3 sabitlenmiş sürüm ve her sesin en yeni sürümü). Video silinene dek diskte yer kaplar. Önizleme ve Bitti duraklarındaki **Sesler**, **Sürümler** ve **Videolar** sekmelerinde hazır sesi kendi eski taslağıyla dinleyip TTS çağırmadan kullanabilir, sürümü izleyip geri dönebilir, en çok üçünü sabitleyebilir, eski MP4 ve Shortları izleyip indirebilirsin. Eskimiş ses nedeni ile gösterilir; silinmiş dosya belirtilir. CLI ve MCP bitmiş videoyu yerinde değiştirir, kopya ayrı seçilir.
 - **Süre:** 1, 3, 5 ya da 10 dakika, varsayılan 1; *Gelişmiş* altında 1–20 arası herhangi bir süre.
@@ -219,6 +220,7 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 | `--with` | Virgülle ayrılmış karakter bankası kimlikleri. |
 | `--series` | Seri adı. |
 | `--vertical` | 9:16 bölüm üretir. |
+| `--heading-font`, `--caption-font`, `--caption-look plain\|bold` | Katalog adıyla yazı tipi; verilmezse planlayıcı seçer. |
 | `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing` | İlgili anahtarı kapatır. |
 | `--side-views` | Yürürken yandan görünümü açar. |
 | `--world` | Vektör bölümü 3D sahne olarak çizer. |
@@ -431,7 +433,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
   - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
   - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).
-  - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
+  - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`). Yazı tipi de buradan değişir (`fontChoice`: `heading`, `body`, `captionLook`; `episode_create`, `episode_create_footage` ve `episode_create_motion` da alır).
   - `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
   - `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.
   - `episode_get_image`: bölüme ait `still`, `preview`, `thumbnail`, `keyframe` veya `concept` görselini MCP image içeriği (base64 PNG/JPEG/WebP) olarak döner; anahtarı o bölümün önekleri/varlıklarıyla sınırlar ve boyut sınırı uygular.

@@ -141,6 +141,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - **Language and voice:**
   - **Language:** Turkish, English, Spanish, Brazilian Portuguese, German, French, Arabic, Hindi, Japanese or Indonesian.
   - **Narrator voice.** Later, **Change the voice** on the video screen picks another service, model and voice and plays a sample made from your own sentence before you apply it. Drawings and shots stay and the timings follow the new voice; on a finished video it changes in place (the earlier video and voice are kept, and the new video is rendered only after you approve), or you can make a separate copy with the new voice. A chosen service is never swapped for another one. CLI `episode voice <id> <service|auto> [--voice <name>] [--copy]`.
+  - **Fonts.** The planner picks a heading and a caption font from the Google Fonts catalogue, checked for the video's letters and downloaded once; a series keeps them. Or choose yourself: **Change** opens a searchable picker with samples, separate heading and caption fonts and a plain or bold caption look. Preview and Done show the fonts and why they were picked and let you change them; voice and drawings stay, and a finished video is rendered again only when you ask. Speech bubbles, map labels and text drawn on screens keep their own fonts, and the cover image keeps the font it was made with.
   - **A change that fails keeps your preview.** Until the new draft is ready, the Preview stop plays the last working one and offers **Retry** or **Give up** (back to the previous draft or video; nothing is produced, spent money does not come back). CLI `episode discard-change <id>`.
   - **Earlier videos are kept.** Each render and Short goes to its own folder under `.data/episodes/<id>/renders/`, and earlier drafts are recorded as versions (the last 10, plus up to 3 pinned ones and the latest version of every voice). They take disk space until the video is deleted. Preview and Done have **Voices**, **Versions** and **Videos** tabs: listen to a saved voice with its original draft, switch without a TTS call, view or restore a version, pin up to three and watch or download kept MP4s and Shorts. A stale voice says why it cannot be used; a missing video says the file is gone. CLI and MCP change a finished video in place, with an explicit copy option.
 - **Length:** 1, 3, 5 or 10 minutes, 1 by default; any length from 1 to 20 under *Advanced*.
@@ -219,6 +220,7 @@ pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --m
 | `--with` | Character-bank IDs, comma-separated. |
 | `--series` | The series name. |
 | `--vertical` | Make a 9:16 episode. |
+| `--heading-font`, `--caption-font`, `--caption-look plain\|bold` | Fonts by catalogue name; left out, the planner picks. |
 | `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing` | Turn off the matching switch. |
 | `--side-views` | Turn on side views while walking. |
 | `--world` | Draw a vector episode as a 3D scene. |
@@ -431,7 +433,7 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
   - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
   - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).
-  - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
+  - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`) or change fonts (`fontChoice`: `heading`, `body`, `captionLook`; `episode_create`, `episode_create_footage` and `episode_create_motion` take it too).
   - `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
   - `episode_cancel`: cancel a running CLI job started by this MCP server.
   - `episode_get_image`: return a `still`, `preview`, `thumbnail`, `keyframe`, or `concept` image as MCP image content (base64 PNG/JPEG/WebP), strictly validated to that episode's prefixes/assets and capped by size.
