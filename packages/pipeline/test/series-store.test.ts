@@ -210,9 +210,9 @@ describe("seri kaydı", () => {
     broke.mockRestore();
     // Kilit bırakılamasa da yazılan kayıt döner.
     const real = h.store.compareAndSwap.bind(h.store);
-    const stuck = vi.spyOn(h.store, "compareAndSwap").mockImplementation(async (k, previous, next, type) => {
+    const stuck = vi.spyOn(h.store, "compareAndSwap").mockImplementation(async (k, previous, next) => {
       if (k === "series/.lock" && new TextDecoder().decode(next) === "null") throw new Error("release");
-      return real(k, previous, next, type);
+      return real(k, previous, next);
     });
     expect((await updateSeries(made.id, { lang: "de" }, ctx())).lang).toBe("de");
     stuck.mockRestore();
