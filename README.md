@@ -191,6 +191,10 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 
 Vector mode uses no image or video API. The Studio shows an estimate before you start.
 
+Bulk deletion rechecks each job before deleting it: a job that has started or is awaiting approval is skipped with a reason. A waiting job can still be deleted individually after confirmation. CLI episode approvals and candidate selections are refused while the episode is running.
+
+When a paid request has an unknown result, an explicit `--retry-unknown` on `episode run`, `episode preview`, or `photo run` retries only items actually reached by that run. Rejected requests, unrelated items and items served from cache keep their protection.
+
 **From the CLI**
 
 ```sh

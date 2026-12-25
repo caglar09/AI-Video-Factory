@@ -525,7 +525,7 @@ pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --over
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
-pnpm ys episode run <id> --retry-unknown        # only after "no result … may have been charged": sends that paid request again (also `episode preview`, `photo run`); ask the user first
+pnpm ys episode run <id> --retry-unknown        # ask the user first; only reached items sent again lose their hold (also `episode preview`, `photo run`)
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
 pnpm ys episode discard-change <id>        # give up a change that has not reached the draft: back to the last working one, nothing is produced
@@ -622,7 +622,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job; picking one shows wh
 |---|---|
 | Studio page won't load / "Host not allowed" | Studio binds 127.0.0.1 and accepts only localhost, 127.0.0.1, [::1] or `YS_STUDIO_HOSTS`. Start with `pnpm studio` |
 | Status "Stalled" | A Media Studio work whose process died shows Stalled at once; an episode shows it after no heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
-| "no result (job …); it may have been charged, nothing was resent" | A paid video, picture or voice request was accepted but its result never came. It is held until the user asks: *Resume*, redrawing that item, MCP `episode_run`/`work_run`, or CLI `--retry-unknown`. Each sends a new paid request, so ask the user first |
+| "no result (job …); it may have been charged, nothing was resent" | A paid video, picture or voice request was accepted but its result never came. It is held until the user asks: *Resume*, redrawing that item, MCP `episode_run`/`work_run`, or CLI `--retry-unknown`. A retry may send a new paid request, so ask the user first. For `--retry-unknown`, unrelated, rejected and cached items keep their holds |
 | "A run is already active" / lock error | A live run holds the per-episode lock. Wait, cancel the job (Studio job cancel / `episode_cancel`), or if the owner is dead it is taken over; an unreadable lock file refuses runs (`err.lock.invalid`) |
 | Action refused with busy | Every state change is refused while a job runs; wait for it to end |
 | Render dies at X % | Chrome crash or memory: render retries once (half concurrency, or software GL); just run again and finished chunks resume. Stall of 5 min without progress is cancelled and retried |
