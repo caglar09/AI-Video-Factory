@@ -609,7 +609,12 @@ it("CLI decisions refuse a running episode and retain the latest saved progress"
   const state = base({ concept: { candidates: { c1: [{ key: "a", mimeType: "x" }] }, selected: {} } });
   await repo.save(state);
   const h = fakePipeline([state]);
+  await expect(episodeCommand(h.pipeline, "select", state.id, { pick: "c1=0" })).rejects.toThrow("depo gerekli");
+  await expect(episodeCommand(h.pipeline, "approve", state.id, { gate: "script" })).rejects.toThrow("depo gerekli");
+  await expect(episodeCommand(h.pipeline, "approve-cost", state.id, {})).rejects.toThrow("depo gerekli");
   const release = await acquireLock(store, state.id);
+  await expect(episodeCommand(h.pipeline, "approve", state.id, { gate: "script" }, store)).rejects.toThrow();
+  await expect(episodeCommand(h.pipeline, "approve-cost", state.id, {}, store)).rejects.toThrow();
   await expect(episodeCommand(h.pipeline, "select", state.id, { pick: "c1=0" }, store)).rejects.toThrow();
   state.done.voice = "new";
   await repo.save(state);
