@@ -8,7 +8,7 @@ import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
 import { recordIntentSource } from "./narration-intent.ts";
-import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
+import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, type AssetRef, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
 
 /*
@@ -659,6 +659,22 @@ export function voiceCopy(source: EpisodeState, next: VoiceSelection): EpisodeSt
   const at = new Date().toISOString();
   copy.approvals = { script: at, concept: at };
   return copy;
+}
+
+/**
+ * Kopyaya geçen planın çekim karelerini (`stills`) kopyanın klasörüne alır. Aşaması tamamlanmış sayıldığı için yeniden
+ * çıkarılmazlar; kaynağın dosyaları da kaynak video silinince gider. Dosyası olmayan kare atlanır.
+ */
+export async function copyStills(store: AssetStore, source: EpisodeState, copy: EpisodeState): Promise<void> {
+  const stills: Record<string, AssetRef> = {};
+  for (const [shotId, ref] of Object.entries(source.stills ?? {})) {
+    const bytes = await store.get(ref.key);
+    if (!bytes) continue;
+    const key = `assets/stills/${copy.id}/${ref.key.split("/").at(-1)}`;
+    await store.put(key, bytes, ref.mimeType);
+    stills[shotId] = { ...ref, key };
+  }
+  if (Object.keys(stills).length) copy.stills = stills;
 }
 
 // ---------------- kalite kapısında insan kararı ----------------

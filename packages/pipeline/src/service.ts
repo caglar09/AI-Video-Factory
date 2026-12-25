@@ -58,6 +58,7 @@ import {
   setShort,
   setVoice,
   voiceCopy,
+  copyStills,
   setWorld,
   type EpisodeRepo,
 } from "./actions.ts";
@@ -1325,7 +1326,10 @@ export async function dispatchEpisodeAction(
         if (started) await deps.startJob(id, "job.produce", ["episode", "run", id]);
         break;
       }
-      const copy = voiceCopy(await episodes.load(id), choice);
+      const source = await episodes.load(id);
+      const copy = voiceCopy(source, choice);
+      // Yalnız plan kopyaya geçtiyse (retime): yoksa resim aşaması kareleri kendisi çıkarır.
+      if (copy.retime !== undefined) await copyStills(deps.store, source, copy);
       const projectId = await resolveProjectId(deps.store, action.projectId);
       // Araştırma defteri bölüm başınadır: kopya senaryoyla birlikte kaynaklarını ve iddia kararlarını da taşır.
       await putJson(deps.store, researchKey(copy.id), await loadResearch(deps.store, id));
