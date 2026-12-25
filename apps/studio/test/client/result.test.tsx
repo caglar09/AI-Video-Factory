@@ -195,7 +195,7 @@ describe("3D model hâli", () => {
     expect(download.getAttribute("download")).toBe("tabure.glb");
     fireEvent.click(screen.getByRole("button", { name: tr("result.model.approve") }));
     expect(await screen.findByText(tr("result.model.approved"))).toBeTruthy();
-    expect(fetchMock).toHaveBeenCalledWith("/api/projects/evliya/works/work-1", expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "approve" }) }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects/evliya/works/work-1", expect.objectContaining({ method: "POST", body: JSON.stringify({ action: "approve", fileKey: model().key }) }));
     expect(router.refresh).toHaveBeenCalled();
   });
 
@@ -212,6 +212,15 @@ describe("3D model hâli", () => {
     expect(await screen.findByText(tr("result.action.failed"))).toBeTruthy();
     await act(async () => { fireEvent.click(rebuild); });
     expect(screen.getByText(tr("result.action.failed"))).toBeTruthy();
+  });
+
+  it("shows the server's sentence and refreshes when the model changed under the approval", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "3B model değişti" }, { status: 409 })));
+    router.refresh.mockClear();
+    renderIn(<ResultView data={model()} now={NOW} ask={false} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("result.model.approve") }));
+    expect(await screen.findByText("3B model değişti")).toBeTruthy();
+    expect(router.refresh).toHaveBeenCalled();
   });
 
   it("keeps the approve and rebuild buttons off while the model is still building", () => {

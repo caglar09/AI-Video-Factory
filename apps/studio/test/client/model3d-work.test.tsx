@@ -296,7 +296,9 @@ describe("Model3dWorkView", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url.startsWith("/api/assets/")) return new Response(new ArrayBuffer(8), { status: 200 });
       if (url === "/api/projects/p1/works/w1" && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { action: string };
+        const body = JSON.parse(String(init.body)) as { action: string; fileKey?: string };
+        // Onay ekrandaki GLB'yi adıyla söyler.
+        if (body.action === "approve") expect(body.fileKey).toBe(OUTPUT.fileKey);
         if (body.action === "approve") return json({ work: makeWork({ done: { plan: "t", build: "t", review: "t" }, waitingFor: undefined }), job: null });
         return json({ work: makeWork({ input: { prompt: "Oak chest" }, done: {}, waitingFor: undefined }), job: { status: "running" } });
       }
@@ -316,6 +318,28 @@ describe("Model3dWorkView", () => {
 
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.rebuild") })); });
     expect(screen.getByText(tr("model3d.working"))).toBeTruthy();
+  });
+
+  it("model değiştiği için reddedilen onayda güncel modeli gösterir; okunamazsa eldeki kalır", async () => {
+    vi.stubGlobal("ResizeObserver", threeMock.FakeResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const reads: Array<() => Response> = [
+      () => { throw new Error("offline"); },
+      () => json({ error: "yok" }, 404),
+      () => json({ work: makeWork({ input: { prompt: "Oak chest", model3dRecipe: RECIPE, model3dOutput: { ...OUTPUT, fileKey: "gallery/blobs/new.glb" } } }) }),
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/assets/")) return new Response(new ArrayBuffer(8), { status: 200 });
+      return init?.method === "POST" ? json({ error: "3B model değişti" }, 409) : reads.shift()!();
+    }));
+    renderIn(<Model3dWorkView initialWork={makeWork()} initialJob={null} />);
+    const href = () => screen.getByRole("link", { name: tr("model3d.download") }).getAttribute("href");
+    for (const expected of ["abc", "abc", "new"]) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.approve") })); });
+      expect(screen.getByRole("alert").textContent).toBe("3B model değişti");
+      expect(href()).toBe(`/api/assets/gallery/blobs/${expected}.glb`);
+    }
   });
 
   it("çalışan işi yoklar, hata/onay hatalarını gösterir ve çıktı yokken yeniden üret düğmesi sunar", async () => {

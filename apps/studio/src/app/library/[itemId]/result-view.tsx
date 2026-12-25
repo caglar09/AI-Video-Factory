@@ -99,11 +99,13 @@ function PromptBox({ prompt }: { prompt: NonNullable<ResultData["prompt"]> }) {
   );
 }
 
-async function post(work: { projectId: string; id: string }, action: "approve" | "rebuild"): Promise<boolean> {
+/** Başarıda boş döner; reddedilirse sunucunun cümlesi (yoksa boş metin). */
+async function post(work: { projectId: string; id: string }, body: { action: "approve"; fileKey: string } | { action: "rebuild" }): Promise<string | undefined> {
   const response = await fetch(`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}`, {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
-  return response.ok;
+  if (response.ok) return undefined;
+  return ((await response.json().catch(() => ({}))) as { error?: string }).error ?? "";
 }
 
 /**
@@ -133,9 +135,11 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
   const run = async (action: "approve" | "rebuild") => {
     setBusy(action);
     setNote("");
-    const ok = await post(data.work!, action).catch(() => false);
+    // Onay ekranda görülen GLB'yi adıyla söyler: model değiştiyse sunucu reddeder.
+    const failure = await post(data.work!, action === "approve" ? { action, fileKey: data.key } : { action }).catch(() => "");
     setBusy("");
-    if (!ok) { setNote(t("result.action.failed")); return; }
+    // Reddedilse de sayfa yenilenir: eskimiş onay düğmesi kalmaz.
+    if (failure !== undefined) { setNote(failure || t("result.action.failed")); router.refresh(); return; }
     setNote(t(action === "approve" ? "result.model.approved" : "result.action.rebuilding"));
     router.refresh();
   };

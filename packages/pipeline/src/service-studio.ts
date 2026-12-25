@@ -64,7 +64,7 @@ import { reopenGameAssetItems } from "./game-asset.ts";
 import { approvalFor, seenCost, type SeenCost } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
-import { Model3dWorkModule } from "./model3d.ts";
+import { checkedModel3dOutput } from "./model3d.ts";
 import { rasterizeSvg } from "./reference.ts";
 import { loadStyleSamples, type StyleSample } from "./samples.ts";
 import { sameSeries } from "./series.ts";
@@ -88,7 +88,6 @@ import {
   listGallery,
   ProjectRepo,
   queryGallery,
-  runWork,
   workStatus,
   type GalleryPage,
   type WorkState,
@@ -767,7 +766,7 @@ function workModelChoice(
 }
 
 /** İş kaydını kilit altında yeniden okuyup değiştirir; önceki hâli geri alma için döner. */
-async function changeWork(store: AssetStore, projectId: string, workId: string, change: (work: WorkState) => void): Promise<{ before: WorkState; after: WorkState }> {
+async function changeWork(store: AssetStore, projectId: string, workId: string, change: (work: WorkState) => void | Promise<void>): Promise<{ before: WorkState; after: WorkState }> {
   const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`)
     .catch((error: Error) => { throw Object.assign(error, { ysHttpStatus: 409 }); });
   try {
@@ -775,7 +774,7 @@ async function changeWork(store: AssetStore, projectId: string, workId: string, 
     const work = await repo.getWork(projectId, workId);
     if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
     const before = structuredClone(work);
-    change(work);
+    await change(work);
     await repo.saveWork(work);
     return { before, after: structuredClone(work) };
   } finally {
@@ -1042,29 +1041,23 @@ export async function handleProjectWorkAction(
     }
 
     if (body.action === "approve") {
-      const output = Model3dBuildOutput.safeParse(current.input.model3dOutput);
-      const glbBytes = output.success ? await deps.store.get(output.data.fileKey) : null;
-      if (!glbBytes) {
-        throw Object.assign(new LocalizedError(msg("err.model3d.outputMissing")), { ysHttpStatus: 400 });
-      }
-      const { isValidGlb } = await import("./model3d-glb.ts");
-      if (!isValidGlb(glbBytes)) {
-        throw Object.assign(new LocalizedError(msg("err.model3d.outputInvalid")), { ysHttpStatus: 400 });
-      }
-
-      const previousApproval = current.approved.preview;
-      current.approved = { ...current.approved, preview: previousApproval ?? new Date().toISOString() };
-      await repo.saveWork(current);
-      try {
-        const updated = await runWork(deps.store, current, Model3dWorkModule({ store: deps.store }), { only: "review" });
-        return { work: updated, job: deps.getJob(workId) ?? null };
-      } catch (error) {
-        current.approved = { ...current.approved };
-        if (previousApproval === undefined) delete current.approved.preview;
-        else current.approved.preview = previousApproval;
-        await repo.saveWork(current);
-        throw error;
-      }
+      // Denetim ve yazım tek kilit altında, tek yazımda: arada başka biri yazamaz, eski nesne geri yazılmaz.
+      const { after } = await changeWork(deps.store, projectId, workId, async (work) => {
+        const stored = Model3dBuildOutput.safeParse(work.input.model3dOutput);
+        if (typeof body.fileKey === "string" && (!stored.success || stored.data.fileKey !== body.fileKey)) {
+          throw Object.assign(new LocalizedError(msg("err.model3d.changed")), { ysHttpStatus: 409 });
+        }
+        await checkedModel3dOutput(deps.store, work.input.model3dOutput);
+        const now = new Date().toISOString();
+        work.approved.preview ??= now;
+        work.done.review = now;
+        work.stats.review = (work.stats.review ?? 0) + 1;
+        delete work.waitingFor;
+        delete work.lastError;
+        delete work.stoppedAt;
+        appendWorkActivity(work, { at: now, stage: "review", level: "info", text: msg("log.model3d.approved") });
+      });
+      return { work: after, job: deps.getJob(workId) ?? null };
     }
 
     const written = await changeWork(deps.store, projectId, workId, (work) => {
