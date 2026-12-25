@@ -3186,10 +3186,13 @@ export function VectorScene({
   const vector = useMemo(() => withTalk(visualVector(visual, assets, fps)!, assets, speakers), [visual, assets, fps, speakers]);
   const dressing = visual.dressing;
   const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical), [vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical]);
-  const splitModels = useMemo(() => {
-    if (vector.dialogueLayout !== "split") return [];
-    const regions = dialogueRegions("split", width, height);
-    return splitPanelSpecs(vector, assets).map((panel, i) => {
+  const dialogueModels = useMemo(() => {
+    const layout = vector.dialogueLayout;
+    if (layout !== "split" && layout !== "card_speaker") return [];
+    const regions = dialogueRegions(layout, width, height);
+    const person = vector.layers.find((layer) => assets[layer.asset]?.kind === "character")?.asset;
+    const panels = layout === "split" ? splitPanelSpecs(vector, assets) : person ? [{ spec: { ...vector, dialogueLayout: "close" as const }, person }] : [];
+    return panels.map((panel, i) => {
       const box = regions.panels[i]!;
       return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, true) };
     });
@@ -3202,22 +3205,23 @@ export function VectorScene({
   const light = [...palette].sort((a, b) => lightness(b) - lightness(a))[0] ?? "#ffffff";
   // Yağmur ve kar odanın içine yağmaz (Ambience weatherIn).
   const weather = weatherIn(ambience, model.bg);
-  if (vector.dialogueLayout === "split") {
-    if (splitModels.length === 2) {
+  if (vector.dialogueLayout === "split" || vector.dialogueLayout === "card_speaker") {
+    const split = vector.dialogueLayout === "split";
+    if (dialogueModels.length === (split ? 2 : 1)) {
       const turn = turnAt(turns, ms);
       return (
         <AbsoluteFill style={{ overflow: "hidden", background: c0 }}>
-          {model.bg && <AbsoluteFill style={{ filter: "brightness(0.82)" }} dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(model.bg.svg, "slice"), `${visual.shotId}-split-bg-`) }} />}
-          {splitModels.map((panel, i) => {
+          {model.bg && <AbsoluteFill style={{ filter: split ? "brightness(0.82)" : "blur(14px) brightness(0.78)", transform: split ? undefined : "scale(1.04)" }} dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(model.bg.svg, "slice"), `${visual.shotId}-split-bg-`) }} />}
+          {dialogueModels.map((panel, i) => {
             const { box, model: local } = panel;
             const name = `${visual.shotId}-panel-${i}`;
             const p = shotFrame(local, { shotId: name, frame, fps, durationInFrames: visual.durationInFrames,
-              speech: { voiceOf, turn, lone: false, ...(height > width ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 }) },
+              speech: { voiceOf, turn, lone: !split && speakers.length === 1, ...(split ? (height > width ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 }) : {}) },
               width: box.w, height: box.h, insets, overlay: false });
             const active = turn && turnShare(turn, panel.person) > 0.5;
-            return <div key={panel.person} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden", boxSizing: "border-box", border: `3px solid ${c0}` }}>
+            return <div key={panel.person} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden", boxSizing: "border-box", border: split ? `3px solid ${c0}` : undefined }}>
               <ShotStage {...local} {...p} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} visual={{ ...visual, shotId: name }} {...{ lineStyle, grain, texture, paper, light, c0, c1, accent }} width={box.w} height={box.h} ambience={weather} />
-              {active && <div style={{ position: "absolute", inset: 0, border: `4px solid ${accent}`, pointerEvents: "none" }} />}
+              {split && active && <div style={{ position: "absolute", inset: 0, border: `4px solid ${accent}`, pointerEvents: "none" }} />}
             </div>;
           })}
         </AbsoluteFill>

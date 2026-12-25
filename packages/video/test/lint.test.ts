@@ -65,6 +65,12 @@ it("bölünmüş çekimi iki panelde ayrı denetler; aynı sahne konumları yüz
   expect(found.filter((i) => i.code === "face_cut")).toEqual([]);
 });
 
+it.each([[1080, 1920], [1920, 1080]])("kart ve konuşan çekimini kendi panelinde denetler (%s × %s)", (width, height) => {
+  const v = visual({ dialogueLayout: "card_speaker", background: "room", layers: [{ asset: "hero", x: 960, depth: 0.3 }] });
+  const found = lintShot(v, ASSETS, { width, height });
+  expect(found.filter((i) => i.code === "face_cut")).toEqual([]);
+});
+
 describe("denetim: kare kuralları", () => {
   it("panel sınırı verilince tamamen dışarıdaki yüz de kesilmiş sayılır", () => {
     expect(issues({ screen: { x: 500, y: 200, w: 200, h: 300 }, layers: [person({ face: { x: 100, y: 250, w: 100, h: 100 } })] })).toEqual([["face_cut", 0]]);

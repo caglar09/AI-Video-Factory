@@ -131,6 +131,10 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
         { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: true }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
     }
   }
+  if (visual.vector.dialogueLayout === "card_speaker" && !o.panel && visual.vector.layers.filter((layer) => assets[layer.asset]?.kind === "character").length === 1) {
+    const box = dialogueRegions("card_speaker", width, height).panels[0]!;
+    return lintShot({ ...visual, vector: { ...visual.vector, dialogueLayout: "close" } }, assets, { ...o, width: box.w, height: box.h, panel: true });
+  }
   const dur = visual.durationInFrames / fps;
   const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, Boolean(o.panel));
   const { spec, safe, placed } = model;
