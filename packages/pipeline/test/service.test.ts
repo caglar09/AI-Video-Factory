@@ -379,6 +379,34 @@ describe("@ys/pipeline/service edge cases", () => {
     ).rejects.toBe("non-error load failure");
   });
 
+  it("delete checks fresh records under the lock and releases it when refused", async () => {
+    const checkDeleteStatus = vi.fn();
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: async () => false, getJob: () => undefined as { status: string } | undefined, checkDeleteStatus };
+    await repo.save(makeState("ep-stopped", { stoppedAt: "t" }));
+    await deleteEpisodeById(deps, "ep-stopped");
+    expect(checkDeleteStatus).toHaveBeenCalledWith("draft");
+    await repo.save(makeState("ep-refused"));
+    await expect(deleteEpisodeById({ ...deps, checkDeleteStatus: () => { throw new Error("refused"); } }, "ep-refused")).rejects.toThrow("refused");
+    await deleteEpisodeById(deps, "ep-refused");
+
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Checks");
+    const stopped = await projects.createWork(project.id, "photo", { prompt: "a" });
+    stopped.stoppedAt = "t";
+    await projects.saveWork(stopped);
+    checkDeleteStatus.mockClear();
+    await deleteWorkById(deps, project.id, stopped.id);
+    expect(checkDeleteStatus).toHaveBeenCalledWith("draft");
+    const missing = await projects.createWork(project.id, "photo", { prompt: "b" });
+    const getWork = vi.spyOn(ProjectRepo.prototype, "getWork");
+    getWork.mockResolvedValueOnce(missing).mockResolvedValueOnce(null);
+    await expect(deleteWorkById(deps, project.id, missing.id)).rejects.toMatchObject({ ysHttpStatus: 404 });
+    getWork.mockRestore();
+    const getJob = vi.fn().mockReturnValueOnce(undefined).mockReturnValue({ status: "running" });
+    await expect(deleteWorkById({ ...deps, getJob }, project.id, missing.id)).rejects.toMatchObject({ text: { key: "api.busy" } });
+    expect(await projects.getWork(project.id, missing.id)).not.toBeNull();
+  });
+
   it("deleteWorkById: iş kaydını siler; video işinde bölümü de, çalışan işi reddeder", async () => {
     const projects = new ProjectRepo(store);
     const project = await projects.create("Sil");

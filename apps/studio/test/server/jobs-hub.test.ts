@@ -411,6 +411,18 @@ describe("jobs hub", () => {
     expect(await projects.getWork(project.id, second.id)).not.toBeNull();
   });
 
+  it("bulk deletion reports an episode that starts before its lock is acquired", async () => {
+    const episode = { id: "ep-race", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState;
+    const episodes = server.repo();
+    await episodes.save(episode);
+    const running = { ...episode, stats: { style: { startedAt: new Date(NOW).toISOString() } } } as EpisodeState;
+    const load = vi.spyOn(episodes, "load").mockResolvedValueOnce(episode).mockResolvedValueOnce(running);
+    const results = await hubLib.deleteHubItems("tr", [{ id: episode.id }]);
+    expect(results[0]).toMatchObject({ ok: false, error: expect.stringContaining("önce") });
+    load.mockRestore();
+    expect(await episodes.load(episode.id)).toBeDefined();
+  });
+
   it("bulk deletion preserves a bank job restarted after the list was read", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     lastChild().emit("close", 1);
