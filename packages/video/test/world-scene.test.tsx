@@ -121,6 +121,17 @@ describe("3D sahne kurgusu (worldSetup, worldFrame)", () => {
     expect(worldSetup(empty.model, "s1-sh1").move.pivot[2]).toBeLessThan(0);
   });
 
+  it("büyük başta etiketin bağlandığı kafa tepesi saçın hizasındadır", () => {
+    const assets = { ...ASSETS, robo: asset("robo", "character", rig("#777777"), 400, 800, { proportion: "bigHead", check: { kind: "character", name: "Bolt", recognizable: 9, passed: true } }) };
+    const v = visual({ layers: [{ asset: "robo", x: 960, depth: 0.9 }], texts: [{ text: "Bolt", x: 960, y: 300, style: "label" }] });
+    const model = shotModel(v.vector!, assets, "outline", 1920, 1080, false, 10);
+    const frame = shotFrame(model, { shotId: v.shotId, frame: 0, fps: 30, durationInFrames: 300, width: 1920, height: 1080, insets: false, overlay: false });
+    const setup = { ...worldSetup(model, v.shotId), move: { kind: "truck" as const, amount: 0.4, pivot: [0, 1, -5] as const } };
+    const w = worldFrame(setup, { ...model, drawnAt: frame.drawnAt, motions: frame.motions, k: 1, p: 1, dur: 10, shotId: v.shotId });
+    const label = frame.texts[0]!;
+    expect(w.text(label).x).not.toBeCloseTo(label.x, 3);
+  });
+
   it("kafaya bağlı etiket ve balon kişiyle kayar; bilgi kartı ve uzaktaki yazı yerinde", () => {
     const { v, model } = modelOf(SHOT);
     const setup = { ...worldSetup(model, "s1-sh1"), move: { kind: "truck" as const, amount: 0.4, pivot: [0, 1, -5] as const } };

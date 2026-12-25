@@ -75,5 +75,6 @@ export const STYLE_PREVIEWS: Record<string, string> = {
   "webtoon": "d33f26cb60ee",
   "ligne-claire": "f52bec62cd56",
   "rubber-hose": "9fc695eed88e",
-  "karagoz-shadow": "d8d47541fbf1"
+  "karagoz-shadow": "d8d47541fbf1",
+  "office-comedy": "ffa78c489574"
 };

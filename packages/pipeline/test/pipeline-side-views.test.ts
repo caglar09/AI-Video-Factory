@@ -63,6 +63,15 @@ beforeEach(() => {
 });
 
 describe("yan görünüş", () => {
+  it("büyük başlı ön çizimin iskelet oranı yan çizime de yazılır", async () => {
+    const h = harness();
+    agents();
+    const state = stateWith(h);
+    h.store.putJsonSync(`${FRONT}.json`, { realHeight: 1.8, grounded: true, proportion: "bigHead" });
+    await sideViews(h, state);
+    expect(h.store.json("library/vector/character/front.side.svg.json")).toMatchObject({ proportion: "bigHead" });
+  });
+
   it("yürüyen karakter için ön çizime bakılarak çizilir, kapıda ön çizimle karşılaştırılır ve kütüphaneye yazılır", async () => {
     const h = harness();
     agents();

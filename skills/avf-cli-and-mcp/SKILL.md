@@ -13,7 +13,7 @@ pnpm install; cp .env.example .env
 pnpm ys doctor [--json] [--check-local]   # tools and effective settings, no secrets, no spend
 pnpm ys providers                          # active/skipped providers
 pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
-pnpm ys styles                             # 76 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
+pnpm ys styles                             # 77 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
 pnpm ys cost [--episode id]
 pnpm ys backup                             # .data/backups/<date>.tar.gz of records; no secrets.json/.env, no image/audio/video/3D files
 pnpm ys version

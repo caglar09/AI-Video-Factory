@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fontAlias, fontFamily, Timeline, TYPOGRAPHY_PAIRS, typographyForStyle } from "../src/index.ts";
 
 describe("episode typography", () => {
-  it.each([["flat-explainer", "clear"], ["warm-documentary", "editorial"], ["paper-cutout", "warm"], ["paper-poster", "poster"], ["blueprint", "technical"]])("selects %s deterministically", (pack, pair) => {
+  it.each([["flat-explainer", "clear"], ["warm-documentary", "editorial"], ["paper-cutout", "warm"], ["paper-poster", "poster"], ["office-comedy", "poster"], ["blueprint", "technical"]])("selects %s deterministically", (pack, pair) => {
     expect(typographyForStyle({ pack }, "tr")).toEqual({ pair });
     expect(typographyForStyle({ pack }, "en-US")).toEqual({ pair });
   });

@@ -1,5 +1,5 @@
 import { READABLE_SIDE } from "./rules.ts";
-import type { VectorAsset, VectorLayer, VectorShot } from "./vector.ts";
+import { rigFor, rigArm, type RigProportion, type VectorAsset, type VectorLayer, type VectorShot } from "./vector.ts";
 
 /**
  * Sahne fiziği: Claude katmanları derinlik ve ilişkilerle tarif eder, bu modül ayağın bastığı noktayı, perspektif
@@ -46,6 +46,7 @@ function readableHeight(h: number, aspect: number, minSide: number, fixes: strin
 
 export interface PlacedLayer {
   index: number;
+  proportion?: RigProportion;
   /** Alt-orta nokta ve boyut (px). */
   x: number;
   y: number;
@@ -290,8 +291,11 @@ export const WORK = {
 const working = (a: VectorLayer["anims"][number]) => (WORK.gestures as readonly string[]).includes(a.type);
 
 /** İş jestinde ellerin tuvaldeki bölgesi. */
-export function workZone(p: Pick<PlacedLayer, "x" | "y" | "width" | "height">): { l: number; r: number; t: number; b: number } {
-  return { l: p.x - p.width * WORK.half, r: p.x + p.width * WORK.half, t: p.y - p.height * WORK.high, b: p.y - p.height * WORK.low };
+export function workZone(p: Pick<PlacedLayer, "x" | "y" | "width" | "height"> & Partial<Pick<PlacedLayer, "proportion">>): { l: number; r: number; t: number; b: number } {
+  const rig = rigFor({ meta: { proportion: p.proportion } });
+  const high = p.proportion ? (rig.height - rig.pivots["arm-r"][1]) / rig.height : WORK.high;
+  const low = p.proportion ? (rig.height - rig.pivots["hand-r"][1]) / rig.height : WORK.low;
+  return { l: p.x - p.width * WORK.half, r: p.x + p.width * WORK.half, t: p.y - p.height * high, b: p.y - p.height * low };
 }
 
 /**
@@ -368,9 +372,18 @@ export interface WorkBoard {
 }
 
 /** Yazma bandını kesen, kişinin uzanabildiği panolar (z'ye bakmadan) ve panoya uzaklık. */
+const boardRig = (p: PlacedLayer) => {
+  const rig = rigFor({ meta: { proportion: p.proportion } });
+  const arm = rigArm(rig);
+  const low = p.proportion ? (rig.height - rig.pivots["arm-r"][1]) / rig.height : BOARD.low;
+  const high = p.proportion ? (rig.height - rig.pivots.eyes[1]) / rig.height : BOARD.high;
+  return { low, high, reach: p.proportion ? (arm.upper + arm.reach) / rig.height : BOARD.reach, at: p.proportion ? (low + high) / 2 : BOARD.at };
+};
+
 function boardsInReach(p: PlacedLayer, boards: readonly PlacedLayer[], reach: number): PlacedLayer[] {
-  const t = p.y - p.height * BOARD.high;
-  const b = p.y - p.height * BOARD.low;
+  const { high, low } = boardRig(p);
+  const t = p.y - p.height * high;
+  const b = p.y - p.height * low;
   return boards.filter((o) => o.heldBy === undefined && o.y - o.height < b && o.y > t && boardGap(p, o) <= reach).sort((x, y) => boardGap(p, x) - boardGap(p, y));
 }
 const boardGap = (p: PlacedLayer, o: PlacedLayer) => Math.max(0, Math.abs(o.x - p.x) - o.width / 2);
@@ -383,7 +396,7 @@ export function workBoard(p: PlacedLayer, boards: readonly PlacedLayer[]): WorkB
   const o = boardsInReach(
     p,
     boards.filter((o) => o.z < p.z),
-    p.height * BOARD.reach + p.width * BOARD.shoulder,
+    p.height * boardRig(p).reach + p.width * BOARD.shoulder,
   )[0];
   if (!o) return undefined;
   const inset = p.height * BOARD.inset;
@@ -392,7 +405,7 @@ export function workBoard(p: PlacedLayer, boards: readonly PlacedLayer[]): WorkB
   const r = o.x + o.width / 2;
   const x = boardGap(p, o) > 0 ? (side > 0 ? l + inset : r - inset) : p.x + side * (p.width * BOARD.shoulder + inset);
   const span = (lo: number, hi: number, v: number) => clamp(v, Math.min(lo + inset, (lo + hi) / 2), Math.max(hi - inset, (lo + hi) / 2));
-  return { pl: o, at: [span(l, r, x), span(o.y - o.height, o.y, p.y - p.height * BOARD.at)] };
+  return { pl: o, at: [span(l, r, x), span(o.y - o.height, o.y, p.y - p.height * boardRig(p).at)] };
 }
 
 /**
@@ -426,7 +439,7 @@ function toWork(spec: VectorShot, assets: Record<string, VectorAsset>, list: Pla
     const touching = workSurface(p, surfaces);
     const at = touching ?? surfaces.filter(({ pl, top }) => pl !== seat && top >= zone.t && top <= low && gap(pl) <= reach).sort((a, b) => gap(a.pl) - gap(b.pl))[0];
     if (!seat && !touching && layer(p).anims.some((a) => a.type === "writing")) {
-      const ready = boardsInReach(p, boards, p.height * BOARD.reach + p.width * BOARD.shoulder)[0];
+      const ready = boardsInReach(p, boards, p.height * boardRig(p).reach + p.width * BOARD.shoulder)[0];
       const far = boardsInReach(p, boards, reach)[0];
       const board = ready ?? (far && (!at || gap(far) < gap(at.pl)) ? far : undefined);
       if (board) {
@@ -491,7 +504,7 @@ function toKeys(spec: VectorShot, assets: Record<string, VectorAsset>, list: Pla
     const room = surfaceRoom(at.pl.width / 2, device.width);
     const x = clamp(p.x, at.pl.x - room, at.pl.x + room);
     // Yüz bandının altı (oturan render'da boyunun ~%9'u kadar iner): cihazın üstü bunun altında kalmalı.
-    const chin = p.y - p.height * 0.65 + (p.sitting ? p.height * 0.09 : 0);
+    const chin = p.y - p.height * (p.proportion ? 0.58 : 0.65) + (p.sitting ? p.height * (p.proportion ? 0.08125 : 0.09) : 0);
     if (Math.abs(x - device.x) < 1 || device.y - device.height < chin) continue;
     device.x = x;
     moved(device, KEYS.note);
@@ -536,9 +549,11 @@ function toPoint(spec: VectorShot, assets: Record<string, VectorAsset>, list: Pl
     // Omuzdan hedefin en yakın noktasına: yatayda omuzdan kenara, dikeyde kutunun omza en yakın yeri. Omzun yukarısındaki
     // hedefe yalnız yatayda yaklaşılır: altına geçen kişi kolunu dik kaldırıyordu (Android s25-sh1: 0,6 m robot duvardaki
     // belgenin altına yürüdü, sağ eli tuttuğu tarifi yüzünün önüne kaldırdı).
-    const [sx, sy] = [POINT_REACH.shoulder[0] * p.height, p.y - POINT_REACH.shoulder[1] * p.height];
+    const rig = rigFor({ meta: { proportion: p.proportion } });
+    const armSize = rigArm(rig);
+    const [sx, sy] = p.proportion ? [(rig.pivots["arm-r"][0] - rig.width / 2) / rig.height * p.height, p.y - (rig.height - rig.pivots["arm-r"][1]) / rig.height * p.height] : [POINT_REACH.shoulder[0] * p.height, p.y - POINT_REACH.shoulder[1] * p.height];
     const dy = Math.max(0, clamp(sy, t.y - t.height, t.y) - sy);
-    const arm = POINT_REACH.arm * POINT_REACH.fit * p.height;
+    const arm = (p.proportion ? (armSize.upper + armSize.reach + 30) / rig.height : POINT_REACH.arm) * POINT_REACH.fit * p.height;
     if (Math.hypot(Math.max(0, gap - sx), dy) <= arm) continue;
     // Kolun yetişeceği yatay uzaklık (hedef çok aşağıdaysa yanına close kadar yaklaşılır).
     const want = sx + Math.max(POINT_REACH.close * p.height, Math.sqrt(Math.max(0, arm * arm - dy * dy)));
@@ -750,7 +765,7 @@ export function resolveLayout(spec: VectorShot, assets: Record<string, VectorAss
       out = { index: i, x: layer.x, y: layer.y ?? floorY - 60, height: h, scale: 1, z: -10 + i * 0.01, sitting: false, grounded: false, fixes };
     }
     if (layer.z !== undefined) out.z = layer.z;
-    const result: PlacedLayer = { ...out, width: out.height * aspect };
+    const result: PlacedLayer = { ...out, width: out.height * aspect, ...(asset.kind === "character" && !asset.meta.figure && asset.meta.proportion ? { proportion: asset.meta.proportion } : {}) };
     placed.set(i, result);
     resolving.delete(i);
     return result;
@@ -826,10 +841,10 @@ export function resolveLayout(spec: VectorShot, assets: Record<string, VectorAss
     const covers = (x: number) =>
       behind.some((q) => {
         // Yüz bandı kutunun üstünden %10–%30 aşağıda; öndekinin gövdesi kutu genişliğinin ortadaki %60'ı.
-        const faceTop = q.y - q.height * 0.9;
-        const faceBottom = q.y - q.height * 0.7;
-        const vertical = front.y - front.height * 0.9 < faceBottom && front.y > faceTop;
-        return vertical && Math.abs(x - q.x) < front.width * 0.3 + q.width * 0.18;
+        const faceTop = q.y - q.height * (q.proportion ? 0.975 : 0.9);
+        const faceBottom = q.y - q.height * (q.proportion ? 0.58 : 0.7);
+        const vertical = front.y - front.height * (front.proportion ? 0.975 : 0.9) < faceBottom && front.y > faceTop;
+        return vertical && Math.abs(x - q.x) < front.width * (front.proportion ? 0.45 : 0.3) + q.width * (q.proportion ? 0.35 : 0.18);
       });
     if (!covers(front.x)) continue;
     const half = front.width / 2;
@@ -845,8 +860,8 @@ export function resolveLayout(spec: VectorShot, assets: Record<string, VectorAss
   // yüzünü örtüyordu, "monitörün üstünden bakıyor"). Nesne yüzeyde yüzü açan en yakın yere kayar; yüzeyde yer yoksa
   // ayaktaki kişi kenara çekilir. Oturan kişi render'da biraz aşağı iner (SIT_DROP, boyunun ~%9'u).
   const faceHidden = (o: Pick<PlacedLayer, "x" | "y" | "width" | "height">, q: PlacedLayer) => {
-    const drop = q.sitting ? q.height * 0.09 : 0;
-    return o.y - o.height < q.y - q.height * 0.65 + drop && o.y > q.y - q.height * 0.9 + drop && Math.abs(o.x - q.x) < o.width / 2 + q.width * 0.18;
+    const drop = q.sitting ? q.height * (q.proportion ? 0.08125 : 0.09) : 0;
+    return o.y - o.height < q.y - q.height * (q.proportion ? 0.58 : 0.65) + drop && o.y > q.y - q.height * (q.proportion ? 0.975 : 0.9) + drop && Math.abs(o.x - q.x) < o.width / 2 + q.width * (q.proportion ? 0.35 : 0.18);
   };
   const nearest = (from: number, ok: (x: number) => boolean, lo: number, hi: number) =>
     Array.from({ length: 80 }, (_, n) => from + (n % 2 ? 1 : -1) * 20 * Math.ceil((n + 1) / 2)).find((x) => x >= lo && x <= hi && ok(x));
@@ -920,7 +935,7 @@ export function resolveLayout(spec: VectorShot, assets: Record<string, VectorAss
     }
     for (const o of front.filter((o) => faceHidden(o, q))) {
       // Yüz bandının altı (oturan render'da boyunun ~%9'u kadar iner).
-      const h = o.y - (q.y - q.height * 0.65 + q.height * 0.09);
+      const h = o.y - (q.y - q.height * (q.proportion ? 0.58 : 0.65) + q.height * (q.proportion ? 0.08125 : 0.09));
       if (h < o.height * (1 - FURNITURE.lower)) continue;
       const shift = (o.height - h) * (tableTop(assets[spec.layers[o.index]!.asset]!.meta) ?? 1);
       o.width *= h / o.height;

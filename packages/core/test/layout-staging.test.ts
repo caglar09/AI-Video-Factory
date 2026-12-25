@@ -25,6 +25,42 @@ const by = (placed: ReturnType<typeof resolveLayout>, i: number) => placed.find(
 const typing = [{ type: "typing" }];
 
 describe("sahne fiziği: iş başına geçme", () => {
+  it("büyük başta iş alanı ve pano hedefi yeni omuz ve göz hizasını kullanır", () => {
+    const person = { index: 0, x: 1000, y: 1000, width: 400, height: 800, scale: 1, z: 1, sitting: false, grounded: true, fixes: [], proportion: "bigHead" as const };
+    expect(workZone(person)).toEqual({ l: 880, r: 1120, t: 565, b: 700 });
+    const board = { index: 1, x: 1150, y: 800, width: 200, height: 500, scale: 1, z: 0, sitting: false, grounded: true, fixes: [] };
+    expect(workBoard(person, [board])!.at[1]).toBe(477.5);
+  });
+  describe("büyük baş yerleşimi", () => {
+    const big = { ...assets, a: asset("a", "character", { proportion: "bigHead" }, 400, 800), b: asset("b", "character", { proportion: "bigHead" }, 400, 800), laptop: asset("laptop", "prop", { realHeight: 0.08 }, 400, 300), stand: asset("stand", "prop", { realHeight: 0.9, grounded: true }, 800, 500) };
+    const at = (layers: unknown[]) => resolveLayout(VectorShot.parse({ layers }), big);
+
+    it("öndeki büyük başlı kişi arkadakinin yüzünü örtmez", () => {
+      const placed = at([{ asset: "a", x: 960, depth: 0.6 }, { asset: "b", x: 960, depth: 0.1 }]);
+      expect(by(placed, 1).x).not.toBe(960);
+    });
+
+    it("uzaktaki hedefi gösteren büyük başlı kişi kısa kolu yetişene dek yürür", () => {
+      const placed = at([{ asset: "a", x: 300, depth: 0.3, anims: [{ type: "point", target: 1 }] }, { asset: "board", x: 1500, y: 600, height: 300 }]);
+      expect(by(placed, 0).x).toBeGreaterThan(300);
+    });
+
+    it("oturan büyük başlının klavyesi önüne kayar", () => {
+      const placed = at([{ asset: "desk", x: 960, depth: 0.2 }, { asset: "chair", x: 800, depth: 0.3 }, { asset: "a", x: 800, on: 1, anims: [{ type: "sit" }, { type: "typing" }] }, { asset: "laptop", x: 1100, on: 0 }]);
+      expect(by(placed, 3).x).toBeLessThan(1100);
+    });
+
+    it("masadaki nesne büyük yüzü açacak yere kayar", () => {
+      const placed = at([{ asset: "a", x: 960, depth: 0.2 }, { asset: "desk", x: 960, depth: 0.4 }, { asset: "cabinet", x: 960, on: 1 }]);
+      expect(by(placed, 2).x).not.toBe(960);
+    });
+
+    it("oturan büyük başlının yüzünü kapatan eşya alçalır", () => {
+      const placed = at([{ asset: "chair", x: 960, depth: 0.1 }, { asset: "a", x: 960, on: 0, anims: [{ type: "sit" }] }, { asset: "stand", x: 960, depth: 0 }]);
+      expect(by(placed, 2).fixes).toContain(FURNITURE.lowered);
+    });
+  });
+
   // Derinlik 0,3: ölçek 0,85, ayak y 951; kişi 578 px boy, 289 px genişlik. Masa 255 px boy, 510 px genişlik.
   it("ellerin bölgesi gövdenin ortasında, ayaktan boyun %38–%62'si; iş yüzeyi üstü el hizasında bir masa", () => {
     const z = workZone({ x: 1000, y: 1000, width: 200, height: 500 });
