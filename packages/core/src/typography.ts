@@ -2,6 +2,32 @@ import { z } from "zod";
 
 export const Typography = z.object({ pair: z.enum(["clear", "editorial", "warm", "poster", "technical"]) });
 export type Typography = z.infer<typeof Typography>;
+
+export const FontChoice = z.object({
+  heading: z.string().min(1).max(120).optional(),
+  body: z.string().min(1).max(120).optional(),
+  captionLook: z.enum(["plain", "bold"]).optional(),
+});
+export type FontChoice = z.infer<typeof FontChoice>;
+
+const FontFile = z.string().regex(/^library\/fonts\/[a-z0-9-]+\/\d+\.\d+\.\d+\/[1-9]00\/latin(?:-ext)?\.woff$/);
+export const ResolvedFont = z.object({
+  id: z.string().regex(/^[a-z0-9-]+$/),
+  family: z.string().min(1).max(120),
+  version: z.string().regex(/^\d+\.\d+\.\d+$/),
+  weight: z.number().int().min(100).max(900).multipleOf(100),
+  generic: z.enum(["serif", "sans-serif", "monospace"]),
+  em: z.number().positive().max(4),
+  files: z.object({ latin: FontFile, "latin-ext": FontFile }),
+});
+export type ResolvedFont = z.infer<typeof ResolvedFont>;
+export const ResolvedTypography = z.object({
+  heading: ResolvedFont.optional(),
+  body: ResolvedFont.optional(),
+  reason: z.object({ heading: z.string().max(500), body: z.string().max(500) }),
+  captionLook: z.enum(["plain", "bold"]),
+});
+export type ResolvedTypography = z.infer<typeof ResolvedTypography>;
 export interface Typeface { id: string; family: string; weight: 600 | 700; generic: "sans-serif" | "serif" | "monospace" }
 export interface TypographyPair { heading: Typeface; body: Typeface }
 const sans: Typeface = { id: "ibm-plex-sans", family: "IBM Plex Sans", weight: 600, generic: "sans-serif" };

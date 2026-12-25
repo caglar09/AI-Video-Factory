@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fontAlias, fontFamily, Timeline, TYPOGRAPHY_PAIRS, typographyForStyle } from "../src/index.ts";
+import { FontChoice, fontAlias, fontFamily, ResolvedTypography, Timeline, TYPOGRAPHY_PAIRS, typographyForStyle } from "../src/index.ts";
 
 describe("episode typography", () => {
   it.each([["flat-explainer", "clear"], ["warm-documentary", "editorial"], ["paper-cutout", "warm"], ["paper-poster", "poster"], ["blueprint", "technical"]])("selects %s deterministically", (pack, pair) => {
@@ -13,7 +13,16 @@ describe("episode typography", () => {
   it("retains absent typography on old timelines and rejects unsupported pairs", () => {
     const old = { episodeId: "old", lang: "tr", durationInFrames: 90, visuals: [], audio: [] };
     expect(Timeline.parse(old).typography).toBeUndefined();
+    expect(Timeline.parse(old).fonts).toBeUndefined();
     expect(() => Timeline.parse({ ...old, typography: { pair: "external-font" } })).toThrow();
+  });
+  it("retains a pinned selection and rejects invalid font paths and caption looks", () => {
+    const face = { id: "abeezee", family: "ABeeZee", version: "5.3.1", weight: 400, generic: "sans-serif", em: 0.5, files: { latin: "library/fonts/abeezee/5.3.1/400/latin.woff", "latin-ext": "library/fonts/abeezee/5.3.1/400/latin-ext.woff" } };
+    const fonts = { heading: face, body: face, reason: { heading: "Belirgin.", body: "Okunaklı." }, captionLook: "bold" };
+    expect(ResolvedTypography.parse(fonts)).toEqual(fonts);
+    expect(FontChoice.parse({ heading: "abeezee", captionLook: "plain" })).toEqual({ heading: "abeezee", captionLook: "plain" });
+    expect(() => FontChoice.parse({ captionLook: "other" })).toThrow();
+    expect(() => ResolvedTypography.parse({ ...fonts, body: { ...face, files: { ...face.files, latin: "../secret" } } })).toThrow();
   });
   it("uses a matching, local extended-Latin and Latin fallback for each role", () => {
     const face = TYPOGRAPHY_PAIRS.editorial.heading;

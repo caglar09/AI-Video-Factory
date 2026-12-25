@@ -1,19 +1,9 @@
 import catalogue from "../../core/src/font-catalogue.json" with { type: "json" };
-import { TURKISH_FONT_SAMPLE } from "@ys/core/typography";
+import { TURKISH_FONT_SAMPLE, type ResolvedFont } from "@ys/core/typography";
 import { missingWoffGlyphs, woffMetrics } from "@ys/core/woff-glyphs";
 import type { AssetStore } from "@ys/storage";
 
 export type CatalogueFont = (typeof catalogue)[number];
-export interface ResolvedFont {
-  id: string;
-  family: string;
-  version: string;
-  weight: number;
-  generic: "serif" | "sans-serif" | "monospace";
-  em: number;
-  files: { latin: string; "latin-ext": string };
-}
-
 export const FONT_CATALOGUE: readonly CatalogueFont[] = catalogue;
 const MAX_FONT_BYTES = 2 * 1024 * 1024;
 const pending = new WeakMap<AssetStore, Map<string, Promise<ResolvedFont>>>();

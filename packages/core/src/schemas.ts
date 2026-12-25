@@ -3,7 +3,7 @@ import { Texture } from "./texture.ts";
 import { LineStyle, VectorAsset, VectorMood, VectorShot } from "./vector.ts";
 import { z } from "zod";
 import { ShotIntent } from "./intent.ts";
-import { Typography } from "./typography.ts";
+import { ResolvedTypography, Typography } from "./typography.ts";
 import { ArchiveCandidate } from "./archive.ts";
 import { MotionLook, MotionScene } from "./motion-film.ts";
 
@@ -208,6 +208,7 @@ export type TimelineOverlay = z.infer<typeof TimelineOverlay>;
 export const Timeline = z.object({
   /** Absent on older timelines: retain their original system-font rendering. */
   typography: Typography.optional(),
+  fonts: ResolvedTypography.optional(),
   episodeId: z.string(),
   lang: LanguageCode,
   fps: z.number().int().positive().default(30),
