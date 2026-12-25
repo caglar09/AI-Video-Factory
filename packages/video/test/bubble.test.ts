@@ -46,6 +46,15 @@ describe("konuşma balonunun yeri", () => {
     expect(bubbleAt("above-right", { x: 1800, y: 70, w: 100, h: 120 }, 200, 80, BOUNDS)).toEqual({ x: 1920 - BUBBLE.margin - 200, y: 60 + BUBBLE.margin, w: 200, h: 80 });
   });
 
+  it("şapka ya da sarık yüz kutusunun üstünde kalır: balon bütün başın üstüne çıkar, yanda göz hizasında kalır", () => {
+    const hat = { ...FACE, y: FACE.y - 100, h: FACE.h + 100 };
+    expect(bubbleAt("above-right", FACE, 200, 80, BOUNDS, hat)).toEqual({ x: 955, y: 94, w: 200, h: 80 });
+    expect(bubbleAt("right", FACE, 200, 80, BOUNDS, hat)).toEqual({ x: 1026, y: 256, w: 200, h: 80 });
+    // Üste sığmayan balon başlığa binerdi: yana geçer.
+    const tall = { ...FACE, y: FACE.y - 200, h: FACE.h + 200 };
+    expect(bubbleSide({ ...FACE, x: 300 }, 200, 80, { faces: [], texts: [] }, BOUNDS, { ...tall, x: 300 })).toBe("right");
+  });
+
   it("karenin ortasına bakan yan, başın üstü önce; yazıyı, yüzü ya da konuşanın kendi yüzünü örtecek yan seçilmez", () => {
     expect(bubbleSide({ ...FACE, x: 300 }, 200, 80, { faces: [], texts: [] }, BOUNDS)).toBe("above-right");
     expect(bubbleSide({ ...FACE, x: 1500 }, 200, 80, { faces: [], texts: [] }, BOUNDS)).toBe("above-left");

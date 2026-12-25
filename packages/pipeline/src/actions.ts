@@ -7,6 +7,7 @@ import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
+import { recordIntentSource } from "./narration-intent.ts";
 import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
 
@@ -287,6 +288,7 @@ export function editNarration(state: EpisodeState, sceneId: string, narration: s
   if (typeof narration !== "string" || !narration.trim() || narration.length > 20_000) throw new LocalizedError(msg("err.edit.invalid"));
   const text = narration.trim();
   if (scene.narration === text) return;
+  recordIntentSource(state, scene);
   scene.narration = text;
   // Footage kurgusunda vuruşun anlatımı da güncellenir (elle kurgu düzenlemesi ve "anlatım kazanır" kuralı onu okur).
   const beat = state.footagePlan?.beats.find((b) => b.id === sceneId);

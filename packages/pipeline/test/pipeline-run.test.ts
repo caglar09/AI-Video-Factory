@@ -992,6 +992,22 @@ describe("çekim aşaması (görsel model)", () => {
     expect(state.shots!.map((s) => s.sceneId)).toEqual(["s1", "s1"]);
   });
 
+  it("anlatımı elle değiştirilen sahnenin eski görsel tarifi casting'e ve yönetmene gitmez", async () => {
+    const h = harness();
+    onAgent("director", () => plan);
+    onAgent("castingDirector", () => structuredClone(CAST));
+    const script = { ...SCRIPT, scenes: [{ ...SCRIPT.scenes[0]!, narration: "Bambaşka bir olay anlatılıyor artık." }, SCRIPT.scenes[1]!] };
+    const intentSources = { s1: { narration: SCRIPT.scenes[0]!.narration, intent: SCRIPT.scenes[0]!.visualIntent } };
+    const id = await h.seed(makeState({}, { script, style: STYLE, intentSources, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
+    await h.pipeline.run(id, { only: "cast" });
+    await h.pipeline.run(id, { only: "shots" });
+    for (const name of ["castingDirector", "director"] as const) {
+      const sent = callsOf(name).at(-1)!.args[0] as typeof script;
+      expect(sent.scenes.map((s) => s.visualIntent)).toEqual(["", SCRIPT.scenes[1]!.visualIntent]);
+    }
+    expect((await h.load(id)).script!.scenes[0]!.visualIntent).toBe(SCRIPT.scenes[0]!.visualIntent);
+  });
+
   it("sesi yenilenen videoda yeniden planlamaz: yalnız süreler yeni sese kurulur, resimler ve klipler kalır", async () => {
     const h = harness();
     onAgent("director", () => plan);
@@ -1700,6 +1716,15 @@ describe("previewConcept", () => {
     expect(one.concept!.previews).toHaveLength(1);
   });
 
+  it("anlatımı değişmiş sahnede deneme karesi eski tarifi değil anlatımı gösterir", async () => {
+    const h = harness();
+    const intentSources = { s1: { narration: "Başka bir metin vardı burada.", intent: SCRIPT.scenes[0]!.visualIntent } };
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, intentSources, cast: { characters: [], locations: [] }, concept: { candidates: {}, selected: {} } }));
+    await h.pipeline.previewConcept(id, 1);
+    expect(h.gateway.requests[0]!.req.prompt).toContain(SCRIPT.scenes[0]!.narration);
+    expect(h.gateway.requests[0]!.req.prompt).not.toContain(SCRIPT.scenes[0]!.visualIntent);
+  });
+
   it("onaysız ücretli deneme karesi yapılmaz: iş bekler; yeni denemede eski soru silinir", async () => {
     const h = harness();
     const id = await h.seed(makeState({ budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } }));
@@ -1754,6 +1779,16 @@ describe("motionTrial (hareketi dene)", () => {
     expect(clip).toMatchObject({ providerId: "video:x", aspectRatio: "16:9" });
     expect(clip.prompt).toContain("kamera yavaş yaklaşsın");
     expect(h.gateway.requests.filter((r) => r.req.capability === "i2v")).toHaveLength(1);
+  });
+
+  it("anlatımı değişmiş sahnede denemenin karesi anlatımdan çizilir", async () => {
+    const h = harness();
+    const intentSources = { s1: { narration: "Başka bir metin vardı burada.", intent: SCRIPT.scenes[0]!.visualIntent } };
+    const id = await h.seed(makeState({ motionMode: "mixed" }, { script: SCRIPT, style: STYLE, intentSources, cast: { characters: [], locations: [] }, concept: { candidates: {}, selected: {} } }));
+    await h.pipeline.motionTrial(id);
+    const still = h.gateway.requests[0]!.req.prompt!;
+    expect(still).toContain(SCRIPT.scenes[0]!.narration);
+    expect(still).not.toContain(SCRIPT.scenes[0]!.visualIntent);
   });
 
   it("hareket notunda resim onayını klibe aktarmaz ve klibi ayrıca sorar", async () => {

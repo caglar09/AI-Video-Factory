@@ -75,7 +75,7 @@ describe("timeline: kenar durumlar", () => {
     ]);
     expect(tl.visuals[1]!.motion).toMatchObject({ type: "ken_burns", zoomFrom: 1.15, zoomTo: 1 });
     expect(tl.audio.map((a) => a.assetUrl)).toEqual(["a/voice/s1.mp3"]);
-    expect(tl.captions).toEqual([{ text: "merhaba", startMs: 0, endMs: 1000 }]);
+    expect(tl.captions).toEqual([{ text: "merhaba", startMs: 0, endMs: 1000, sceneStart: true }]);
     expect(tl.palette).toEqual([]);
     expect(tl.vectorAssets).toEqual({});
   });

@@ -94,33 +94,37 @@ export function bubbleSize(say: Pick<VectorSay, "text" | "kind">): { w: number; 
   return { w: (tw + 2 * BUBBLE.pad[0] * size) * k, h: (th + 2 * BUBBLE.pad[1] * size) * k, size, rows };
 }
 
-/** Yanın balon kutusu (kenarlara sığdırılmış) ve sığdırmanın kaydırdığı yol. */
-function placeAt(side: BubbleSide, face: Box, w: number, h: number, b: Bounds): { box: Box; drift: number } {
+/**
+ * Yanın balon kutusu (kenarlara sığdırılmış) ve sığdırmanın kaydırdığı yol. head: çizilen başın tamamı (sarık, şapka
+ * dahil); balon onun dışında durur, göz hizası ve kuyruk yüze göredir (25 Ara, Evliya Çelebi s2-sh2: balon yalnız yüz
+ * kutusuna bakıyordu, sarığın üstüne iniyordu).
+ */
+function placeAt(side: BubbleSide, face: Box, w: number, h: number, b: Bounds, head: Box): { box: Box; drift: number } {
   const { gap, margin } = BUBBLE;
   const x = side === "right" ? face.x + face.w + gap : side === "left" ? face.x - gap - w : side === "above-right" ? face.x + face.w * 0.55 : face.x + face.w * 0.45 - w;
   // Yanda: balonun altı göz hizasında (yüzün %30'u); üstte: başın gap kadar üstünde.
-  const y = side === "right" || side === "left" ? face.y + face.h * 0.3 - h : face.y - gap - h;
+  const y = side === "right" || side === "left" ? face.y + face.h * 0.3 - h : head.y - gap - h;
   const box = { x: clamp(x, b.left + margin, b.right - margin - w), y: clamp(y, b.top + margin, b.bottom - h), w, h };
   return { box, drift: Math.hypot(box.x - x, box.y - y) };
 }
 
 /** Balonun kutusu: yanın yerinde, kare sınırlarının içinde. */
-export function bubbleAt(side: BubbleSide, face: Box, w: number, h: number, b: Bounds): Box {
-  return placeAt(side, face, w, h, b).box;
+export function bubbleAt(side: BubbleSide, face: Box, w: number, h: number, b: Bounds, head: Box = face): Box {
+  return placeAt(side, face, w, h, b, head).box;
 }
 
 /**
- * Balonun yanı: konuşanın yüzünü, öteki yüzleri, yazıları ve öteki kişilerin üst gövdesini (işaret eden kol) en az
+ * Balonun yanı: konuşanın başını, öteki yüzleri, yazıları ve öteki kişilerin üst gövdesini (işaret eden kol) en az
  * örten; eşitlikte kenara en az itilen, sonra karenin ortasına bakan (kişi soldaysa balon sağında), sonra başın
  * üstündeki. Paylar örtülen şeyin alanına göre.
  */
-export function bubbleSide(face: Box, w: number, h: number, avoid: { faces: Box[]; texts: Box[]; bodies?: Box[]; props?: Box[] }, b: Bounds): BubbleSide {
+export function bubbleSide(face: Box, w: number, h: number, avoid: { faces: Box[]; texts: Box[]; bodies?: Box[]; props?: Box[] }, b: Bounds, head: Box = face): BubbleSide {
   const share = (box: Box, o: Box) => overlap(box, o) / Math.max(1, o.w * o.h);
   const inward: BubbleSide[] = face.x + face.w / 2 < (b.left + b.right) / 2 ? ["above-right", "right"] : ["above-left", "left"];
   const cost = (side: BubbleSide) => {
-    const { box, drift } = placeAt(side, face, w, h, b);
+    const { box, drift } = placeAt(side, face, w, h, b, head);
     const covered =
-      8 * share(box, face) +
+      8 * share(box, head) +
       avoid.faces.reduce((n, f) => n + 4 * share(box, f), 0) +
       avoid.texts.reduce((n, t) => n + 2 * share(box, t), 0) +
       // Elde tutulan, havadaki ya da anahtar nesne yazı gibi (28 Kas, Bulgaristan s3-sh3: düşünce balonu kaldırılan kimlik

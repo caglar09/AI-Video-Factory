@@ -1892,13 +1892,13 @@ export function jointSafe(
  * Yüzün iskelet tuvalindeki bölgesi (köşeler): ölçülen başın ortadaki %70'i, gözlerin üstünden (baş kutusunun üst %30'u
  * saç, şapka) çeneye kadar. Kamera (faceSafe) ve denetim (lint.ts) aynı bölgeye bakar. wide: başın bütün genişliği
  * (konuşma balonu ve kuyruğu; 6 Kas, Antik Mısır s5-sh3: dar yüzde göz ortadaki %70'in dışına taşıyordu, kuyruğun ucu
- * gözün üstüne iniyordu, "balon yüzü örtüyor").
+ * gözün üstüne iniyordu, "balon yüzü örtüyor"). whole: başın tepesinden (sarık, şapka; balon onu da örtmez).
  */
-export function faceCorners(asset: VectorAsset, wide = false): [number, number][] {
+export function faceCorners(asset: VectorAsset, wide = false, whole = false): [number, number][] {
   const { head, chin } = faceFor(asset);
   const x0 = head.x + head.w * (wide ? 0 : 0.15);
   const x1 = head.x + head.w * (wide ? 1 : 0.85);
-  const y0 = head.y + head.h * 0.3;
+  const y0 = head.y + (whole ? 0 : head.h * 0.3);
   const y1 = Math.max(chin[1], y0 + 1);
   return [
     [x0, y0],
@@ -3353,7 +3353,7 @@ export function shotModel(
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));
   const tops = (o: PlacedLayer) => workTopOf(o, safe[before.spec.layers[o.index]!.asset]);
   const writable = (o: PlacedLayer) => isWritable(before.spec.layers[o.index]!.asset, safe[before.spec.layers[o.index]!.asset]);
-  const after = stageAfter(before.spec, framing, safe, (i) => focusOf(before.spec, framing, i, (j) => safe[before.spec.layers[j]!.asset]?.kind, tops, writable).aim !== undefined);
+  const after = stageAfter(before.spec, framing, safe, (i) => focusOf(before.spec, framing, i, (j) => safe[before.spec.layers[j]!.asset]?.kind, tops, writable).aim !== undefined, dur);
   const spec = after.spec;
   const problems = [...bubbled.problems, ...before.problems, ...after.problems];
   const bg = spec.background ? safe[spec.background] : undefined;
@@ -3719,11 +3719,14 @@ function textsAt(model: ShotModel, shotId: string, heads: Head[], k: number, dur
   return layoutTexts(model.spec.texts, height > width, tagAnchor(model, heads, k), tagBounds(width, height, model.fit), avoid.bodies, avoid.faces, 1 / CARD.samples.length);
 }
 
-/** Konuşanın yüzünün ekrandaki kutusu, jestsiz: balon baş sallanırken titremez; kişi yürürken ve kamerayla gider. */
-function steadyFace(model: ShotModel, motions: Map<number, Motion>, k: number, pl: PlacedLayer): Box {
+/**
+ * Konuşanın yüzünün (whole: başının tamamının) ekrandaki kutusu, jestsiz: balon baş sallanırken titremez; kişi yürürken
+ * ve kamerayla gider.
+ */
+function steadyFace(model: ShotModel, motions: Map<number, Motion>, k: number, pl: PlacedLayer, whole = false): Box {
   const layer = model.spec.layers[pl.index]!;
   const { tr, flip, squash } = motions.get(pl.index)!;
-  return boxOf(faceCorners(model.safe[layer.asset]!, true).map((c) => cameraPoint(model.cam, k, model.centre, rigToCanvas(pl, layer, { tr, flip, squash }, c))));
+  return boxOf(faceCorners(model.safe[layer.asset]!, true, whole).map((c) => cameraPoint(model.cam, k, model.centre, rigToCanvas(pl, layer, { tr, flip, squash }, c))));
 }
 
 /** Balonların durabileceği alan: etiketlerin yatay bandı (dikeyde görünen kısım), yazıların üst sınırı, altyazının üstü. */
@@ -3763,10 +3766,11 @@ function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number,
       return boxOf([cameraPoint(model.cam, k, model.centre, [o.x + tr.x - half, top]), cameraPoint(model.cam, k, model.centre, [o.x + tr.x + half, top + o.height * tr.scale * 0.55])]);
     });
     const face = steadyFace(model, motions, k, pl);
+    const head = steadyFace(model, motions, k, pl, true);
     const props = keyPropsAt(model, motions, k);
-    const side = bubbleSide(face, size.w, size.h, { faces, texts: [...texts, ...taken], bodies, props }, bounds);
+    const side = bubbleSide(face, size.w, size.h, { faces, texts: [...texts, ...taken], bodies, props }, bounds, head);
     sides.set(pl.index, side);
-    taken.push(bubbleAt(side, face, size.w, size.h, bounds));
+    taken.push(bubbleAt(side, face, size.w, size.h, bounds, head));
   }
   sided.set(model, sides);
   return sides;
@@ -3877,11 +3881,12 @@ function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion
   return [...bubbleSides(model, shotId, dur, fps, width, height)].flatMap(([index, side]) => {
     const layer = spec.layers[index]!;
     const timing = bubbleTiming(sayWindow(layer, dur)!, t, dur);
-    const face = steadyFace(model, motions, k, placed.find((pl) => pl.index === index)!);
+    const speaker = placed.find((pl) => pl.index === index)!;
+    const face = steadyFace(model, motions, k, speaker);
     const cx = face.x + face.w / 2;
     if (!timing || cx < 0 || cx > W || face.y + face.h < 0 || face.y > H) return [];
     const size = bubbleSize(layer.say!)!;
-    const box = bubbleAt(side, face, size.w, size.h, bounds);
+    const box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
     return [{ box, tail: bubbleTail(box, face), rows: size.rows, size: size.size, kind: layer.say!.kind, ...timing }];
   });
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CROSSFADE, cutLook, cutsOf, cutStyle, MOTION_BLUR, SCENE_CUT, sceneOf } from "../src/cut.ts";
+import { captionPages, CROSSFADE, cutLook, cutsOf, cutStyle, MOTION_BLUR, SCENE_CUT, sceneOf } from "../src/cut.ts";
 
 const shots = (...ids: string[]) => ids.map((shotId) => ({ shotId }));
 
@@ -58,5 +58,51 @@ describe("çekim geçişleri", () => {
     // Çapraz geçiş ve biten geçiş.
     expect(cutLook(cut("dissolve"), 0.5, 0.1, w, h)).toEqual({ style: { opacity: 0.5 }, sigmaX: 0 });
     expect(cutLook(cut("slide"), 1, 0.1, w, h)).toEqual({ style: {}, sigmaX: 0 });
+  });
+});
+
+describe("altyazı sayfaları", () => {
+  /** Art arda kelimeler: her biri 400 ms. "|" sahne başı demektir. */
+  const words = (text: string, step = 400) => {
+    let scene = false;
+    let at = 0;
+    return text.split(" ").flatMap((t) => {
+      if (t === "|") {
+        scene = true;
+        return [];
+      }
+      const word = { text: t, startMs: at, endMs: at + step, ...(scene ? { sceneStart: true } : {}) };
+      scene = false;
+      at += step;
+      return [word];
+    });
+  };
+  const texts = (text: string, step?: number) => captionPages(words(text, step)).map((p) => p.text);
+
+  it("cümle sonunda ve sahne başında sayfa biter; noktasız sahne sonu da", () => {
+    expect(texts("seyahati müjdeledi. Uyanınca yola çıktı")).toEqual(["seyahati müjdeledi.", "Uyanınca yola çıktı"]);
+    expect(texts("gökyüzü mavi | peki neden")).toEqual(["gökyüzü mavi", "peki neden"]);
+    expect(texts('Sordu: “Neden?” Kimse bilmedi… Sonra')).toEqual(["Sordu: “Neden?”", "Kimse bilmedi…", "Sonra"]);
+  });
+
+  it("sıra sayısı, kısaltma, baş harf ve küçük harfle süren nokta cümle bitirmez", () => {
+    for (const text of ["II. Mehmed geldi", "19. Yüzyıl başı", "Dr. Kemal geldi", "M. Kemal geldi", "vb. şeyler oldu"]) expect(texts(text, 200)).toEqual([text]);
+  });
+
+  it("1,4 sn'yi geçen sayfa bölünür; tek kelimelik son sayfa önceki sayfadan kelime alır ya da ona katılır", () => {
+    expect(texts("a b c d e f g h i")).toEqual(["a b c d", "e f g", "h i"]);
+    expect(texts("a b c d son. Fakat")).toEqual(["a b c", "d son.", "Fakat"]);
+    expect(texts("uzun sözcük son.", 800)).toEqual(["uzun sözcük son."]);
+  });
+
+  it("sayfa sıradaki sayfaya kadar ekranda kalır, kelimeler kendi anında vurgulanır", () => {
+    const [first, second] = captionPages([
+      { text: "Evet.", startMs: 0, endMs: 300 },
+      { text: "Hayır.", startMs: 900, endMs: 1200 },
+    ]);
+    expect([first!.startMs, first!.durationMs]).toEqual([0, 900]);
+    expect([second!.startMs, second!.durationMs]).toEqual([900, 300]);
+    expect(second!.tokens).toEqual([{ text: "Hayır.", fromMs: 900, toMs: 1200, pageBreakAfter: true }]);
+    expect(captionPages([])).toEqual([]);
   });
 });

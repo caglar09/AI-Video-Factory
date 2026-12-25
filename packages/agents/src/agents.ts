@@ -174,6 +174,9 @@ ${SCRIPT_CLAIM_POLICY}`,
   );
 }
 
+/** Görsel niyeti olmayan sahne: anlatım plandan sonra değiştiği için pipeline tarifi boş gönderir (narration-intent.ts). */
+export const NO_INTENT = "none (the narration was changed after this was planned: plan from the narration alone)";
+
 /** Anlatımı kelime indeksleriyle gösterir; Director çekim başlangıçlarını bu indekslerle verir. */
 export function indexWords(narration: string): { words: string[]; annotated: string } {
   const words = narration.split(/\s+/).filter(Boolean);
@@ -225,7 +228,7 @@ If a character of this script is EXACTLY the same person as a library character 
           : ""
       }`,
       prompt: script.scenes
-        .map((s) => `## ${s.id} (location: ${s.location})\nVisual intent: ${s.visualIntent}\nNarration: ${s.narration}`)
+        .map((s) => `## ${s.id} (location: ${s.location})\nVisual intent: ${s.visualIntent || NO_INTENT}\nNarration: ${s.narration}`)
         .join("\n\n"),
     },
     deps,
@@ -299,7 +302,7 @@ export function director(  script: ScriptOut,
   const scenes = script.scenes
     .map((s) => {
       const { annotated } = indexWords(s.narration);
-      return `## ${s.id} (${(sceneDurationsSec[s.id] ?? 0).toFixed(1)} s, location: ${s.location}, emotion: ${s.emotion})\nVisual intent: ${s.visualIntent}\nNarration: ${annotated}${requiredBlock(opts.required?.filter((r) => r.sceneId === s.id))}`;
+      return `## ${s.id} (${(sceneDurationsSec[s.id] ?? 0).toFixed(1)} s, location: ${s.location}, emotion: ${s.emotion})\nVisual intent: ${s.visualIntent || NO_INTENT}\nNarration: ${annotated}${requiredBlock(opts.required?.filter((r) => r.sceneId === s.id))}`;
     })
     .join("\n\n");
   const cast = opts.cast

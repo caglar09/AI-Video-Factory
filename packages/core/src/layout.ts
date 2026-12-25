@@ -66,6 +66,8 @@ export interface PlacedLayer {
   heldBy?: number;
   /** Üstünde durduğu/oturduğu katman (masa, sandalye). */
   on?: number;
+  /** Üstünde durulamayan bir nesneye konan kişi onun yanındadır (SEAT); nesne yer değiştirirse birlikte gider. */
+  beside?: number;
   /** Dev nesne uzaktaymış gibi kareye sığdırıldı (GIANT): kamera onu tepesinden tabanına bütün tutar. */
   distant?: boolean;
   /** Yerleşimi koddan düzeltildiyse nedeni (inceleme ve testler için). */
@@ -132,8 +134,26 @@ export const FURNITURE = {
 export const STAND_ON = /(^|[-_\s])(podiums?|stages?|platforms?|pedestals?|plinths?|dais|rostrums?|soapbox|kaide|sahne)([-_\s]|$)/i;
 export const STAND_NOTE = "tabanın üstünde ayakta";
 
-/** Bir şeyin üstünde ayakta duran kişi (STAND_ON): yerleşim onu yerinden oynatmaz. */
-const mounted = (p: PlacedLayer) => p.on !== undefined && !p.sitting;
+/**
+ * Üstüne oturulan şeyler, varlık kimliğinden; bunlar, üstü olan eşya (meta.surface) ve STAND_ON dışındaki yerdeki nesneye
+ * konan kişi oturtulmaz (25 Ara, Evliya Çelebi s3-sh2: yönetmen Evliya'yı ata "on" koydu, kod atı sandalye sandı: Evliya
+ * yere oturdu, at tek başına gitti). Ata binen kişi çizilemez; yanında durur ve onunla yürür.
+ */
+export const SEAT =
+  /(^|[-_\s])(chairs?|armchairs?|wheelchairs?|stools?|sofas?|couch(es)?|bench(es)?|seats?|pews?|thrones?|beds?|mats?|rugs?|carpets?|cushions?|logs?|rocks?|stones?|steps?|stairs|box(es)?|crates?|barrels?|sandalye|koltuk|kanepe|tabure|bank|taht|yatak|minder|halı|seccade|sedir|divan)([-_\s]|$)/i;
+
+/** Bir şeyin üstünde ayakta duran (STAND_ON) ya da yanındaki kişi: yerleşim onu yerinden oynatmaz. */
+const mounted = (p: PlacedLayer) => (p.on !== undefined && !p.sitting) || p.beside !== undefined;
+
+/** Yer değiştiren animasyonlarla nesnenin gideceği yön: −1 sola, 1 sağa, 0 yerinde. */
+function headingOf(layer: VectorLayer): number {
+  for (const a of layer.anims) {
+    if ((a.type === "walk" || a.type === "move") && a.toX !== undefined && a.toX !== layer.x) return Math.sign(a.toX - layer.x);
+    if (a.type === "slide_in" && a.from === "right") return -1;
+    if (a.type === "slide_in" && (a.from ?? "left") === "left") return 1;
+  }
+  return 0;
+}
 
 export const LOW_FURNITURE = {
   knee: 0.28,
@@ -564,7 +584,7 @@ function inside(spec: VectorShot, assets: Record<string, VectorAsset>, list: Pla
     if (!dx || props.some((o) => o !== p && !meets(span(o), span(p)) && meets(span(o), span(p, dx)))) continue;
     // Üstünde duran ya da üstündekinin tuttuğu (zincir yerleşimde döngüsüz kurulur).
     const rides = (q: PlacedLayer): boolean => {
-      const up = q.on ?? q.heldBy;
+      const up = q.on ?? q.heldBy ?? q.beside;
       return up !== undefined && (up === p.index || rides(at.get(up)!));
     };
     for (const q of list) if (q === p || rides(q)) q.x += dx;
@@ -671,6 +691,14 @@ export function resolveLayout(spec: VectorShot, assets: Record<string, VectorAss
         const room = surfaceRoom(base.width / 2, h * aspect);
         const x = clamp(layer.x, base.x - room, base.x + room);
         out = { index: i, x, y: base.y - base.height * (tableTop(baseAsset.meta) ?? 1), height: h, scale: base.scale, z: base.z + 0.5, sitting: false, grounded: true, on: base.index, fixes: [...fixes, STAND_NOTE] };
+      } else if (asset.kind === "character" && base.grounded && baseAsset.meta.surface === undefined && !SEAT.test(spec.layers[base.index]!.asset)) {
+        // Nesnenin yanında: giden nesnede arka yanda, duranda yönetmenin koyduğu yanda.
+        const at = spec.layers[base.index]!;
+        const side = -headingOf(at) || Math.sign(layer.x - at.x) || (base.x > STAGE.width / 2 ? -1 : 1);
+        const half = (h * aspect) / 2;
+        // Çeyrek genişlik: kenarına (yarım) kaydırılan kişi yakın başlayan kadrajın dışında kalıyordu (Evliya s3-sh2).
+        const x = clamp(base.x + (side * base.width) / 4, half + 20, STAGE.width - half - 20);
+        out = { index: i, x, y: base.y + 2, height: h, scale: base.scale, z: base.z + 0.5, sitting: false, grounded: true, beside: base.index, fixes };
       } else if (asset.kind === "character") {
         // Sandalyede/bankta oturur: ayaklar yerde, oturağın önünde.
         out = { index: i, x: base.x, y: base.y + 2, height: h, scale: base.scale, z: base.z + 0.5, sitting: true, grounded: true, on: base.index, fixes };

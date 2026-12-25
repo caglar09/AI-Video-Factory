@@ -203,6 +203,7 @@ import { createYoutubeShorts, type ShortOptions } from "./youtube-shorts.ts";
 import type { YoutubeInput } from "./youtube.ts";
 import { posterMs } from "./footage.ts";
 import { posterFrame } from "./footage-media.ts";
+import { briefedScene, briefedScript } from "./narration-intent.ts";
 import { buildTimeline, clipSeconds, resolveShotTimes, retimeShots, sceneOffsets, toSrt } from "./timing.ts";
 import { assignReverseViews, reverseCandidates, varyShotSizes } from "./variety.ts";
 import { withKey } from "./key-prop.ts";
@@ -1961,7 +1962,7 @@ export class EpisodePipeline {
       "shots",
       vectorDirector(
         {
-          scene,
+          scene: briefedScene(state, scene),
           durationSec,
           cast: cast!,
           props: known,
@@ -3275,7 +3276,7 @@ export class EpisodePipeline {
       const locationId = cast.locations.find((l) => l.scenes.includes(scene.id))?.id;
       // visualIntent sahnenin tüm anlarını anlatır; olduğu gibi verilince model kolaj/panel çiziyordu
       // (29 Eki stüdyo denemesi). Deneme karesi tek bir anı göstermeli.
-      const moment = `One single moment only — the opening moment of this scene, one camera angle, no collage, no insets: ${scene.visualIntent}`;
+      const moment = `One single moment only — the opening moment of this scene, one camera angle, no collage, no insets: ${briefedScene(state, scene).visualIntent || scene.narration}`;
       const res = await this.keyframe(state, "concept", moment, characterIds, locationId, signal, scene.id);
       this.log(msg("log.preview.trial", { scene: scene.id, provider: res.providerId }));
       return { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType, caption: scene.narration.slice(0, 120) };
@@ -3315,7 +3316,7 @@ export class EpisodePipeline {
       const frame = await this.keyframe(
         state,
         "concept",
-        `One single moment only — the opening moment of this scene, one camera angle, no collage, no insets: ${scene.visualIntent}`,
+        `One single moment only — the opening moment of this scene, one camera angle, no collage, no insets: ${briefedScene(state, scene).visualIntent || scene.narration}`,
         cast.characters.filter((c) => c.scenes.includes(scene.id)).map((c) => c.id),
         cast.locations.find((l) => l.scenes.includes(scene.id))?.id,
         signal,
@@ -3491,6 +3492,7 @@ export class EpisodePipeline {
       const doctored = await this.agent(state, "script", scriptDoctor(brief, state.story, draft, this.agentDepsFor(state)));
       const ids = (s: typeof draft) => s.scenes.map((sc) => sc.id).join(",");
       state.script = ids(doctored.script) === ids(draft) ? doctored.script : draft;
+      delete state.intentSources;
       state.scriptNotes = doctored.notes;
       delete state.scriptDraft;
       // Yeni senaryo: not uygulandı, eski metnin elle düzeltmeleri ve geri alma kaydı artık geçersiz.
@@ -3526,7 +3528,7 @@ export class EpisodePipeline {
         state,
         "cast",
         castingDirector(
-          state.script,
+          briefedScript(state),
           state.style,
           this.agentDepsFor(state),
           library.map(({ id, name, description }) => ({ id, name, description })),
@@ -3809,7 +3811,7 @@ export class EpisodePipeline {
         state,
         "shots",
         director(
-          script,
+          briefedScript(state),
           style,
           durations,
           { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast, ...(state.added ? { required: script.scenes.flatMap((s) => requiredIn(state, s.id).map((r) => ({ ...r, sceneId: s.id }))) } : {}), ...(state.input.motionBrief ? { motionBrief: state.input.motionBrief, lang: state.input.lang } : {}), ...(pictures.length ? { sceneImages: pictureBriefs(pictures) } : {}) },

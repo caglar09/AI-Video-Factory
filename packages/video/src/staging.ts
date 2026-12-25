@@ -1,4 +1,6 @@
-import { ARM_GESTURES, isWritable, keepShotLayers, workBoard, workSurface, workTopOf, type PlacedLayer, type VectorAnim, type VectorAsset, type VectorShot } from "@ys/core";
+import { ARM_GESTURES, isWritable, keepShotLayers, STAGE, workBoard, workSurface, workTopOf, type PlacedLayer, type VectorAnim, type VectorAsset, type VectorShot } from "@ys/core";
+import { isMaterialEntrance } from "./entrance.ts";
+import { paceWalks, physicalAnims } from "./motion.ts";
 
 /**
  * Sahneleme denetimi (3 Kas, kullanıcı: "animasyonda sıfır hata, anlamsız hata olmasın"): yönetmen planının izleyiciye
@@ -9,7 +11,7 @@ import { ARM_GESTURES, isWritable, keepShotLayers, workBoard, workSurface, workT
  * render ve denetim aynı sonucu görür.
  */
 
-export type StagingCode = "point_at_nothing" | "action_without_prop" | "gesture_clash" | "gesture_too_long" | "unsupported_staging" | "empty_bubble";
+export type StagingCode = "point_at_nothing" | "action_without_prop" | "gesture_clash" | "gesture_too_long" | "unsupported_staging" | "empty_bubble" | "floating_prop";
 
 export interface StagingProblem {
   layer: number;
@@ -36,8 +38,18 @@ export const BURST: Partial<Record<VectorAnim["type"], number>> = { cheer: 3.5, 
 export const PORTABLE_M = 0.8;
 /** Ele verilecek nesnenin kişiye en uzak mesafesi (yönetmenin x'iyle, px; derinlik 0'da ~2,5 m). */
 const HAND_REACH = 1000;
+/** Havada durması amaçlanan çizim simgeleri (katmanın varlık adından): soru işareti, ok, dalga, ışın, ampul. */
+const SYMBOL = /(?:^|[-_\s])(?:icons?|arrows?|bulb|symbols?|question|mark|hearts?|stars?|clouds?|sun|moon|waves?|molecules?|bubbles?|beam|rays?|glow|sparks?|ikon|simge|soru|kalp|yildiz|bulut|gunes|dalga)(?:$|[-_\s])/i;
 
 const isArm = (a: VectorAnim) => ARM_GESTURES.includes(a.type);
+
+/**
+ * Yönetmenin zemine (depth) koyduğu ama çizimi "yere basmaz" diye işaretli nesne: kod onu boşlukta asar (Evliya s3-sh3:
+ * gösterilen kitap elin yanında havadaydı). Duvara ya da havaya y ile konanlar, simgeler, haritalar ve bayraklar bilerek
+ * oradadır.
+ */
+const floats = (l: VectorShot["layers"][number], asset: VectorAsset | undefined): boolean =>
+  asset?.kind === "prop" && asset.meta.grounded === false && !asset.meta.exact && l.depth !== undefined && l.y === undefined && l.on === undefined && l.heldBy === undefined && !SYMBOL.test(l.asset);
 
 /** Kalite kapısının körlemesine tahmininin ana adı bir konuşma balonu (ilk birkaç sözcükte; "balonlu dizüstü" değil). */
 const BUBBLE_GUESS = /^\s*(?:an?|the|one)?\s*(?:[\w'-]+\s+){0,3}(?:speech|thought|chat|comic|dialog(?:ue)?|talk|word|text|message)[\s-]+(?:bubble|balloon)/i;
@@ -77,6 +89,26 @@ export function stageBefore(spec: VectorShot, assets: Record<string, VectorAsset
   const layers = spec.layers.map((l) => ({ ...l, anims: [...l.anims] }));
   const kind = (i: number) => (layers[i] ? assets[layers[i]!.asset]?.kind : undefined);
   const bases = new Set(layers.flatMap((l) => (l.on === undefined ? [] : [l.on])));
+  // Gösterilen, boşta asılı küçük nesne gösterenin eline geçer: işaret, eldekini sunmaya döner. Ele verilemeyen bildirilir.
+  layers.forEach((prop, j) => {
+    const asset = assets[prop.asset];
+    if (!floats(prop, asset)) return;
+    const points = (a: VectorAnim) => a.type === "point" && a.target === j;
+    const pointers = layers.flatMap((l, i) => (l.anims.some(points) ? [i] : []));
+    if (!pointers.length) return;
+    const small = (asset!.meta.realHeight ?? Infinity) <= PORTABLE_M && !bases.has(j);
+    const taker = pointers.find((i) => small && kind(i) === "character" && !layers.some((q) => q.heldBy === i) && Math.abs(prop.x - layers[i]!.x) <= HAND_REACH);
+    if (taker === undefined) {
+      problems.push({ layer: j, code: "floating_prop", detail: "hangs in mid-air and cannot be taken in hand: put it on furniture or in a character's hand", replan: true });
+      return;
+    }
+    layers[j] = { ...prop, heldBy: taker };
+    layers[taker]!.anims = layers[taker]!.anims.map((a) => {
+      if (!points(a)) return a;
+      const { target: _target, ...rest } = a;
+      return { ...rest, type: "show" as const };
+    });
+  });
   layers.forEach((l, i) => {
     if (kind(i) !== "character") return;
     if (l.on !== undefined && l.on !== i && kind(l.on) === "character")
@@ -169,16 +201,50 @@ export function stageBefore(spec: VectorShot, assets: Record<string, VectorAsset
 }
 
 /**
+ * Bir şeyin üstündeki ya da yanındaki kişi onunla kalır: nesne yer değiştiriyorsa kişi kendi yolunu bırakıp aynı yolu
+ * alır (yanındaki yürür, oturan taşınır); duran nesnenin yanındaki kişi yürüyüp ayrılmaz. Yürüyüşün doğal hızına
+ * kısalan süresi (paceWalks) nesneye de yazılır.
+ */
+function keepTogether(layers: VectorShot["layers"], placed: PlacedLayer[], assets: Record<string, VectorAsset>, dur: number): VectorShot["layers"] {
+  const out = [...layers];
+  const travels = (a: VectorAnim) => ((a.type === "walk" || a.type === "move") && a.toX !== undefined) || (a.type === "slide_in" && !isMaterialEntrance(a));
+  for (const rider of placed) {
+    const under = rider.beside ?? rider.on;
+    const layer = out[rider.index]!;
+    const asset = assets[layer.asset]!;
+    if (under === undefined || asset.kind !== "character") continue;
+    const base = out[under]!;
+    const at = placed.find((p) => p.index === under)!;
+    const path = physicalAnims(base.anims, { kind: assets[base.asset]!.kind, grounded: at.grounded, held: false, sitting: false }).filter(travels);
+    if (!path.length && rider.beside === undefined) continue;
+    const own = layer.anims.filter((a) => (path.length ? !travels(a) : !((a.type === "walk" || a.type === "move") && a.toX !== undefined)));
+    let along = base.anims;
+    const copies = path.map((a) => {
+      if (a.toX === undefined) return a;
+      const type = rider.sitting ? ("move" as const) : ("walk" as const);
+      const copy = { type, start: a.start, end: a.end, toX: rider.x + (a.toX - at.x) };
+      const [paced] = paceWalks([copy], rider.x, STAGE.pxPerMeter * rider.scale, dur, true);
+      along = along.map((b) => (b.type === a.type && b.start === a.start && b.end === a.end ? { ...b, end: paced!.end } : b));
+      return paced!;
+    });
+    out[under] = { ...base, anims: along };
+    out[rider.index] = { ...layer, anims: [...own, ...copies] };
+  }
+  return out;
+}
+
+/**
  * Yerleşimden sonra: hedefi olmayan işaret anlatmaya döner (yanında gösterecek bir şey yok, el boşluğu gösteriyordu);
  * iş jesti yapan kişinin elleri yerleşimden sonra da el hizasında bir masaya değmiyorsa (workSurface: duvar eşyası,
  * makine ya da oturduğu sandalye sayılmaz) jest düşer; yazı jesti kolunun yettiği bir panoyla da kalır (workBoard),
- * klavye yalnız masada. aims: katmanın işaret edeceği bir şey var mı (Vector.tsx focusOf).
+ * klavye yalnız masada. aims: katmanın işaret edeceği bir şey var mı (Vector.tsx focusOf). dur: çekim süresi (sn).
  */
 export function stageAfter(
   spec: VectorShot,
   placed: PlacedLayer[],
   assets: Record<string, VectorAsset>,
   aims: (index: number) => boolean,
+  dur: number,
 ): { spec: VectorShot; problems: StagingProblem[] } {
   const problems: StagingProblem[] = [];
   const kind = (pl: PlacedLayer) => assets[spec.layers[pl.index]!.asset]!.kind;
@@ -209,5 +275,5 @@ export function stageAfter(
     }
     return anims === l.anims ? l : { ...l, anims };
   });
-  return { spec: { ...spec, layers }, problems };
+  return { spec: { ...spec, layers: keepTogether(layers, placed, assets, dur) }, problems };
 }
