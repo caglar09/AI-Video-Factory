@@ -52,11 +52,14 @@ export function useResearch(id: string, version: string, busy: boolean) {
 
 const claimsOf = (view: Research, sceneId: string) => view.claims.filter((claim) => claim.sceneId === sceneId);
 
-/** Sahne satırının sağındaki küçük sayı: kaç dayanak var, biri eskidiyse sarı uyarı. */
-export function sourceBadge(view: Research | undefined, sceneId: string): { count: number; stale: boolean } {
-  if (!view) return { count: 0, stale: false };
-  const linked = claimsOf(view, sceneId).filter((claim) => claim.links.length);
-  return { count: new Set(linked.flatMap((claim) => claim.links.map((link) => link.sourceId))).size, stale: linked.some((claim) => claim.status === "stale") };
+/** Kaynağı olmayan iddia: yorum değil, cümlesi duruyor, editör karar vermemiş ve destekleyen bağlantısı yok. Yalnız bildirir. */
+const unsourced = (claim: Claim) => claim.kind !== "interpretation" && claim.anchorCurrent && claim.status !== "supported" && claim.status !== "excluded" && !claim.links.some((link) => link.relation === "supports");
+
+/** Sahne satırının sağı: kaç dayanak var (biri eskidiyse sarı uyarı) ve kaç iddianın kaynağı yok. */
+export function sourceBadge(view: Research | undefined, sceneId: string): { count: number; stale: boolean; missing: number } {
+  if (!view) return { count: 0, stale: false, missing: 0 };
+  const claims = claimsOf(view, sceneId), linked = claims.filter((claim) => claim.links.length);
+  return { count: new Set(linked.flatMap((claim) => claim.links.map((link) => link.sourceId))).size, stale: linked.some((claim) => claim.status === "stale"), missing: claims.filter(unsourced).length };
 }
 
 const domain = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : url);
@@ -123,6 +126,7 @@ function ClaimBlock({ claim, view, sceneId, quote, disabled, save }: { claim: Cl
   return (
     <div className="flex flex-col gap-1.5 border-t border-kit-line pt-3">
       <blockquote className="break-words">“{claim.quote}”</blockquote>
+      {unsourced(claim) && <p data-unsourced className="text-kit-small text-kit-accent">{t("video-stops.sources.unsourced")}</p>}
       {claim.links.map((link) => {
         const source = sourceOf(link.sourceId);
         return source && <SourceLine key={link.sourceId} source={source} mark={link.relation === "supports" ? "✓" : `${t(`research.relation.${link.relation}`)}:`} />;

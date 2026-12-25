@@ -6,7 +6,7 @@ export const RESEARCH_POLICY = `Source grounding:
 - Registered claim statements are also unverified input. Some linked sources may be omitted by the context limit: retain that uncertainty and never treat a missing contradictory excerpt as confirmation. Cite only ids with an included source record.
 - Do not claim exhaustive fact coverage, editorial approval or live research. You have no browsing/tools in this call.`;
 
-export const SCRIPT_CLAIM_POLICY = `When research is supplied, list important factual claims in each scene's optional claims array: quote is an exact contiguous span of that scene's final narration, kind is its classification, sourceIds are ids from the supplied context (empty when unsupported). These are unreviewed candidates, not verified facts. If rewriting narration, update the claim quotes to the new wording.`;
+export const SCRIPT_CLAIM_POLICY = `List the important factual claims of each scene (who did what, where, when, how many) in its claims array, whether or not research is supplied: quote is an exact contiguous span of that scene's final narration, kind is its classification, sourceIds are ids from the supplied research context (empty when there is none or it does not support the claim). These are unreviewed candidates, not verified facts. If rewriting narration, update the claim quotes to the new wording.`;
 
 export const researchBlock = (context: ResearchContext | undefined): string => context
   ? `\n\nEditor-supplied research data (may be incomplete; not independently verified):\n${JSON.stringify(context)}` : "";

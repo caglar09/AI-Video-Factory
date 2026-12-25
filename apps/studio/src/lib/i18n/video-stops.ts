@@ -120,6 +120,9 @@ export const videoStopsTr = {
   "video-stops.sources.failed": "Dayanak kaydedilemedi.",
   "video-stops.sources.unlink": "Bağlantıyı kaldır",
   "video-stops.sources.bare": "Adres olmadan kaydet",
+  "video-stops.sources.unsourced": "Kaynağı yok",
+  "video-stops.sources.unsourcedOne": "1 iddianın kaynağı yok",
+  "video-stops.sources.unsourcedMany": "{n} iddianın kaynağı yok",
 
   "video-stops.voice.label": "Anlatan ses",
   "video-stops.voice.listen": "Şimdiki sesi dinle",
@@ -303,6 +306,9 @@ export const videoStopsEn: Record<keyof typeof videoStopsTr, string> = {
   "video-stops.sources.failed": "Couldn't save the source.",
   "video-stops.sources.unlink": "Remove this link",
   "video-stops.sources.bare": "Save without a link",
+  "video-stops.sources.unsourced": "No source",
+  "video-stops.sources.unsourcedOne": "1 claim has no source",
+  "video-stops.sources.unsourcedMany": "{n} claims have no source",
 
   "video-stops.voice.label": "Narrator voice",
   "video-stops.voice.listen": "Listen to the current voice",

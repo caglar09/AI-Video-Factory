@@ -149,6 +149,8 @@ describe("senaryo ajanları", () => {
     expect(b.system).toContain("Speakability in en");
     expect(b.system).not.toContain("Lessons from previous episodes");
     expect(b.prompt).toContain(`Draft script:\n${JSON.stringify(script, null, 2)}`);
+    // Araştırma verilmese de iddialar listelenir: kaynağı olmayanı Senaryo durağı yapımcıya işaretler (KOK-NEDEN 11).
+    for (const s of [a.system, b.system]) expect(s).toContain("in its claims array, whether or not research is supplied");
   });
 
   it("notla yeniden yazmada senarist mevcut senaryoyu ve notu, doktor notu istemin sonunda görür", async () => {

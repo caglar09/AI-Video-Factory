@@ -261,6 +261,11 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                           {badge.stale ? t("video-stops.sources.check") : badge.count === 1 ? t("video-stops.sources.one") : t("video-stops.sources.count", { n: badge.count })}
                         </button>
                       )}
+                      {badge.missing > 0 && (
+                        <button type="button" className="kit-focus min-h-9 cursor-pointer rounded text-kit-small text-kit-accent underline underline-offset-4" onClick={() => openSources(scene.id, "show")}>
+                          {badge.missing === 1 ? t("video-stops.sources.unsourcedOne") : t("video-stops.sources.unsourcedMany", { n: badge.missing })}
+                        </button>
+                      )}
                     </span>
                   </li>
                 );
