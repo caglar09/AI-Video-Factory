@@ -32,15 +32,27 @@ describe("otomatik sırada ücretli yedek", () => {
     expect(calls).toEqual(["p:free"]);
   });
 
-  it("işe özel yedek listesi açık seçimdir: ayar kapalı olsa da denenir, yine de sınır ya da onay ister", async () => {
+  it("işe özel ücretli yedek ayar kapalıyken denenmez", async () => {
     calls.length = 0;
     const providers = [provider("p:free", { unit: "free" }, { fail: true }), provider("p:paid", { unit: "per_output", usd: 0.2 })];
     const gateway = new MediaGateway({ providers, store: new MemStore(), ledger: new InMemoryLedger(), routing: () => undefined });
     const chosen = { ...run, fallbackProviderIds: ["p:paid"] };
-    await expect(gateway.generate({ ...req, providerId: "p:free" }, chosen)).rejects.toMatchObject({ providerId: "p:paid" });
+    await expect(gateway.generate({ ...req, providerId: "p:free" }, chosen)).rejects.toBeInstanceOf(AllProvidersFailedError);
     expect(calls).toEqual(["p:free"]);
-    const result = await gateway.generate({ ...req, providerId: "p:free" }, { ...chosen, approvalCapMicros: usd(approvalCapUsd({ usd: 0.2, at: "x" })) });
-    expect(result.providerId).toBe("p:paid");
+    await expect(gateway.generate({ ...req, providerId: "p:free" }, { ...chosen, approvalCapMicros: usd(approvalCapUsd({ usd: 0.2, at: "x" })) })).rejects.toBeInstanceOf(AllProvidersFailedError);
+    expect(calls).toEqual(["p:free", "p:free"]);
+  });
+
+  it("sabit ana servis bağlı değilse ücretli yedek yükseltilmez; izin açılırsa denenir", async () => {
+    calls.length = 0;
+    const providers = [provider("p:paid", { unit: "per_output", usd: 0.2 })];
+    const store = new MemStore();
+    const off = new MediaGateway({ providers, store, ledger: new InMemoryLedger(), routing: () => undefined });
+    const chosen = { ...run, fallbackProviderIds: ["p:paid"], budgetCapMicros: usd(5) };
+    await expect(off.generate({ ...req, providerId: "missing" }, chosen)).rejects.toThrow();
+    expect(calls).toEqual([]);
+    const on = new MediaGateway({ providers, store, ledger: new InMemoryLedger(), routing: () => ({ allowPaidFallback: true }) });
+    await expect(on.generate({ ...req, providerId: "missing" }, chosen)).resolves.toMatchObject({ providerId: "p:paid" });
   });
 
   it("fiyatı yazılmamış ücretli servis ücretli kalır: yedek süzgecine takılır", () => {

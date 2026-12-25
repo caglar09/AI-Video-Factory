@@ -234,6 +234,7 @@ describe("bölüm: sınır yazılmamış", () => {
       providers: [provider("p:free", { unit: "free" }, { fail: true }), paid()],
       store,
       ledger: new InMemoryLedger(),
+      routing: () => ({ autoPaidFallback: true }),
     });
     await expect(
       gateway.generate({ capability: "tts", quality: "standard", text: "a" } as never, { policy: { tier: "economy" }, fallbackProviderIds: ["p:paid"], episodeId: "e" }),
@@ -435,6 +436,13 @@ describe("kalan ücretli medya: döküm ve anlatım sesi", () => {
 
 describe("tahmin: aday yoksa nedeni, bilinen tutar yoksa boş", () => {
   const request = { capability: "tts", quality: "standard", text: "a" } as never;
+
+  it("sabit ana servis yokken ücretli iş yedeğini yalnız ayar açıksa tahmine katar", () => {
+    const pinned = { capability: "tts", quality: "standard", text: "a", providerId: "missing" } as never;
+    const context = { providers: [paid()], routing: () => ({ order: [] }) };
+    expect(quoteRequest(context, pinned, { tier: "economy" }, ["p:paid"]).top).toBeUndefined();
+    expect(quoteRequest({ ...context, routing: () => ({ allowPaidFallback: true }) }, pinned, { tier: "economy" }, ["p:paid"]).top?.adapter.id).toBe("p:paid");
+  });
 
   it("sıradaki servisler bağlı değilse bunu söyler", () => {
     const quote = quoteRequest({ providers: [paid()], routing: () => ({ order: [] }) }, request, { tier: "economy" });

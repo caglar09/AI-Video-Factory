@@ -22,6 +22,7 @@ import {
 import { fromBase64 } from "../http.ts";
 import {
   ContentRejectedError,
+  afterSubmit,
   promptWithAvoid,
   type AspectRatio,
   type GenerateContext,
@@ -159,7 +160,7 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
 
     const files = await extractOpenAiImageFiles(
       json,
-      async (url) => {
+      async (url) => afterSubmit(undefined, async () => {
         const dlRes = await openAiRequest(url, { method: "GET", signal: ctx.signal }, networkOpts);
         const rawMime = dlRes.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
         if (rawMime && !rawMime.startsWith("image/") && rawMime !== "application/octet-stream") {
@@ -167,13 +168,13 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
         }
         const bytes = new Uint8Array(await dlRes.arrayBuffer());
         if (bytes.byteLength === 0) {
-          throw new ContentRejectedError(msg("gw.openai.noImage", { reason: msg("gw.noReason") }));
+          throw new LocalizedError(msg("gw.openai.noImage", { reason: msg("gw.noReason") }));
         }
         return {
           bytes,
           mimeType: rawMime.startsWith("image/") ? rawMime : "image/png",
         };
-      },
+      }),
       (reason) => new ContentRejectedError(msg("gw.openai.noImage", { reason: reason ?? msg("gw.noReason") })),
     );
 

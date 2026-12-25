@@ -72,7 +72,7 @@ describe("routingFromSettings", () => {
     expect(fn("music")).toBeUndefined();
     // Sıra yazılı ama hiçbiri bağlı değil: boş sıra, otomatik seçime düşülmez.
     expect(routingFromSettings({ tasks: { image: { models: ["yok:x"], allowPaidFallback: false } } }, [pro])("t2i")).toEqual({ order: [] });
-    expect(routingFromSettings({ tasks: { image: { models: ["b:pro", "a:cheap"], allowPaidFallback: true } } }, [pro, cheap])("t2i")).toEqual({ order: ["b:pro", "a:cheap"] });
+    expect(routingFromSettings({ tasks: { image: { models: ["b:pro", "a:cheap"], allowPaidFallback: true } } }, [pro, cheap])("t2i")).toEqual({ order: ["b:pro", "a:cheap"], allowPaidFallback: true });
   });
 
   it("sıra ayarlı değilse ücretli yedek ayarı ayrı taşınır", () => {
@@ -177,8 +177,8 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     await expect(gateway(providers, main).gw.generate(req, ok)).resolves.toMatchObject({ providerId: "omni" });
     const off: RouteChoice = { order: ["codex"], paidBlocked: true };
     await expect(gateway(providers, off).gw.generate({ ...req, providerId: "omni" }, ok)).resolves.toMatchObject({ providerId: "omni" });
-    await expect(gateway(providers, off).gw.generate({ ...req, prompt: "iş yedeği" }, { ...ok, fallbackProviderIds: ["omni"] })).resolves.toMatchObject({ providerId: "omni" });
-    expect(routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")).toEqual({ order: ["codex", "omni"] });
+    await expect(gateway(providers, off).gw.generate({ ...req, prompt: "iş yedeği" }, { ...ok, fallbackProviderIds: ["omni"] })).rejects.toBeInstanceOf(AllProvidersFailedError);
+    expect(routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")).toEqual({ order: ["codex", "omni"], allowPaidFallback: true });
   });
 
   it("otomatik seçimde yalnız ilk servis fiyatsız kalabilir; sonrakiler yedek olmaz", async () => {
@@ -248,7 +248,7 @@ describe("harcama kuralları ve §7.10 satırları", () => {
 
   it("sabit servis listesine ('allow') yazılan yedekler eklenir, başka servis eklenmez", () => {
     const providers = [paid([], "a"), paid([], "b"), paid([], "c")];
-    const { policy } = withJobFallbacks(providers, req, { tier: "economy", allow: ["a"] }, undefined, ["b"]);
+    const { policy } = withJobFallbacks(providers, req, { tier: "economy", allow: ["a"] }, { allowPaidFallback: true }, ["b"]);
     expect(policy.allow).toEqual(["a", "b"]);
     expect(rankProviders(providers, req, policy).map((r) => r.adapter.id)).toEqual(["a", "b"]);
   });

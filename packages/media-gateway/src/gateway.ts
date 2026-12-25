@@ -284,7 +284,7 @@ export class MediaGateway {
 
   /** Yönlendirmeyi ve bu üretimin yedeklerini politikaya işler (iş bazlı sağlayıcı seçimi varsa görev sırası karışmaz). */
   private async routedPolicy(req: GenerationRequest, policy: RoutePolicy, fallbacks?: readonly string[]) {
-    const route = req.providerId || policy.order ? undefined : await this.opts.routing?.(req.capability);
+    const route = (req.providerId || policy.order) && !fallbacks?.length ? undefined : await this.opts.routing?.(req.capability);
     return { ...withJobFallbacks(this.opts.providers, req, policy, route, fallbacks), route };
   }
 
