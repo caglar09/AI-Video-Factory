@@ -80,6 +80,7 @@ const tools =
       const edges = [0, ...a[at + 1]!.split(",").map(Number), Number(readFileSync(a[a.indexOf("-i") + 1]!, "utf8"))];
       edges.slice(1).forEach((e, i) => writeFileSync(a.at(-1)!.replace("%03d", String(i).padStart(3, "0")), String(e - edges[i]!)));
     }
+    if (a.includes("concat")) writeFileSync(a.at(-1)!, "birleşik");
     cb(null, { stdout: "", stderr: "" });
   };
 
@@ -173,7 +174,7 @@ describe("renderEpisode", () => {
     expect(progress.every((p, i) => i === 0 || p >= progress[i - 1]!)).toBe(true);
     const ffmpeg = remotion.execFile.mock.calls.filter((c) => c[0] === "ffmpeg").map((c) => c[1] as string[]);
     expect(ffmpeg[0]).toEqual(expect.arrayContaining(["segment", "-segment_frames", "90", "-c", "copy"]));
-    expect(ffmpeg.at(-1)).toEqual(expect.arrayContaining(["concat", "-c:v", "copy", "loudnorm=I=-14:TP=-1.5:LRA=11", output]));
+    expect(ffmpeg.at(-1)).toEqual(expect.arrayContaining(["concat", "-c:v", "copy", "loudnorm=I=-14:TP=-1.5:LRA=11", output.replace(/\.mp4$/i, ".part.mp4")]));
     expect(browser.close).toHaveBeenCalledTimes(1);
     // Render sırasında Temp çıktının yanındaki klasöre yönlendirilir, sonra geri alınır ve klasör silinir.
     expect(tempDuring).toBe(join(output, "..", ".render-tmp"));
@@ -413,18 +414,33 @@ describe("assemble", () => {
     let list = "";
     remotion.execFile.mockImplementation((_f: string, a: string[], cb: (e: Error | null, r?: object) => void) => {
       list = readFileSync(a[a.indexOf("-i") + 1]!, "utf8");
+      writeFileSync(a.at(-1)!, "yeni");
       cb(null, { stdout: "", stderr: "" });
     });
     await assemble(parts, join(dir, "ses.wav"), join(dir, "out.mp4"));
     const listPath = join(dir, "parts.txt");
     expect(remotion.execFile.mock.calls[0]!.slice(0, 2)).toEqual([
       "ffmpeg",
-      ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listPath, "-i", join(dir, "ses.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", join(dir, "out.mp4")],
+      ["-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", listPath, "-i", join(dir, "ses.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", join(dir, "out.part.mp4")],
     ]);
     // Yollar ileri eğik çizgiyle, tek tırnak kaçırılmış.
     const fwd = dir.replace(/\\/g, "/");
     expect(list).toBe(`file '${fwd}/a.mp4'\nfile '${fwd}/o'\\''b.mp4'`);
     expect(existsSync(listPath)).toBe(false);
+    expect(readFileSync(join(dir, "out.mp4"), "utf8")).toBe("yeni");
+    expect(existsSync(join(dir, "out.part.mp4"))).toBe(false);
+  });
+
+  it("yarıda düşen birleştirme son videoyu bozmaz", async () => {
+    const dir = mkdtempSync(join(DIR, "asm-"));
+    const output = join(dir, "out.mp4");
+    writeFileSync(output, "eski");
+    remotion.execFile.mockImplementation((_f: string, a: string[], cb: (e: Error | null) => void) => {
+      writeFileSync(a.at(-1)!, "yarım");
+      cb(new Error("disk dolu"));
+    });
+    await expect(assemble([join(dir, "a.mp4")], join(dir, "ses.wav"), output)).rejects.toThrow("disk dolu");
+    expect(readFileSync(output, "utf8")).toBe("eski");
   });
 });
 

@@ -587,7 +587,7 @@ describe("episode run, show, preview", () => {
 
   it("bilinmeyen alt komut kullanımı gösterir", async () => {
     const { pipeline } = fakePipeline();
-    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|voice");
+    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|discard-change|select|voice");
   });
 });
 
@@ -879,5 +879,39 @@ describe("episode voice", () => {
     await expect(episodeCommand(h.pipeline, "voice", "e1", {}, store)).rejects.toThrow("episode voice <id>");
     await expect(episodeCommand(h.pipeline, "voice", "e1", { value: "auto" })).rejects.toThrow("depo gerekli");
     await expect(episodeCommand(h.pipeline, "voice", "e1", { value: "yok:tts", providers }, store)).rejects.toThrow("yok:tts");
+  });
+});
+
+describe("episode discard-change", () => {
+  const rendered = () => base({ done: { timeline: "x", render: "x" }, timeline: {}, render: { outputPath: "v.mp4" } } as unknown as Partial<EpisodeState>);
+
+  it("saklı taslağı özetle söyler ve ona döner", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-discard-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(rendered());
+    const changed = { ...rendered(), done: {} } as EpisodeState;
+    delete changed.timeline;
+    await repo.save(changed);
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+    await episodeCommand(fakePipeline([await repo.load("e1")]).pipeline, "show", "e1", {}, store);
+    expect(lines.join("\n")).toContain("Son çalışan taslak ve videosu saklı");
+    await episodeCommand(fakePipeline().pipeline, "discard-change", "e1", {}, store);
+    log.mockRestore();
+    expect((await repo.load("e1")).done).toEqual({ timeline: "x", render: "x" });
+  });
+
+  it("videosu olmayan taslakta videodan söz etmez", async () => {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+    await episodeCommand(fakePipeline([base({ keptDraft: { at: "x" } })]).pipeline, "show", "e1", {});
+    log.mockRestore();
+    expect(lines.join("\n")).toContain("Son çalışan taslak saklı");
+  });
+
+  it("kimlik ya da depo yoksa durur", async () => {
+    const { pipeline } = fakePipeline();
+    await expect(episodeCommand(pipeline, "discard-change", undefined, {})).rejects.toThrow("episode discard-change <id>");
+    await expect(episodeCommand(pipeline, "discard-change", "e1", {})).rejects.toThrow("depo gerekli");
   });
 });

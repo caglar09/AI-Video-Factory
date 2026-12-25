@@ -112,6 +112,15 @@ describe("PreviewStop: oynatıcı, şerit ve liste", () => {
     expect((await player.loaded[0]!.loader()).default).toBe("oynatici");
   });
 
+  it("yeni taslak çıkmadıysa saklanan taslağı oynatır ve onayı kapalı tutar", async () => {
+    api(() => view());
+    await show({ data: makeData(videoState({ done: { concept: "t" } as EpisodeState["done"], keptDraft: { at: "once" } })) });
+    expect(screen.getByTestId("player")).toBeTruthy();
+    expect(player.props).toMatchObject({ kept: true, version: "once" });
+    await reactAct(async () => (player.props as PlayerProps).onDuration(10));
+    expect((screen.getByRole("button", { name: tr("preview.approve") }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("ilk zayıf çekimi seçer, şeritte işaretler; süre gelince onay kartında yazar ve onaylar", async () => {
     api(() => view([fix("sh2"), fix("sh4", { sceneId: "s2" })]));
     const { act } = await show();

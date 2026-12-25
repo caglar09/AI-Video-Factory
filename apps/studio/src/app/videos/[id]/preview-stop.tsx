@@ -330,6 +330,11 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
               {({ words, ms, pause }) => <AltyaziKelimeleri data={data} words={words} ms={ms} pause={pause} busy={busy} act={act} finished={Boolean(state.done.render)} projectId={projectId} />}
             </TimelinePlayer>
           </div>
+        ) : state.keptDraft ? (
+          // Son çalışan taslak yalnız izlenir: altyazı kelimeleri yeni metne ait olmadığı için düzenlenmez.
+          <div data-part="oynatici">
+            <TimelinePlayer id={id} kept version={state.keptDraft.at} onDuration={setDuration} />
+          </div>
         ) : (
           <Kart><p>{t("preview.notReady")}</p></Kart>
         )}

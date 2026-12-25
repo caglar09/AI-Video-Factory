@@ -103,9 +103,11 @@ export function currentStop(state: Pick<EpisodeState, "input" | "done" | "approv
  * Durağın hâli: geçilmiş ve sırası gelen açılır, ötesi kapalıdır; videosu duran bölümde Bitti hep açılır. Türde olmayan durak
  * kapalıdır. hasVideo: render kaydı panel yükünde olmayabilir, çatı cevaptaki `hasVideo`'yu verir.
  */
-export function stopStatus(state: Parameters<typeof currentStop>[0] & { render?: unknown }, stop: StopId, status?: LiveStatus, hasVideo = Boolean(state.render)): StopState {
+export function stopStatus(state: Parameters<typeof currentStop>[0] & { render?: unknown; keptDraft?: unknown }, stop: StopId, status?: LiveStatus, hasVideo = Boolean(state.render)): StopState {
   const ids = stopsOf(state).map((s) => s.id);
   const at = ids.indexOf(stop), now = ids.indexOf(currentStop(state, status));
   if (at > now && stop === "done" && hasVideo) return "open";
+  // Saklanan taslak Önizleme'de izlenir: değişiklik senaryoya ya da kadroya döndürse de durak açık kalır.
+  if (at > now && stop === "preview" && state.keptDraft) return "open";
   return at < 0 || at > now ? "locked" : at === now ? "current" : "done";
 }

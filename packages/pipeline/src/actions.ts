@@ -6,7 +6,8 @@ import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
-import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
+import { saveEpisodeState } from "./draft.ts";
+import { readEpisodeSummary, type SummaryList } from "./summaries.ts";
 import { recordIntentSource } from "./narration-intent.ts";
 import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, type AssetRef, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
@@ -45,7 +46,7 @@ export class EpisodeRepo {
   }
 
   async save(state: EpisodeState): Promise<void> {
-    await saveEpisodeSnapshot(this.store, state);
+    await saveEpisodeState(this.store, state);
   }
 
   async summary(id: string) { return (await readEpisodeSummary(this.store, id)).summary; }
@@ -236,6 +237,8 @@ export function approve(state: EpisodeState, gate: Gate): void {
     const missing = missingSelections(state);
     if (missing.length) throw new LocalizedError(msg("err.selection.missing", { ids: missing.join(", ") }));
   }
+  // Yarım kalmış değişiklikte izlenen eski taslaktır: yenisi görülmeden önizleme onayı verilemez.
+  if (gate === "preview" && state.keptDraft && !state.done.timeline) throw new LocalizedError(msg("err.action.draftPending"));
   state.approvals = { ...state.approvals, [gate]: new Date().toISOString() };
   if (state.waitingFor === gate) delete state.waitingFor;
 }

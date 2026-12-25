@@ -646,6 +646,7 @@ export async function makeYoutubeShorts(
 }
 // actions.ts'deki newEpisodeState'i doğrudan dışa aktarmak yerine dahili alias kullanıyoruz (barrel çakışmasını önler).
 import { newEpisodeState as createNewEpisodeState } from "./actions.ts";
+import { discardChange } from "./draft.ts";
 
 export interface EstimateRequestBody {
   kind?: string;
@@ -1145,6 +1146,7 @@ export type EpisodeAction =
   | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
+  | { type: "discard-change" }
   | { type: "copy-voice"; providerId?: unknown; voiceId?: unknown; projectId?: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
@@ -1313,6 +1315,9 @@ export async function dispatchEpisodeAction(
       break;
     case "change-voice":
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));
+      break;
+    case "discard-change":
+      await discardChange(deps.store, id);
       break;
     case "set-voice":
     case "copy-voice": {

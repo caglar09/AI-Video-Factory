@@ -4017,16 +4017,20 @@ export class EpisodePipeline {
       if (motionModeOf(state.input) === "vector") this.reverseShots(state);
       const vector = motionModeOf(state.input) === "vector" ? await this.vectorAssets(state, "timeline") : {};
       if (motionModeOf(state.input) === "vector") await this.mathBoards(state);
-      state.timeline = withSets(buildTimeline(state, (key) => key, vector), state);
-      if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, state.timeline);
-      if (state.input.music !== false) await this.music(state, state.timeline);
-      const sec = state.timeline.durationInFrames / state.timeline.fps;
-      this.log(msg("log.timeline.done", { min: (sec / 60).toFixed(1), visuals: state.timeline.visuals.length }));
+      // Efekt ve müzik de eklenmeden duruma yazılmaz: yarıda düşen aşama yarım timeline bırakmaz.
+      const timeline = withSets(buildTimeline(state, (key) => key, vector), state);
+      if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, timeline);
+      if (state.input.music !== false) await this.music(state, timeline);
+      state.timeline = timeline;
+      const sec = timeline.durationInFrames / timeline.fps;
+      this.log(msg("log.timeline.done", { min: (sec / 60).toFixed(1), visuals: timeline.visuals.length }));
     },
 
     render: async (state) => {
       const timeline = state.timeline;
       if (!timeline) throw new LocalizedError(msg("err.missing", { what: "timeline" }));
+      // `--only render` ile yarım kalmış bir değişikliğin eski timeline'ı videoya basılmaz.
+      if (state.keptDraft && !state.done.timeline) throw new LocalizedError(msg("err.action.draftPending"));
       const dir = resolve(this.deps.workDir, state.id);
       const publicDir = join(dir, "public");
       await mkdir(publicDir, { recursive: true });
@@ -4050,12 +4054,6 @@ export class EpisodePipeline {
       }
 
       const outputPath = join(dir, `${state.id}.mp4`);
-      // Altyazı her durumda ayrı dosya olarak yazılır; videoya gömülmesi bölüm ayarına bağlı (eski bölümlerde açık).
-      const srt = toSrt(withFilmCaptions(timeline).captions);
-      if (srt) {
-        await writeFile(join(dir, `${state.id}.srt`), srt, "utf8");
-        this.log(msg("log.render.srt", { path: join(dir, `${state.id}.srt`) }));
-      }
       let lastPct = -1;
       await renderEpisode({
         timeline: onScreen(state, timeline),
@@ -4075,6 +4073,13 @@ export class EpisodePipeline {
           this.log(msg("log.render.retry", { reason }));
         },
       });
+      // Altyazı her durumda ayrı dosya olarak yazılır; videoya gömülmesi bölüm ayarına bağlı (eski bölümlerde açık).
+      // Render'dan sonra: düşen render son videonun altyazı dosyasını da değiştirmez.
+      const srt = toSrt(withFilmCaptions(timeline).captions);
+      if (srt) {
+        await writeFile(join(dir, `${state.id}.srt`), srt, "utf8");
+        this.log(msg("log.render.srt", { path: join(dir, `${state.id}.srt`) }));
+      }
       // Yeniden render (altyazı/ses anahtarı) küçük resmi değiştirmez: paket aşaması yeniden açılmadıysa kaydı kalsın.
       const thumbnail = state.render?.thumbnail;
       state.render = { path: outputPath, at: new Date().toISOString(), exportId: randomUUID(), ...(thumbnail ? { thumbnail } : {}), ...(timeline.typography ? { typography: timeline.typography } : {}) };

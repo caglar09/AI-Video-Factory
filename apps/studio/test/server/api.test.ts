@@ -1051,6 +1051,18 @@ describe("GET /api/episodes/[id]/timeline", () => {
     expect(await words("t6")).toEqual({ words: [] });
   });
 
+  it("ses değişikliği üretilemese de önceki taslak ?draft=kept ile oynatılır; vazgeçince yine asıl çizelgedir", async () => {
+    const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", timeline: "t" };
+    const script = { title: "t", scenes: [{ id: "s1", narration: "merhaba" }] };
+    await saveEpisode("kept-route", { script, done, voice: {}, timeline } as never);
+    const kept = () => timelineRoute.GET(new Request("http://x?draft=kept", { headers: TR }), params({ id: "kept-route" }));
+    expect((await kept()).status).toBe(404);
+    const act = (body: unknown) => action.POST(post(body), params({ id: "kept-route" }));
+    expect((await act({ type: "set-voice", providerId: "", voiceId: "nova" })).status).toBe(200);
+    expect((await get("kept-route")).status).toBe(404);
+    expect(await (await kept()).json()).toEqual(timeline);
+  });
+
   it("geçersiz kimlik 400, olmayan bölüm 404, zaman çizelgesi yoksa 404, başka hata 500", async () => {
     expect((await get("../x")).status).toBe(400);
     const missing = await get("yok", { "accept-language": "en" });

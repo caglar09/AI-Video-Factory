@@ -24,8 +24,8 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
  * `children` oynatıcının altına, o anki zamanla çizilir: altyazı tuvalde olduğundan basılabilir kelimeler burada durur.
  */
 export interface PlayerMoment { words: Timeline["captions"]; ms: number; pause: () => void }
-export interface TimelinePlayerProps { children?: (at: PlayerMoment) => ReactNode; id: string; shot?: string; seek?: number; version?: string; seconds?: number; play?: boolean; onDuration?: (seconds: number) => void; onShot?: (shotId: string) => void }
-export default function TimelinePlayer({ children, id, shot, seek, version, seconds, play = false, onDuration, onShot }: TimelinePlayerProps) {
+export interface TimelinePlayerProps { children?: (at: PlayerMoment) => ReactNode; id: string; /** Son çalışan (saklanan) taslağı oynat. */ kept?: boolean; shot?: string; seek?: number; version?: string; seconds?: number; play?: boolean; onDuration?: (seconds: number) => void; onShot?: (shotId: string) => void }
+export default function TimelinePlayer({ children, id, kept = false, shot, seek, version, seconds, play = false, onDuration, onShot }: TimelinePlayerProps) {
   const { t } = useI18n();
   const [timeline, setTimeline] = useState<Timeline>();
   const [error, setError] = useState<string>();
@@ -81,7 +81,7 @@ export default function TimelinePlayer({ children, id, shot, seek, version, seco
     setError(undefined);
     void (async () => {
       try {
-        const res = await fetch(`/api/episodes/${id}/timeline`, { cache: "no-store", signal: controller.signal });
+        const res = await fetch(`/api/episodes/${id}/timeline${kept ? "?draft=kept" : ""}`, { cache: "no-store", signal: controller.signal });
         const body = (await res.json()) as Timeline & { error?: string };
         if (controller.signal.aborted) return;
         if (res.ok) setTimeline(body);
@@ -91,7 +91,7 @@ export default function TimelinePlayer({ children, id, shot, seek, version, seco
       } finally { clearTimeout(timer); }
     })();
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [id, t, version]);
+  }, [id, kept, t, version]);
 
   const box = "relative overflow-hidden rounded-[18px] bg-black";
   if (error) return <div className={`${box} flex h-[min(520px,70vh)] items-center justify-center p-6`}><p className="text-kit text-kit-red" role="alert">{error}</p></div>;

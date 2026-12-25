@@ -5,7 +5,8 @@ import { editNarration, type EpisodeRepo } from "./actions.ts";
 import { acquireLock } from "./lock.ts";
 import { STAGES, type EpisodeState } from "./state.ts";
 
-export const episodeFingerprint = (state: EpisodeState): string => createHash("sha256").update(JSON.stringify(state)).digest("hex");
+// Saklanan taslak işareti kayıt anında eklenir (draft.ts); parmak izine girerse geri alma kaydı tutmaz.
+export const episodeFingerprint = (state: EpisodeState): string => createHash("sha256").update(JSON.stringify({ ...state, keptDraft: undefined })).digest("hex");
 const editKey = (id: string, editId: string) => `episodes/${id}/edits/${editId}.json`;
 type Repo = Pick<EpisodeRepo, "load" | "save">;
 

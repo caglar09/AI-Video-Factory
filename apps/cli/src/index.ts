@@ -150,6 +150,7 @@ Komutlar:
                                     senaryo onaylandıktan sonra dil değişmez
   episode approve <id> script|concept|preview
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
+  episode discard-change <id>        uygulanmamış değişiklikten vazgeçer: son çalışan taslağa döner (üretim başlatmaz)
   photo|character|game-asset approve-cost <proje> <iş>
   episode select <id> <varlık>=<sıra>      örn. c1=2 (konsept adayı seç)
   episode preview <id> [--trial]    seçilen referanslarla deneme kareleri (--trial: tek deneme klibi)

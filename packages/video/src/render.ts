@@ -447,6 +447,8 @@ export async function assemble(parts: string[], audio: string, output: string): 
   const list = join(dirname(audio), "parts.txt");
   // concat listesinde tek tırnak kaçırılır; yollar tam (-safe 0).
   await writeFile(list, parts.map((p) => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n"));
+  // Yarım kalan birleştirme son videoyu bozmasın: yanına yazılıp yerine taşınır.
+  const part = `${output.replace(/\.mp4$/i, "")}.part.mp4`;
   await runMediaTool("ffmpeg", [
     "-y",
     "-v",
@@ -475,8 +477,9 @@ export async function assemble(parts: string[], audio: string, output: string): 
     "192k",
     "-movflags",
     "+faststart",
-    output,
+    part,
   ]);
+  await rename(part, output);
   await rm(list, { force: true });
 }
 

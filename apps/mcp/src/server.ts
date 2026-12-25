@@ -288,6 +288,8 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     ...(state.costRequest ? { costRequest: markUnpriced(state.costRequest, UNPRICED_LABEL[locale]) } : {}),
     approvals: state.approvals ?? {},
     draftBelow: below,
+    // Uygulanmamış bir değişikliğin öncesi saklı: episode_discard_change ona döner.
+    keptDraft: state.keptDraft ?? null,
     package: state.package ?? null,
     lastError: formatLastError(state, locale),
     costs: {
@@ -1171,6 +1173,21 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const job = deps.jobs.get(episodeId);
         const waitResult = await waitForEpisodeRun(deps, [episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId, copied: rendered, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_discard_change",
+    {
+      description:
+        "Give up a change that has not reached the draft (e.g. a failed voice change) and go back to the last working draft, as episode_show marks with keptDraft. Starts no production and brings back no spending approval.",
+      inputSchema: { episodeId: z.string() },
+    },
+    (args) =>
+      runTool(async () => {
+        assertValidEpisodeId(args.episodeId);
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "discard-change" });
+        return { ok: true, episodeId: args.episodeId };
       }),
   );
 

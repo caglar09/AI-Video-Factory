@@ -7,6 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale } from "@ys/core";
 import { JsonlLedger, type CostEntry, type ProviderAdapter } from "@ys/media-gateway";
+import { setVoice } from "@ys/pipeline";
 import { youtubeInput, type EpisodeState } from "@ys/pipeline/light";
 import {
   buildCleanChildEnv,
@@ -188,7 +189,28 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
-  it("lists all 43 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("episode_discard_change goes back to the last working draft", async () => {
+    const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", timeline: "t" };
+    const script = { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] };
+    await repo.save(makeState("ep-kept", { script, done, voice: {}, timeline: { durationInFrames: 1 } } as never));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      // İş başlatmadan: ses seçimi işlenmiş, üretimi düşmüş bölüm.
+      await repo.update("ep-kept", (s) => { setVoice(s, { providerId: "fake:tts" }); });
+      const shown = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-kept" } });
+      expect(shown.structuredContent).toMatchObject({ keptDraft: { at: expect.any(String) } });
+      const back = await conn.client.callTool({ name: "episode_discard_change", arguments: { episodeId: "ep-kept" } });
+      expect(back.structuredContent).toMatchObject({ ok: true, episodeId: "ep-kept" });
+      const state = await repo.load("ep-kept");
+      expect([state.keptDraft, state.input.voiceChoice, Boolean(state.timeline)]).toEqual([undefined, undefined, true]);
+      const again = await conn.client.callTool({ name: "episode_discard_change", arguments: { episodeId: "ep-kept" } });
+      expect(again.structuredContent).toMatchObject({ code: "err.action.noKeptDraft" });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("lists all 44 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -206,6 +228,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_create_motion",
         "episode_create_youtube",
         "episode_delete",
+        "episode_discard_change",
         "episode_edit_narration",
         "episode_estimate",
         "episode_get_image",
@@ -256,6 +279,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_options",
         "episode_set_voice",
         "episode_delete",
+        "episode_discard_change",
         "episode_cancel",
         "episode_get_image",
       ]) {

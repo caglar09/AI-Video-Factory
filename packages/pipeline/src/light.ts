@@ -1,5 +1,6 @@
 // Stüdyo gibi hafif tüketiciler için: Remotion/Agent SDK yüklemeden durum okuma, tahmin ve insan kararları.
 export * from "./actions.ts";
+export * from "./draft.ts";
 export * from "./shot-motion.ts";
 export * from "./scene-images.ts";
 export * from "./estimate.ts";
