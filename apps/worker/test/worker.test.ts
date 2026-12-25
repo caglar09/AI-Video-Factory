@@ -11,6 +11,7 @@ const fake = vi.hoisted(() => {
     gateways: [] as Record<string, any>[],
     stores: [] as unknown[],
     providerCalls: 0,
+    falConnected: [] as boolean[],
     dbUrls: [] as string[],
     logs: [] as string[],
     meta: [] as [string, unknown][],
@@ -70,15 +71,16 @@ vi.mock("@ys/media-gateway", () => ({
   JsonlLedger: real.gateway.JsonlLedger,
   HealthTracker: real.gateway.HealthTracker,
   MediaGateway: fake.FakeGateway,
-  createProvidersFromEnv: () => {
+  createProvidersFromEnv: (env: Record<string, string | undefined>) => {
     fake.state.providerCalls++;
+    fake.state.falConnected.push(Boolean(env.FAL_KEY));
     return { providers: [{ id: `fake-${fake.state.providerCalls}` }], skipped: [] };
   },
 }));
 
 beforeEach(() => {
   vi.resetModules();
-  Object.assign(fake.state, { pipelines: [], gateways: [], stores: [], providerCalls: 0, dbUrls: [], logs: [], meta: [], runResult: undefined });
+  Object.assign(fake.state, { pipelines: [], gateways: [], stores: [], providerCalls: 0, falConnected: [], dbUrls: [], logs: [], meta: [], runResult: undefined });
   delete process.env.LEDGER;
   delete process.env.DATABASE_URL;
   delete process.env.YS_WORK_DIR;
@@ -90,13 +92,37 @@ afterEach(() => {
 });
 
 describe("getPipeline", () => {
-  it("her çağrıya ayrı pipeline; depo, defter, sağlayıcılar ve sağlık takibi süreç başına paylaşılır", async () => {
+  it("kaldırılan fal bağlantısını sonraki görevde yeniden kullanmaz", async () => {
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const cwd = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), "ys-worker-fal-"));
+    const previous = process.env.FAL_KEY;
+    try {
+      process.chdir(dir);
+      process.env.FAL_KEY = "fake";
+      const { getPipeline } = await import("../src/context.ts");
+      getPipeline(() => {});
+      delete process.env.FAL_KEY;
+      getPipeline(() => {});
+      expect(fake.state.falConnected).toEqual([true, false]);
+      expect(fake.state.gateways[0]!.providers).not.toBe(fake.state.gateways[1]!.providers);
+      expect(fake.state.gateways[0]!.health).toBe(fake.state.gateways[1]!.health);
+    } finally {
+      process.chdir(cwd);
+      if (previous === undefined) delete process.env.FAL_KEY;
+      else process.env.FAL_KEY = previous;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it("her çağrıya ayrı pipeline ve sağlayıcılar; depo, defter ve sağlık takibi paylaşılır", async () => {
     const { getPipeline } = await import("../src/context.ts");
     const log = vi.fn();
     const a = getPipeline(log) as unknown as InstanceType<typeof fake.FakePipeline>;
     const b = getPipeline(() => {}) as unknown as InstanceType<typeof fake.FakePipeline>;
     expect(a).not.toBe(b);
-    expect(fake.state.providerCalls).toBe(1);
+    expect(fake.state.providerCalls).toBe(2);
     expect(fake.state.stores).toHaveLength(1);
     expect(a.opts.store).toBe(b.opts.store);
     expect(a.opts.ledger).toBe(b.opts.ledger);
@@ -149,7 +175,7 @@ describe("getPipeline", () => {
       // İkinci çağrıda process.env içinde .env anahtarı artık mevcut olsa bile panel kazanır.
       getPipeline(() => {});
       expect(readRuntimeEnv("GEMINI_IMAGE_MODEL")).toBe("from-panel");
-      expect(fake.state.providerCalls).toBe(1);
+      expect(fake.state.providerCalls).toBe(2);
 
       // Paneldeki OpenAI uyumlu sağlayıcı yapılandırması değiştiğinde worker sağlayıcıları yeniden kurar.
       writeFileSync(
@@ -169,8 +195,8 @@ describe("getPipeline", () => {
         }),
       );
       getPipeline(() => {});
-      expect(fake.state.providerCalls).toBe(2);
-      expect(fake.state.gateways.at(-1)!.providers).toEqual([{ id: "fake-2" }]);
+      expect(fake.state.providerCalls).toBe(3);
+      expect(fake.state.gateways.at(-1)!.providers).toEqual([{ id: "fake-3" }]);
     } finally {
       process.chdir(cwd);
       resetRuntimeEnv();
