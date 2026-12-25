@@ -16,6 +16,8 @@ import {
 // rename sahte: Windows'taki geçici kilit (EPERM/EBUSY) hatalarını taklit edebilmek için.
 const renameFail = vi.hoisted(() => ({ errors: [] as (Error & { code?: string })[] }));
 const diskFull = vi.hoisted(() => ({ on: false }));
+// Geçici dosyayı açma, kapatma ve silme hataları.
+const broken = vi.hoisted(() => ({ open: false, close: false, rm: false, closed: 0 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -24,6 +26,21 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     writeFile: async (path: string, data: Uint8Array | string) => {
       await real.writeFile(path, data);
       if (diskFull.on) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    },
+    open: async (path: string, flags: string) => {
+      if (broken.open) throw Object.assign(new Error("EMFILE"), { code: "EMFILE" });
+      const handle = await real.open(path, flags);
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        broken.closed++;
+        if (broken.close) throw Object.assign(new Error("EIO-close"), { code: "EIO" });
+      };
+      return handle;
+    },
+    rm: async (path: string, options?: Parameters<typeof real.rm>[1]) => {
+      if (broken.rm && path.endsWith(".tmp")) throw Object.assign(new Error("EBUSY-rm"), { code: "EBUSY" });
+      return real.rm(path, options);
     },
     rename: async (from: string, to: string) => {
       const e = renameFail.errors.shift();
@@ -42,6 +59,7 @@ describe("FsAssetStore", () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "ys-store-"));
     renameFail.errors = [];
+    diskFull.on = broken.open = broken.close = broken.rm = false;
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -118,6 +136,36 @@ describe("FsAssetStore", () => {
     diskFull.on = false;
     expect(await readdir(root)).toEqual(["a.bin"]);
     expect(await store.get("a.bin")).toEqual(new Uint8Array([1]));
+  });
+
+  it.each(["put", "putVersioned"] as const)("%s: yazma, açma ya da ad değiştirme hatasında geçici dosya kalmaz, ilk hata korunur", async (method) => {
+    const store = new FsAssetStore(root);
+    const write = () => store[method]("a.bin", new Uint8Array([2, 3]));
+    const fail = async (code: string) => {
+      await expect(write()).rejects.toMatchObject({ code });
+      expect(await readdir(root)).toEqual([]);
+    };
+    diskFull.on = true;
+    await fail("ENOSPC");
+    diskFull.on = false;
+    renameFail.errors = [errno("ENOTDIR")];
+    broken.close = true;
+    broken.closed = 0;
+    await fail("ENOTDIR");
+    // Açılmış tanıtıcı kapanır (yalnız sürümlü yazma açar).
+    expect(broken.closed).toBe(method === "putVersioned" ? 1 : 0);
+    broken.close = false;
+    if (method === "putVersioned") {
+      broken.open = true;
+      await fail("EMFILE");
+      broken.open = false;
+    }
+    // Temizlik de düşerse asıl hata gizlenmez.
+    broken.rm = true;
+    diskFull.on = true;
+    await expect(write()).rejects.toMatchObject({ code: "ENOSPC" });
+    diskFull.on = false;
+    broken.rm = false;
   });
 
   it("liste önekin klasöründen başlar; olmayan klasör boş, kökün dışı reddedilir", async () => {

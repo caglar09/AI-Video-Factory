@@ -101,14 +101,11 @@ export class FsAssetStore implements AssetStore {
     // Geçici dosyaya yazıp yeniden adlandırma: okuyan (Stüdyo yoklaması) yarım JSON görmesin, yazarken öldürülen süreç
     // dosyayı kesik bırakmasın.
     const tmp = `${p}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    // Disk dolunca yarım geçici dosya yer kaplamaya devam etmesin.
-    await writeFile(tmp, bytes).catch(async (e: unknown) => {
-      await rm(tmp, { force: true });
-      throw e;
-    });
-    // Açık tanıtıcı yol değiştirilse de kendi dosyamızı gösterir; sonraki yazarın stat'ı alınmaz.
-    const handle = track ? await open(tmp, "r") : undefined;
+    let handle: Awaited<ReturnType<typeof open>> | undefined;
     try {
+      await writeFile(tmp, bytes);
+      // Açık tanıtıcı yol değiştirilse de kendi dosyamızı gösterir; sonraki yazarın stat'ı alınmaz.
+      handle = track ? await open(tmp, "r") : undefined;
       // Windows'ta virüs tarayıcı/dizinleyici yeni dosyayı kısa süre tutabilir (EPERM/EACCES/EBUSY): ~2 sn yeniden dene.
       for (let attempt = 0; ; attempt++) {
         try {
@@ -116,15 +113,16 @@ export class FsAssetStore implements AssetStore {
           break;
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          if (attempt >= 8 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) {
-            await rm(tmp, { force: true });
-            throw e;
-          }
+          if (attempt >= 8 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw e;
           await new Promise((r) => setTimeout(r, 25 * 2 ** Math.min(attempt, 6)));
         }
       }
       return { uri: `file://${p.replaceAll("\\", "/")}`, revision: handle ? fileVersion(await handle.stat({ bigint: true })) : undefined };
-    } finally { await handle?.close(); }
+    } finally {
+      // Yarım geçici dosya (disk dolu) yer kaplamasın; temizlik hatası asıl hatayı gölgelemesin. Ad değiştiyse silinecek yoktur.
+      await handle?.close().catch(() => {});
+      await rm(tmp, { force: true }).catch(() => {});
+    }
   }
 
   async compareAndSwap(key: string, expected: Uint8Array | null, bytes: Uint8Array): Promise<boolean> {

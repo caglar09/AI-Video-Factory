@@ -4,6 +4,7 @@ Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot w
 
 ## Unreleased
 
+- A failed local write (full disk, too many open files) no longer leaves a temporary file behind, and the original error is reported.
 - **The media cache keeps both results of a concurrent generation.** The cache index is merged with the current record when it is written, so two providers finishing the same request no longer drop each other's entry. If the index cannot be written, the paid result is still returned (and logged) instead of failing the item.
 - **Agent spend of a failed model is no longer lost.** When a backup model answers, or every model fails, the cost of each tried model is added to the total once and written to the ledger under that model. It still does not count against the media budget.
 - **A failing model is no longer tried again as its own backup.** When an agent has its own model and that model is also in the task's order, it is removed from the backups; Settings → Task models shows the same list.
