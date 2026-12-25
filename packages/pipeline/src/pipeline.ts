@@ -162,7 +162,8 @@ import { loadCustomStyle } from "./custom-styles.ts";
 import { lineStyleOf, onScreen, shotInsert, withFilmCaptions, type ShotImage } from "./state.ts";
 import { loadSceneImages, pictureBriefs, placeSceneImages, type SceneImage } from "./scene-images.ts";
 import { figureFinishOf, NOT_HUMAN } from "./world-mode.ts";
-import { seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
+import { sameSeries, seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
+import { planFonts, PLANNER_FONTS } from "./font-planning.ts";
 import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
@@ -429,6 +430,7 @@ export interface PipelineDeps {
   analyzeVoice?: VoiceMeasure;
   /** Klibin son karesini çıkarır (kimlik denetimi); testlerde ffmpeg yerine sahte verilir. */
   clipFrame?: typeof clipLastFrame;
+  fontFetch?: typeof fetch;
 }
 
 export interface RunEpisodeOptions {
@@ -3395,6 +3397,17 @@ export class EpisodePipeline {
 
   private readonly stages: Record<Stage, (state: EpisodeState, opts: RunEpisodeOptions) => Promise<void>> = {
     style: async (state) => {
+      const previous = state.fonts ?? (seriesOf(state) ? (await new EpisodeRepo(this.deps.store).list())
+        .filter((s) => s.id !== state.id && sameSeries(seriesOf(s), seriesOf(state)) && s.fonts)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.fonts : undefined);
+      let fontPlanSet = false;
+      const setFonts = async (suggested?: import("@ys/agents").StylePickOut["fonts"]) => {
+        fontPlanSet = true;
+        const fonts = await planFonts(this.deps.store, state.input.lang, state.input.fontChoice, previous, suggested, this.deps.fontFetch).catch(() => undefined);
+        if (!fonts) return;
+        state.fonts = fonts;
+        this.log(msg("log.fonts.chosen", { heading: fonts.heading?.family ?? msg("log.fonts.default"), body: fonts.body?.family ?? msg("log.fonts.default") }));
+      };
       if (state.input.customStyleId) {
         const saved = await loadCustomStyle(this.deps.store, state.input.customStyleId);
         if (!saved) throw new LocalizedError(msg("api.style.missing"));
@@ -3403,6 +3416,7 @@ export class EpisodePipeline {
         const bytes = saved.referenceKey ? await this.deps.store.get(saved.referenceKey) : null;
         state.styleReference = bytes && saved.referenceKey ? { key: saved.referenceKey, profile: (await measureStyleReference(this.deps.store, bytes)).profile } : undefined;
         this.log(msg("log.style.custom", { style: recipe.artStyle }));
+        await setFonts();
         return;
       }
       const choice = state.input.stylePack;
@@ -3410,6 +3424,7 @@ export class EpisodePipeline {
       if (choice === STYLE_CUSTOM) {
         state.style = await this.agent(state, "style", artDirector(this.brief(state), this.agentDepsFor(state)));
         this.log(msg("log.style.custom", { style: state.style.artStyle }));
+        await setFonts();
         return;
       }
       let pack = stylePackOf(choice);
@@ -3422,11 +3437,13 @@ export class EpisodePipeline {
       } else {
         // "auto": çizgi videoda yeni fotoğraf stilleri seçilmez; eski gerçekçi paket korunur.
         const packs = stylePacksFor(state.input.look).filter((p) => state.input.motionMode !== "vector" || p.realistic || p.character.fit !== "photo");
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state)));
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state), PLANNER_FONTS));
         pack = packs.find((p) => p.id === pick.packId) ?? packs[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
+        await setFonts(pick.fonts);
       }
       state.style = styleFromPack(pack);
+      if (!fontPlanSet) await setFonts();
     },
 
     story: async (state) => {

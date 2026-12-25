@@ -446,6 +446,20 @@ describe("run düzeni", () => {
 });
 
 describe("stil aşaması", () => {
+  it("font adayları indirilemezse stili sürdürür ve yerel varsayılana döner", async () => {
+    const fontFetch = vi.fn(async () => new Response(null, { status: 503 }));
+    const h = harness({ fontFetch: fontFetch as typeof fetch });
+    onAgent("stylePicker", () => ({ packId: "chibi", reason: "uygun", fonts: {
+      heading: { primary: "unknown", alternative: "ibm-plex-sans", reason: "Belirgin." },
+      body: { primary: "ibm-plex-sans", alternative: "unknown", reason: "Okunaklı." },
+    } }));
+    const id = await h.seed(makeState({ lang: "tr" }));
+    const state = await h.pipeline.run(id, { until: "style" });
+    expect(state.style?.pack).toBe("chibi");
+    expect(state.fonts).toMatchObject({ captionLook: "plain", reason: { heading: "Stilin varsayılan yazı tipi kullanılıyor.", body: "Stilin varsayılan yazı tipi kullanılıyor." } });
+    expect(h.logs.some((line) => line.includes("yazı tipleri") && line.includes("stilin varsayılanı"))).toBe(true);
+    expect(fontFetch).toHaveBeenCalled();
+  });
   it("özel stil sanat yönetmeninden gelir", async () => {
     const h = harness();
     onAgent("artDirector", () => ({ ...STYLE, artStyle: "Özel çizim" }));

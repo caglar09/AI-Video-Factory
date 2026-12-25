@@ -65,6 +65,10 @@ Rules:
 export const StylePickOut = z.object({
   packId: z.string().describe("Id of the chosen style pack, exactly as listed"),
   reason: z.string().describe("One short sentence: why this style fits the topic"),
+  fonts: z.object({
+    heading: z.object({ primary: z.string(), alternative: z.string(), reason: z.string() }),
+    body: z.object({ primary: z.string(), alternative: z.string(), reason: z.string() }),
+  }).optional(),
 });
 export type StylePickOut = z.infer<typeof StylePickOut>;
 
@@ -73,6 +77,7 @@ export function stylePicker(
   brief: EpisodeBrief,
   packs: readonly { id: string; artStyle: string; suits: string }[],
   deps?: AgentDeps,
+  fonts: readonly { id: string; family: string; category: string }[] = [],
 ): Promise<AgentResult<StylePickOut>> {
   return runStructured(
     {
@@ -82,7 +87,7 @@ export function stylePicker(
       schema: StylePickOut,
       system: `You choose the visual style of an animated YouTube video from a fixed catalogue of style packs. Pick the pack whose era, mood and subject fit the topic best, so the look itself tells the viewer what the video is about (an Ottoman story in Ottoman miniature, a 1980s computer story in neon synthwave, a crime story in film noir). Respect the user's style hint when it is given.
 Catalogue:
-${packs.map((p) => `- ${p.id}: ${p.artStyle}. Suits: ${p.suits}`).join("\n")}`,
+${packs.map((p) => `- ${p.id}: ${p.artStyle}. Suits: ${p.suits}`).join("\n")}${fonts.length ? `\nChoose heading and caption/body fonts from this list. For each, return primary and alternative ids and one short reason in ${brief.lang}. Never return a URL.\nFonts:\n${fonts.map((f) => `- ${f.id}: ${f.family} (${f.category})`).join("\n")}` : ""}`,
       prompt: `Topic: ${brief.topic}\nAudience: ${brief.audience ?? "general"}\nStyle hint: ${brief.styleHint ?? "none"}`,
     },
     deps,

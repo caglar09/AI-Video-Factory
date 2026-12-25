@@ -334,6 +334,8 @@ export const PIPELINE_MESSAGES = {
   "log.style.pack": { tr: "  stil: {pack}", en: "  style: {pack}" },
   "log.style.series": { tr: '  stil (seri "{series}"): {pack}', en: '  style (series "{series}"): {pack}' },
   "log.style.auto": { tr: "  stil (otomatik): {pack}: {reason}", en: "  style (automatic): {pack}: {reason}" },
+  "log.fonts.chosen": { tr: "  yazı tipleri: başlık {heading}, altyazı {body}", en: "  fonts: heading {heading}, captions {body}" },
+  "log.fonts.default": { tr: "stilin varsayılanı", en: "style default" },
   "log.story.done": { tr: '  "{title}" — {beats} beat', en: '  "{title}" — {beats} beats' },
   "log.script.draftReused": { tr: "  taslak: önceki çalıştırmanın taslağı kullanıldı", en: "  draft: reused the draft from the previous run" },
   "log.script.draft": { tr: "  taslak: {scenes} sahne, {words} kelime", en: "  draft: {scenes} scenes, {words} words" },
