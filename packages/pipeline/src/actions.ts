@@ -887,8 +887,10 @@ export function setWorld(state: EpisodeState, enabled: boolean): void {
 
 /** Dikey Short'u açar/kapatır: yalnız short aşaması yeniden açılır (yerel render, ücretsiz). */
 export function setShort(state: EpisodeState, enabled: boolean): void {
-  // Açık ama Short çıkmamış (atlanmış ya da düşmüş) videoda "Short çıkar" aşamayı yeniden açar.
-  if ((state.input.short !== false) === enabled && !(enabled && !state.short)) return;
+  // Açık ama Short çıkmamış (atlanmış ya da düşmüş) ya da yalnız önceki videonun Short'u duran videoda "Short çıkar"
+  // aşamayı yeniden açar.
+  const missing = !state.short || Boolean(state.render && state.short.at < state.render.at);
+  if ((state.input.short !== false) === enabled && !(enabled && missing)) return;
   state.input.short = enabled;
   delete state.done.short;
 }

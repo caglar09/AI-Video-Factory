@@ -3,50 +3,52 @@ import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { acquireLock } from "./lock.ts";
 import { saveEpisodeSnapshot, stateFileKey } from "./summaries.ts";
 import type { EpisodeState } from "./state.ts";
+import { commitVersion, playable, pruneVersions, trackVersion, versionKey, type TrackedVersion } from "./versions.ts";
 
 /**
  * Son çalışan taslak (25 Ara: ses değişikliği düşünce önizleme kayboldu). Bir değişiklik taslağı (ya da videoyu)
- * geçersiz kıldığında önceki durum olduğu gibi `kept-draft.json`'a alınır ve yenisi hazır olana dek orada kalır. Yalnız
- * izlemek ve ona dönmek içindir: aşamalar, onay ve render bölümün kendi durumunu okur, bu dosyayı değil.
+ * geçersiz kıldığında önceki durum sürümüne yazılır (versions.ts) ve `state.keptDraft` yenisi hazır olana dek onu
+ * gösterir. Yalnız izlemek ve ona dönmek içindir: aşamalar, onay ve render bölümün kendi durumunu okur.
+ * `kept-draft.json` yalnız sürümlerden önceki kayıtlarda (ve sürüm dizini okunamıyorsa) kullanılır.
  */
 export const keptDraftKey = (id: string) => `episodes/${id}/kept-draft.json`;
 
-/** Oynatılabilir taslak: timeline var ve onu üreten aşama geçerli. */
-const playable = (state: EpisodeState): boolean => Boolean(state.timeline && state.done.timeline);
-
 /**
- * Kayıttan hemen önce: durum ilk kez eksildiyse diskteki önceki hâli saklar, yenisi yetiştiyse işareti kaldırır.
- * Bütün yazanlar (eylemler, aşamalar, CLI, MCP) `EpisodeRepo.save`'den geçtiği için tek yerde yapılır. Döner: kayıttan
- * sonra saklanan dosya silinsin mi.
+ * Kayıttan hemen önce: durum ilk kez eksildiyse önceki hâlini işaretler, yenisi yetiştiyse işareti kaldırır. Bütün
+ * yazanlar (eylemler, aşamalar, CLI, MCP) `EpisodeRepo.save`'den geçtiği için tek yerde yapılır. Döner: kayıttan sonra
+ * eski biçimdeki saklanan dosya silinsin mi.
  */
-async function trackDraft(store: AssetStore, state: EpisodeState): Promise<boolean> {
+async function trackDraft(store: AssetStore, state: EpisodeState, { previous, file }: TrackedVersion): Promise<boolean> {
   const mark = state.keptDraft;
   if (mark) {
     // Videosu olan taslağın yerine geçmek için yenisinin de videosu çıkmalı.
     if (!playable(state) || (mark.rendered && !state.done.render)) return false;
     delete state.keptDraft;
-    return true;
+    return !mark.file;
   }
   if (playable(state) && state.done.render) return false;
-  const previous = await getJson<EpisodeState>(store, stateFileKey(state.id)).catch(() => null);
-  // Öncekinde de işaret varsa saklanan dosya zaten daha eski, çalışan taslaktır.
+  // Öncekinde de işaret varsa saklanan taslak zaten daha eski, çalışan taslaktır.
   if (!previous?.done || previous.keptDraft || !playable(previous)) return false;
   if (playable(state) && !previous.done.render) return false;
-  await putJson(store, keptDraftKey(state.id), previous);
-  state.keptDraft = { at: new Date().toISOString(), ...(previous.done.render ? { rendered: true as const } : {}) };
+  if (!file) await putJson(store, keptDraftKey(state.id), previous);
+  state.keptDraft = { at: new Date().toISOString(), ...(previous.done.render ? { rendered: true as const } : {}), ...(file ? { file } : {}) };
   return false;
 }
 
 export async function saveEpisodeState(store: AssetStore, state: EpisodeState): Promise<void> {
-  const drop = await trackDraft(store, state);
+  const tracked = await trackVersion(store, state);
+  const drop = await trackDraft(store, state, tracked);
+  if (tracked.added) await pruneVersions(store, state);
   await saveEpisodeSnapshot(store, state);
+  await commitVersion(store, state.id, tracked);
   if (drop) await store.delete(keptDraftKey(state.id));
 }
 
 /** Saklanan taslak; yalnız bölümde işaret varsa. */
 export async function loadKeptDraft(store: AssetStore, state: Pick<EpisodeState, "id" | "keptDraft">): Promise<EpisodeState | null> {
   if (!state.keptDraft) return null;
-  return getJson<EpisodeState>(store, keptDraftKey(state.id));
+  const { file } = state.keptDraft;
+  return getJson<EpisodeState>(store, file ? versionKey(state.id, file) : keptDraftKey(state.id));
 }
 
 /**
@@ -76,8 +78,12 @@ export async function discardChange(store: AssetStore, id: string): Promise<Epis
     const kept = await loadKeptDraft(store, state);
     if (!kept) throw new LocalizedError(msg("err.action.noKeptDraft"));
     const next = restoreDraft(state, kept);
+    // Vazgeçilen taslak da sürüm olarak kalır; dönülen içerik güncel sürümden farklıysa yeni sürüm olur.
+    const tracked = await trackVersion(store, next);
+    if (tracked.added) await pruneVersions(store, next);
     await saveEpisodeSnapshot(store, next);
-    await store.delete(keptDraftKey(id));
+    await commitVersion(store, id, tracked);
+    if (!state.keptDraft!.file) await store.delete(keptDraftKey(id));
     return next;
   } finally {
     await release();

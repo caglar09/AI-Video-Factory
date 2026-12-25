@@ -500,6 +500,7 @@ export const PIPELINE_MESSAGES = {
     en: "The change is not in the draft yet: what plays is the previous draft. Approve once the new draft is ready, or give up the change",
   },
   "err.action.noKeptDraft": { tr: "Dönülecek önceki taslak yok", en: "There is no previous draft to go back to" },
+  "err.versions.changed": { tr: "Sürüm kaydı aynı anda değiştirildi; yeniden deneyin", en: "The version record changed at the same time; try again" },
   "err.action.scriptApproved": {
     tr: "Senaryo onaylandı; düzenlemek için önce onayı geri al",
     en: "The script is approved; withdraw the approval before editing",

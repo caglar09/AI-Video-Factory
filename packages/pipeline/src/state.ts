@@ -530,9 +530,10 @@ export interface EpisodeState {
   timeline?: Timeline;
   /**
    * Bu durumdan önceki çalışan taslak saklı duruyor (draft.ts): yeni taslak (rendered ise yeni video da) çıkana dek
-   * izlenebilir ve "vazgeç" ile ona dönülür.
+   * izlenebilir ve "vazgeç" ile ona dönülür. file: saklandığı sürümün dosyası (versions.ts); yoksa eski
+   * `kept-draft.json`.
    */
-  keptDraft?: { at: string; rendered?: true };
+  keptDraft?: { at: string; rendered?: true; file?: string };
   /** thumbnail: videonun yanındaki küçük resim (1280×720 JPEG), üretilebildiyse. */
   styleReference?: StyleReference;
   render?: { path: string; at: string; exportId?: string; thumbnail?: string; research?: ResearchSnapshotSummary; audit?: RenderAuditSummary; auditRanges?: { id: string; startSec: number; endSec: number }[]; typography?: Timeline["typography"]; styleReference?: StyleReference; styleSampling?: ReturnType<typeof styleSamples>; styleComparison?: StyleComparison; archiveSources?: { shotId: string; source: ArchiveCandidate; key: string; originalSha256?: string; downloadedAt?: string }[] };

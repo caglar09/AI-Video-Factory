@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlannedShotState } from "../src/index.ts";
 import { onAgent, render, resetFakes } from "./pipeline-fakes.ts";
@@ -83,7 +84,9 @@ describe("dikey Short", () => {
     expect(short.audio.map((a: any) => a.role).sort()).toEqual(["music", "sfx", "voice"]);
     expect(short.captions[0]).toMatchObject({ text: "bir", startMs: 0 });
     for (const a of short.audio) expect(existsSync(join(h.workDir, id, "public", ...a.assetUrl.split("/")))).toBe(true);
-    expect(opts.outputPath).toBe(join(h.workDir, id, `${id}.short.mp4`));
+    // Her Short kendi klasörüne; parça önbelleği eski yerinde kalır.
+    expect(relative(join(h.workDir, id), opts.outputPath)).toMatch(new RegExp(`^renders/[a-f0-9-]{36}/${id}\\.short\\.mp4$`));
+    expect(opts.cacheDir).toBe(join(h.workDir, id, ".render-cache", `${id}.short`));
     expect(state.short).toMatchObject({ path: opts.outputPath, title: "Short başlığı", scenes: ["s2"], sec: 7 });
     expect(h.logs).toContain(`  dikey Short (7 sn; sahneler: s2): ${opts.outputPath}`);
     expect(h.logs).toContain("  başka bir render sürüyor (süreç 7); sıra bekleniyor");
@@ -129,11 +132,21 @@ describe("dikey Short", () => {
     expect(render.episode).not.toHaveBeenCalled();
 
     const id = await prepared(h);
-    await h.pipeline.run(id, { only: "short" });
-    render.episode.mockRejectedValueOnce(new Error("chrome yok"));
-    // Yeniden denenip düşen Short eski kaydı bırakmaz.
+    const first = (await h.pipeline.run(id, { only: "short" })).short!;
+    render.episode.mockImplementationOnce(async (o: any) => {
+      await writeFile(o.outputPath, "yarim");
+      throw new Error("chrome yok");
+    });
+    // Yeni Short düşerse öncekinin bağı ve dosyası kalır; yarım klasör silinir.
     const failed = await h.pipeline.run(id, { only: "short" });
-    expect(failed.short).toBeUndefined();
+    expect(failed.short).toMatchObject({ path: first.path, exportId: first.exportId });
+    expect(existsSync(dirname(render.episode.mock.calls.at(-1)![0].outputPath))).toBe(false);
     expect(h.logs).toContain("⚠ Short üretilemedi (video hazır): chrome yok");
+
+    // Short kapatılınca bağ kalkar.
+    const state = await h.pipeline.load(id);
+    state.input.short = false;
+    await h.pipeline.save(state);
+    expect((await h.pipeline.run(id, { only: "short" })).short).toBeUndefined();
   });
 });

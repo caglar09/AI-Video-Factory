@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { Timeline } from "@ys/core";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 const tool = vi.hoisted(() => vi.fn());
@@ -52,7 +52,7 @@ describe("style comparison media boundary", () => {
     const rendered = await h.pipeline.run(id, { only: "render" });
     expect(rendered.render!.archiveSources).toEqual([{ shotId: "s0", key: "photo.jpg", source, originalSha256: "original", downloadedAt: "then" }, { shotId: "s1", key: "photo.jpg", source }]);
     expect(rendered.render!.styleComparison!.status).toBe("complete"); expect(rendered.render!.typography).toEqual({ pair: "clear" });
-    expect(JSON.parse(await readFile(join(h.workDir, id, `${id}.research.json`), "utf8"))).toEqual(h.store.json(rendered.render!.research!.reportKey));
+    expect(JSON.parse(await readFile(join(dirname(rendered.render!.path), `${id}.research.json`), "utf8"))).toEqual(h.store.json(rendered.render!.research!.reportKey));
     rendered.styleReference!.profile.palette[0]!.color = "#000000"; expect(rendered.render!.styleReference!.profile.palette[0]!.color).toBe("#ffffff");
     const get = h.store.get.bind(h.store); h.store.get = async (key) => key.includes("/research/exports/") ? null : get(key);
     await expect(h.pipeline.run(id, { only: "render" })).rejects.toThrow("bulunamadı");

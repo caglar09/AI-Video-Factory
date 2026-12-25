@@ -317,7 +317,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 *Delete* in a card's menu (Studio feed, Library, project page) or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
 
 ## Outputs on disk
-`.data/episodes/<id>/` has `<id>.mp4`, `<id>.short.mp4`, `<id>.jpg`, `<id>.srt`, `<id>.youtube.txt`.
+Each render and Short has its own folder, `.data/episodes/<id>/renders/<export>/`: `<id>.mp4` (with `<id>.srt`, `<id>.jpg`, `<id>.youtube.txt`) or `<id>.short.mp4`. Earlier folders are kept until the video is deleted. Videos made before this have the files directly in `.data/episodes/<id>/`. Do not guess paths: MCP `episode_outputs` returns the current ones, CLI `episode show` prints the video.
 
 
 ---
