@@ -3,8 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VectorShot, type Timeline } from "@ys/core";
 import { describe, expect, it } from "vitest";
-import { audioKey, CHUNK, chunkKeys, chunkRanges, codeForTimeline, renderCode } from "../src/chunks.ts";
-import legacyFontCode from "../legacy-font-code.json" with { type: "json" };
+import { audioKey, CHUNK, chunkKeys, chunkRanges, renderCode } from "../src/chunks.ts";
 import { CROSSFADE } from "../src/cut.ts";
 
 const PUB = mkdtempSync(join(tmpdir(), "ys-chunks-"));
@@ -82,13 +81,6 @@ describe("render parçaları: anahtarlar", () => {
     expect(first.every((key, i) => key !== old[i])).toBe(true);
     writeFileSync(join(PUB, path, "latin.woff"), "font-b");
     expect((await keysOf(t)).every((key, i) => key !== first[i])).toBe(true);
-  });
-  it("keeps the previous source key for legacy timelines only while the new source matches", () => {
-    const t = base();
-    expect(codeForTimeline(legacyFontCode.current, t)).toBe(legacyFontCode.previous);
-    expect(codeForTimeline("later-code", t)).toBe("later-code");
-    t.fonts = { reason: { heading: "H", body: "B" }, captionLook: "plain" };
-    expect(codeForTimeline(legacyFontCode.current, t)).toBe(legacyFontCode.current);
   });
   it("aynı girdi aynı anahtar; render kodu değişince hepsi değişir", async () => {
     const a = await keysOf(base());

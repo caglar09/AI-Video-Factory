@@ -1,3 +1,4 @@
+import { FontPicks, fontRule, type FontOption } from "./font-picks.ts";
 import { MOTION_FILM, MotionFilm, MotionScene } from "@ys/core";
 import { z } from "zod";
 import { wordsPerMinute } from "./agents.ts";
@@ -29,7 +30,7 @@ export interface MotionDirectInput {
  * Hareketli grafik filminin yönetmeni (motion modu): brif, marka renkleri ve görsellerden ritim çizelgesi ile sahneleri
  * (JSON) yazar. Çizim, zamanlama, müzik ve denetim koddadır; ajan yalnız tarif verir (modelin kodu çalışmaz).
  */
-export function motionDirector(input: MotionDirectInput, deps?: AgentDeps): Promise<AgentResult<MotionFilmOut>> {
+export function motionDirector(input: MotionDirectInput, deps?: AgentDeps, fonts: readonly FontOption[] = []): Promise<AgentResult<MotionFilmOut & { fonts?: FontPicks }>> {
   const words = Math.round((input.targetSec * wordsPerMinute({ lang: input.lang })) / 60);
   const narration = input.narration
     ? `Narration is ON: give each scene a "narration" sentence in ${input.lang}, about ${Math.round(words * 0.75)} words in total. Scenes stretch on the beat to fit their sentence, so keep each sentence within the scene's length (about ${(wordsPerMinute({ lang: input.lang }) / 60).toFixed(1)} words per second). On-screen text supports the voice, it does not repeat it word for word.`
@@ -44,14 +45,14 @@ export function motionDirector(input: MotionDirectInput, deps?: AgentDeps): Prom
       name: "motion-director",
       model: models().fast,
       effort: "medium",
-      schema: MotionFilmOut,
+      schema: fonts.length ? MotionFilmOut.extend({ fonts: FontPicks.optional() }) : MotionFilmOut,
       images: input.images.map((im) => im.image),
       system: `You direct short motion-graphics films that code renders frame by frame. You write the plan as JSON; you never write code.
 ${MOTION_FILM_POLICY}
 - Frame: ${input.tall ? "vertical 9:16 (Shorts/Reels): fewer, larger elements; at most 4 grid cards or 5 diagram nodes per scene" : "horizontal 16:9"}.
 - Scene length is in beats (one beat = 60 / bpm seconds). Elements of a scene enter one per pace step from the cut, and all must enter within about 70 % of the scene, so a scene needs at least elements × pace beats ÷ 0.7. The code lengthens scenes whose text would not be readable.
 - Diagram nodes sit on a 4 × 4 grid (col, row 0-3); left-to-right reading order. Each node id is lowercase.
-- Scene ids are m1, m2, … in order. The first scene opens with a plain cut.`,
+- Scene ids are m1, m2, … in order. The first scene opens with a plain cut.${fontRule(fonts, input.lang)}`,
       prompt: `Brief: ${input.brief}\nLanguage of all on-screen text: ${input.lang}\nTarget length: about ${Math.round(input.targetSec)} s (${MOTION_FILM.minSec}-${MOTION_FILM.maxSec} s allowed)\n${narration}\n${colors}\n${images}${revise}`,
     },
     deps,

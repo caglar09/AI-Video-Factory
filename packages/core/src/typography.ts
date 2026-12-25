@@ -48,7 +48,8 @@ export const typographyPair = (selection: Typography): TypographyPair => ({
   body: selection.resolved?.body ?? (selection.resolved?.captionLook === "bold" ? { ...TYPOGRAPHY_PAIRS[selection.pair].body, weight: 700 } : TYPOGRAPHY_PAIRS[selection.pair].body),
 });
 export const renderTypography = (selection: Typography | undefined, fonts: ResolvedTypography | undefined): Typography | undefined =>
-  fonts ? { pair: selection?.pair ?? "clear", resolved: fonts } : selection;
+  // Hiçbir yüz inmediyse (ve kalın altyazı istenmediyse) sistem yazı tipli eski görünüm aynen kalır.
+  fonts && (selection || fonts.heading || fonts.body || fonts.captionLook === "bold") ? { pair: selection?.pair ?? "clear", resolved: fonts } : selection;
 export const resolvedFontFiles = (fonts: ResolvedTypography | undefined): string[] =>
   [...new Set([fonts?.heading, fonts?.body].flatMap((face) => face ? [face.files.latin, face.files["latin-ext"]] : []))];
 

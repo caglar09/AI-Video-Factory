@@ -1,3 +1,4 @@
+import { FontPicks, fontRule, type FontOption } from "./font-picks.ts";
 import { z } from "zod";
 import type { ResearchContext } from "@ys/core";
 import { RESEARCH_POLICY, SCRIPT_CLAIM_POLICY, researchBlock } from "./research.ts";
@@ -65,10 +66,7 @@ Rules:
 export const StylePickOut = z.object({
   packId: z.string().describe("Id of the chosen style pack, exactly as listed"),
   reason: z.string().describe("One short sentence: why this style fits the topic"),
-  fonts: z.object({
-    heading: z.object({ primary: z.string(), alternative: z.string(), reason: z.string() }),
-    body: z.object({ primary: z.string(), alternative: z.string(), reason: z.string() }),
-  }).optional(),
+  fonts: FontPicks.optional(),
 });
 export type StylePickOut = z.infer<typeof StylePickOut>;
 
@@ -77,7 +75,7 @@ export function stylePicker(
   brief: EpisodeBrief,
   packs: readonly { id: string; artStyle: string; suits: string }[],
   deps?: AgentDeps,
-  fonts: readonly { id: string; family: string; category: string }[] = [],
+  fonts: readonly FontOption[] = [],
 ): Promise<AgentResult<StylePickOut>> {
   return runStructured(
     {
@@ -87,20 +85,20 @@ export function stylePicker(
       schema: StylePickOut,
       system: `You choose the visual style of an animated YouTube video from a fixed catalogue of style packs. Pick the pack whose era, mood and subject fit the topic best, so the look itself tells the viewer what the video is about (an Ottoman story in Ottoman miniature, a 1980s computer story in neon synthwave, a crime story in film noir). Respect the user's style hint when it is given.
 Catalogue:
-${packs.map((p) => `- ${p.id}: ${p.artStyle}. Suits: ${p.suits}`).join("\n")}${fonts.length ? `\nChoose heading and caption/body fonts from this list. For each, return primary and alternative ids and one short reason in ${brief.lang}. Never return a URL.\nFonts:\n${fonts.map((f) => `- ${f.id}: ${f.family} (${f.category})`).join("\n")}` : ""}`,
+${packs.map((p) => `- ${p.id}: ${p.artStyle}. Suits: ${p.suits}`).join("\n")}${fontRule(fonts, brief.lang)}`,
       prompt: `Topic: ${brief.topic}\nAudience: ${brief.audience ?? "general"}\nStyle hint: ${brief.styleHint ?? "none"}`,
     },
     deps,
   );
 }
 
-export function storyArchitect(brief: EpisodeBrief, deps?: AgentDeps): Promise<AgentResult<StoryOut>> {
+export function storyArchitect(brief: EpisodeBrief, deps?: AgentDeps, fonts: readonly FontOption[] = []): Promise<AgentResult<StoryOut & { fonts?: FontPicks }>> {
   return runStructured(
     {
       name: "story-architect",
       model: models().creative,
       effort: "high",
-      schema: StoryOut,
+      schema: fonts.length ? StoryOut.extend({ fonts: FontPicks.optional() }) : StoryOut,
       system: `You design long-form YouTube stories built for retention, like the best narrative explainer channels.
 Rules:
 - Cold open in the middle of a concrete, surprising moment (a person, a place, a decision) — not a definition or a date list. The hook must state a question the viewer needs answered.
@@ -111,7 +109,7 @@ Rules:
 - Every beat names one visual set-piece that a simple flat illustration can show.
 - Beat durations must sum to the target duration (±10%).
 - Write title, logline, premise, hook and beat summaries in the episode language (${brief.lang}).
-${RESEARCH_POLICY}`,
+${RESEARCH_POLICY}${fontRule(fonts, brief.lang)}`,
       prompt: `Topic: ${brief.topic}\nEpisode language: ${brief.lang}\nTarget duration: ${brief.targetSec} seconds\nAudience: ${brief.audience ?? "general"}${researchBlock(brief.research)}`,
     },
     deps,

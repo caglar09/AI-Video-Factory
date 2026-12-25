@@ -460,6 +460,37 @@ describe("stil aşaması", () => {
     expect(h.logs.some((line) => line.includes("yazı tipleri") && line.includes("stilin varsayılanı"))).toBe(true);
     expect(fontFetch).toHaveBeenCalled();
   });
+  it("stili elle seçilen videoda yazı tipini hikâye planı seçer; seri ve tam kullanıcı seçimi listeyi kaldırır", async () => {
+    const fontFetch = vi.fn(async () => new Response(null, { status: 503 }));
+    const h = harness({ fontFetch: fontFetch as typeof fetch });
+    const seen: string[][] = [];
+    onAgent("storyArchitect", (_brief, _deps, list: { id: string }[]) => {
+      seen.push(list.map((f) => f.id));
+      return { ...story, fonts: { heading: { primary: "inter", alternative: "lato", reason: "Net." }, body: { primary: "lato", alternative: "inter", reason: "Okunur." } } };
+    });
+    const first = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    const state = await h.pipeline.run(first, { until: "story" });
+    expect(seen[0]).toContain("inter");
+    expect(state.story).not.toHaveProperty("fonts");
+    expect(state.fonts?.captionLook).toBe("plain");
+    expect(fontFetch).toHaveBeenCalled();
+
+    const next = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "yazı" }));
+    await h.pipeline.run(next, { until: "story" });
+    expect(seen[1]).toEqual([]);
+
+    const chosen = await h.seed(makeState({ lang: "tr", stylePack: "chibi", fontChoice: { heading: "inter", body: "lato" } }));
+    await h.pipeline.run(chosen, { until: "story" });
+    expect(seen[2]).toEqual([]);
+
+    const broken = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    const list = vi.spyOn(h.store, "list").mockRejectedValue(new Error("depo"));
+    const failed = await h.pipeline.run(broken, { until: "story" });
+    expect(seen[3]).toContain("inter");
+    expect(failed.done.story).toBeDefined();
+    list.mockRestore();
+  });
+
   it("özel stil sanat yönetmeninden gelir", async () => {
     const h = harness();
     onAgent("artDirector", () => ({ ...STYLE, artStyle: "Özel çizim" }));

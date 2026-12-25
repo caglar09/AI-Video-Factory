@@ -4,11 +4,6 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontAsset, renderTypography, typographyPair, sideAssetId, type Timeline } from "@ys/core";
 import { captionPages, cutsOf } from "./cut.ts";
-import legacyFontCode from "../legacy-font-code.json" with { type: "json" };
-
-/** Eski görünüm aynı kaynak sürümündeyse önceki render önbelleği geçerlidir. */
-export const codeForTimeline = (code: string, timeline: Timeline): string =>
-  !timeline.fonts && code === legacyFontCode.current ? legacyFontCode.previous : code;
 
 /**
  * Parça parça render önbelleği (4 Kas): yönetmen notuyla yeniden oluşturulan iki sahne için ya da %80'de çöken render'dan

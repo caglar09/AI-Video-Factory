@@ -3347,7 +3347,8 @@ export class EpisodePipeline {
       save: (state) => this.save(state),
       agent: (state, stage, call) => this.agent(state, stage, call),
       agentDeps: () => this.agentDeps,
-      resolveFonts: (state) => this.selectFonts(state),
+      fontList: (state) => this.fontList(state),
+      resolveFonts: (state, suggested) => this.selectFonts(state, suggested),
       runOptions: (state, stage, signal, refId) => this.runOptions(state, stage, signal, refId),
       music: (state, timeline) => music(this.buildContext(), state, timeline),
       soundEffects: (state, timeline) => soundEffects(this.buildContext(), state, timeline),
@@ -3397,11 +3398,23 @@ export class EpisodePipeline {
     }
   }
 
-  private async selectFonts(state: EpisodeState, suggested?: import("@ys/agents").StylePickOut["fonts"]): Promise<void> {
+  /** Bölümün zaten sahip olduğu ya da serisinden devraldığı yazı tipleri. */
+  private async inheritedFonts(state: EpisodeState): Promise<EpisodeState["fonts"]> {
+    return state.fonts ?? (seriesOf(state) ? (await new EpisodeRepo(this.deps.store).list())
+      .filter((s) => s.id !== state.id && sameSeries(seriesOf(s), seriesOf(state)) && s.fonts)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.fonts : undefined);
+  }
+
+  /** Planlayıcıya gösterilecek katalog: seçim zaten belliyse boş (istem büyümez). Ek ajan çağrısı yapılmaz. */
+  private async fontList(state: EpisodeState): Promise<typeof PLANNER_FONTS> {
+    const choice = state.input.fontChoice;
+    if (choice?.heading && choice.body) return [];
+    return (await this.inheritedFonts(state).catch(() => undefined)) ? [] : PLANNER_FONTS;
+  }
+
+  private async selectFonts(state: EpisodeState, suggested?: import("@ys/agents").FontPicks): Promise<void> {
     try {
-      const previous = state.fonts ?? (seriesOf(state) ? (await new EpisodeRepo(this.deps.store).list())
-        .filter((s) => s.id !== state.id && sameSeries(seriesOf(s), seriesOf(state)) && s.fonts)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.fonts : undefined);
+      const previous = await this.inheritedFonts(state);
       const fonts = await planFonts(this.deps.store, state.input.lang, state.input.fontChoice, previous, suggested, this.deps.fontFetch);
       if (!fonts) return;
       state.fonts = fonts;
@@ -3413,11 +3426,6 @@ export class EpisodePipeline {
 
   private readonly stages: Record<Stage, (state: EpisodeState, opts: RunEpisodeOptions) => Promise<void>> = {
     style: async (state) => {
-      let fontPlanSet = false;
-      const setFonts = async (suggested?: import("@ys/agents").StylePickOut["fonts"]) => {
-        fontPlanSet = true;
-        await this.selectFonts(state, suggested);
-      };
       if (state.input.customStyleId) {
         const saved = await loadCustomStyle(this.deps.store, state.input.customStyleId);
         if (!saved) throw new LocalizedError(msg("api.style.missing"));
@@ -3426,7 +3434,6 @@ export class EpisodePipeline {
         const bytes = saved.referenceKey ? await this.deps.store.get(saved.referenceKey) : null;
         state.styleReference = bytes && saved.referenceKey ? { key: saved.referenceKey, profile: (await measureStyleReference(this.deps.store, bytes)).profile } : undefined;
         this.log(msg("log.style.custom", { style: recipe.artStyle }));
-        await setFonts();
         return;
       }
       const choice = state.input.stylePack;
@@ -3434,7 +3441,6 @@ export class EpisodePipeline {
       if (choice === STYLE_CUSTOM) {
         state.style = await this.agent(state, "style", artDirector(this.brief(state), this.agentDepsFor(state)));
         this.log(msg("log.style.custom", { style: state.style.artStyle }));
-        await setFonts();
         return;
       }
       let pack = stylePackOf(choice);
@@ -3447,18 +3453,20 @@ export class EpisodePipeline {
       } else {
         // "auto": çizgi videoda yeni fotoğraf stilleri seçilmez; eski gerçekçi paket korunur.
         const packs = stylePacksFor(state.input.look).filter((p) => state.input.motionMode !== "vector" || p.realistic || p.character.fit !== "photo");
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state), PLANNER_FONTS));
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state), await this.fontList(state)));
         pack = packs.find((p) => p.id === pick.packId) ?? packs[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
-        await setFonts(pick.fonts);
+        await this.selectFonts(state, pick.fonts);
       }
       state.style = styleFromPack(pack);
-      if (!fontPlanSet) await setFonts();
     },
 
     story: async (state) => {
       const research = researchContext(await loadResearch(this.deps.store, state.id));
-      state.story = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state)));
+      const { fonts, ...story } = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state), await this.fontList(state)));
+      state.story = story;
+      // Stili elle seçilen videoda yazı tipini hikâye planı seçer (ek ajan çağrısı yok).
+      if (!state.fonts) await this.selectFonts(state, fonts);
       this.log(msg("log.story.done", { title: state.story.title, beats: state.story.beats.length }));
     },
 

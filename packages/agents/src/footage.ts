@@ -1,6 +1,7 @@
 import { VectorMood, type WordTiming } from "@ys/core";
 import { z } from "zod";
 import { wordsPerMinute } from "./agents.ts";
+import { FontPicks, fontRule, type FontOption } from "./font-picks.ts";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
 
 export const FootageSegmentOut = z.object({
@@ -94,7 +95,7 @@ export function transcriptLines(words: WordTiming[], gapMs = 700): string {
  * ve konuşma dökümünü görür; parçaları, kadraj odağını, sesi, anlatımı ve ekran yazılarını seçer. Süreler, kaynak
  * sınırları ve ses kuralları kodda zorlanır (pipeline footage.ts); burada yalnız kurgu kararları.
  */
-export function footageEditor(input: FootageEditInput, deps?: AgentDeps): Promise<AgentResult<FootageEditOut>> {
+export function footageEditor(input: FootageEditInput, deps?: AgentDeps, fonts: readonly FontOption[] = []): Promise<AgentResult<FootageEditOut & { fonts?: FontPicks }>> {
   const images: AgentImage[] = [];
   const sources = input.sources
     .map((s) => {
@@ -118,7 +119,7 @@ export function footageEditor(input: FootageEditInput, deps?: AgentDeps): Promis
       name: "footage-editor",
       model: models().fast,
       effort: "medium",
-      schema: FootageEditOut,
+      schema: fonts.length ? FootageEditOut.extend({ fonts: FontPicks.optional() }) : FootageEditOut,
       images,
       system: `You are a short-form video editor. From the user's own videos and images you cut one vertical 9:16 Short (YouTube Shorts, Reels, TikTok) of the requested length.
 - Open on the strongest moment: the first 2 seconds decide whether people keep watching. End on a payoff.
@@ -126,7 +127,7 @@ export function footageEditor(input: FootageEditInput, deps?: AgentDeps): Promis
 - Segments are 1.5-6 s, sources may be reused at different times, keep a steady rhythm. Never cut through the middle of a spoken sentence you keep as 'original': start and end it on the speech line boundaries given.
 - The frame is vertical: give focusX where the main subject sits in the source; use 'contain' when cropping would lose what matters.
 - On-screen texts are short (2-6 words), never cover faces, at most one hook and one call to action.
-- All times are inside the given source durations.`,
+- All times are inside the given source durations.${fontRule(fonts, input.lang)}`,
       prompt: `Brief: ${input.brief}\nLanguage: ${input.lang}\nTarget length: ${Math.round(input.targetSec)} s\n${narration}\n${texts}\n\nSources (frames are attached in this order):\n${sources}`,
     },
     deps,

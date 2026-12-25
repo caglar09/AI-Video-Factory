@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type CancelSignal, type OpenGlRenderer } from "@remotion/renderer";
 import { LocalizedError, msg, readRuntimeEnv, type FigureSpec, type Timeline } from "@ys/core";
-import { audioKey, chunkKeys, chunkRanges, codeForTimeline, renderCode } from "./chunks.ts";
+import { audioKey, chunkKeys, chunkRanges, renderCode } from "./chunks.ts";
 import { runMediaTool } from "./tools.ts";
 import { ifRenderFree, withRenderLock } from "./render-lock.ts";
 
@@ -205,7 +205,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
   // Parçalar ve ses izi içerik anahtarıyla önbellekte: anahtarı değişmeyen yeniden render edilmez (chunks.ts).
   const cache = opts.cacheDir ?? cacheDirOf(opts.outputPath);
   await mkdir(cache, { recursive: true });
-  const code = codeForTimeline(await renderCode(), opts.timeline);
+  const code = await renderCode();
   const ranges = chunkRanges(opts.timeline);
   const parts = (await chunkKeys(opts.timeline, ranges, publicDir, code)).map((k) => join(cache, `${k}.mp4`));
   const audio = join(cache, `${await audioKey(opts.timeline, publicDir, code)}.wav`);

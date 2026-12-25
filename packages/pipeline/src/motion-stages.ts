@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { extname } from "node:path";
-import { motionDirector, type AgentResult, type MotionFilmOut } from "@ys/agents";
+import { motionDirector, type AgentResult, type FontOption, type FontPicks } from "@ys/agents";
 import { errorText, LocalizedError, MOTION_FILM, msg, shotPasses, type MotionFilm, type ShotReviewRecord, type Text, type Timeline } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { lintFilm, type FilmIssue } from "@ys/video/film";
@@ -15,7 +15,8 @@ type StageFn = (state: EpisodeState, opts: { signal?: AbortSignal }) => Promise<
 /** Pipeline'ın motion aşamalarına açtığı yardımcılar. */
 export interface MotionContext {
   store: AssetStore;
-  resolveFonts?(state: EpisodeState): Promise<void>;
+  fontList(state: EpisodeState): Promise<readonly FontOption[]>;
+  resolveFonts(state: EpisodeState, suggested?: FontPicks): Promise<void>;
   log(text: Text): void;
   save(state: EpisodeState): Promise<void>;
   agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T>;
@@ -98,11 +99,14 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
         return { name: im.name, image: { data, mimeType: FOOTAGE_TYPES[ext as keyof typeof FOOTAGE_TYPES] } };
       }),
     );
-    const out: MotionFilmOut = await ctx.agent(
+    const fonts = revise ? [] : (await ctx.fontList(state));
+    const answer = await ctx.agent(
       state,
       "script",
-      motionDirector({ brief: state.input.topic, lang: state.input.lang, targetSec: state.input.targetSec, tall: state.input.height > state.input.width, narration: m.narration, colors: m.colors, images, revise }, ctx.agentDeps()),
+      motionDirector({ brief: state.input.topic, lang: state.input.lang, targetSec: state.input.targetSec, tall: state.input.height > state.input.width, narration: m.narration, colors: m.colors, images, revise }, ctx.agentDeps(), fonts),
     );
+    const { fonts: suggested, ...out } = answer;
+    if (!revise && !state.fonts) await ctx.resolveFonts(state, suggested);
     try {
       return normalizeFilm({ ...out, scenes: out.scenes.map((s) => (m.narration ? s : { ...s, narration: "" })) }, { brief: state.input.topic, images: images.length, colors: m.colors, targetSec: state.input.targetSec, fps: state.input.fps });
     } catch {
@@ -111,7 +115,7 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
   };
 
   return {
-    style: async (state) => { await ctx.resolveFonts?.(state); },
+    style: noop,
     cast: noop,
     concept: noop,
     keyframes: noop,

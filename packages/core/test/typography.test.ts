@@ -30,6 +30,11 @@ describe("episode typography", () => {
     expect(typographyPair(renderTypography(undefined, parsed)!).heading).toEqual(parsed.heading);
     expect(typographyPair(renderTypography({ pair: "warm" }, { reason: fonts.reason, captionLook: "bold" })!).body.weight).toBe(700);
     expect(renderTypography(undefined, undefined)).toBeUndefined();
+    // Hiçbir yüz inmediyse eski görünüm (sistem yazı tipi) korunur; kalın istek yine uygulanır.
+    expect(renderTypography(undefined, { reason: fonts.reason, captionLook: "plain" })).toBeUndefined();
+    expect(renderTypography(undefined, { reason: fonts.reason, captionLook: "bold" })?.pair).toBe("clear");
+    expect(renderTypography(undefined, { heading: parsed.heading, reason: fonts.reason, captionLook: "plain" })?.pair).toBe("clear");
+    expect(renderTypography(undefined, { body: parsed.body, reason: fonts.reason, captionLook: "plain" })?.pair).toBe("clear");
   });
   it("uses a matching, local extended-Latin and Latin fallback for each role", () => {
     const face = TYPOGRAPHY_PAIRS.editorial.heading;
