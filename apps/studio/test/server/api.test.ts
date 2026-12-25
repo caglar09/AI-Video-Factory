@@ -598,38 +598,10 @@ describe("photo work API", () => {
     stored.waitingFor = "preview";
     await repo.saveWork(stored);
 
-    // Ön kontrol geçtikten sonra runWork sırasında GLB okunamazsa preview onayı geri alınır.
-    const origGet = server.store().get.bind(server.store());
-    let workReads = 0;
-    const rollbackSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
-      if (key === item.key) {
-        workReads++;
-        if (workReads === 2) return null;
-      }
-      return origGet(key);
-    });
-    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    // Başka bir modeli görmüş ekranın onayı 409 döner; kayıt değişmez.
+    const unseen = await work.POST(post({ action: "approve", fileKey: invalidKey }), params({ id: project.id, workId: modelWork.id }));
+    expect(unseen.status).toBe(409);
     expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
-    rollbackSpy.mockRestore();
-
-    // Önceki onay varken review hata verirse önceki onay zaman damgası geri yüklenir.
-    const prevTime = "2026-01-01T00:00:00.000Z";
-    const preApproved = (await repo.getWork(project.id, modelWork.id))!;
-    preApproved.approved.preview = prevTime;
-    await repo.saveWork(preApproved);
-    workReads = 0;
-    const prevSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
-      if (key === item.key) {
-        workReads++;
-        if (workReads === 2) return null;
-      }
-      return origGet(key);
-    });
-    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
-    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBe(prevTime);
-    prevSpy.mockRestore();
-    delete preApproved.approved.preview;
-    await repo.saveWork(preApproved);
 
     const approved = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }));
     expect(approved.status).toBe(200);

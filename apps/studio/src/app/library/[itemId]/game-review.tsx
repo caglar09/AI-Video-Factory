@@ -105,8 +105,8 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
       </ul>
       {review.cost && !running && (
         <CostApprovalCard request={review.cost} disabled={busy} onApprove={async () => {
-          await approveWorkCostRequest(work.projectId, work.id, review.cost!);
-          router.refresh();
+          // Reddedilse de sayfa yenilenir: kart güncel soruyu gösterir.
+          try { await approveWorkCostRequest(work.projectId, work.id, review.cost!); } finally { router.refresh(); }
         }} />
       )}
       <div className="flex flex-wrap items-center gap-3">

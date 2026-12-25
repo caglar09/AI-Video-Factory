@@ -116,7 +116,7 @@ export function useWorkPoll<TJob extends PollJob>({
     setPolling(true);
   }, []);
 
-  return { polling, loadFailed, startPolling };
+  return { polling, loadFailed, startPolling, refresh };
 }
 
 /** Stüdyo yoklaması (§8.3): süren iş varken 2,5 sn, yokken 15 sn; sekme gizliyken durur, görünür olunca hemen yoklar. */

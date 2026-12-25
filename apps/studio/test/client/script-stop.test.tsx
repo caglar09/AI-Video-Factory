@@ -43,8 +43,8 @@ function mockEdits(handler: (body: EditBody) => Response = (body) => json(body.t
   return bodies;
 }
 
-function show(over: Partial<EpisodeState> = {}, data: Partial<EpisodeResponse> = {}, opts: { busy?: boolean; focusScene?: string; locale?: "tr" | "en"; result?: boolean } = {}) {
-  const act = vi.fn(async (_action: Record<string, unknown>) => opts.result ?? true);
+function show(over: Partial<EpisodeState> = {}, data: Partial<EpisodeResponse> = {}, opts: { busy?: boolean; focusScene?: string; locale?: "tr" | "en"; result?: boolean; act?: Parameters<typeof ScriptStop>[0]["act"] } = {}) {
+  const act = vi.fn(opts.act ?? (async (_action: Record<string, unknown>) => opts.result ?? true));
   const state = makeState({ script, story, ...over, done: { ...WRITTEN, ...over.done } });
   const view = renderIn(<ScriptStop data={makeData(state, data)} busy={opts.busy ?? false} act={act} focusScene={opts.focusScene} />, opts.locale);
   return { act, view, state };
@@ -107,7 +107,7 @@ describe("ScriptStop: scenes", () => {
     expect(screen.getByText(tr("video-stops.script.impactShots", { n: 2 }))).toBeTruthy();
     await click(screen.getAllByRole("button", { name: tr("common.saveAndRedo") })[0]!);
     expect(bodies).toEqual([{ type: "preview", sceneId: "s1", narration: "Yeni metin burada." }]);
-    expect(send).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "s1", narration: "Yeni metin burada.", fingerprint: "fp" });
+    expect(send).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "s1", narration: "Yeni metin burada.", fingerprint: "fp" }, expect.any(Function));
   });
 
   it("shows only the voice impact for a voiced scene without shots and skips an unchanged save", async () => {
@@ -169,6 +169,22 @@ describe("ScriptStop: scenes", () => {
 });
 
 describe("ScriptStop: approve and unsaved text", () => {
+  it("approves the script it showed; its own saves move the digest forward, a stale screen keeps the old one", async () => {
+    mockEdits();
+    // Sunucu yalnız ekran güncelken yeni özet döner.
+    for (const [reply, approved] of [[{ seen: "d1" }, "d1"], [{}, "d0"]] as const) {
+      const act = vi.fn(async (action: Record<string, unknown>, onBody?: (body: Record<string, unknown>) => void) => {
+        if (action.type === "edit-narration") onBody?.(reply);
+        return true;
+      });
+      show({}, { gateDigests: { script: "d0", concept: "c", preview: "p" } }, { act });
+      await type(box(2), "Herkes içti.");
+      await click(screen.getByRole("button", { name: tr("video-stops.script.approve") }));
+      expect(act.mock.calls.map((c) => c[0])).toEqual([{ type: "edit-narration", sceneId: "s2", narration: "Herkes içti.", fingerprint: "fp", seen: "d0" }, { type: "approve-script", seen: approved }]);
+      cleanup();
+    }
+  });
+
   it("saves unsaved scenes before approving, and does not approve when one fails", async () => {
     const bodies = mockEdits();
     const { act: send } = show();

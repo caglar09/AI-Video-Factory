@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Sonuç ekranı incelemesi ve model kataloğunun seyrek yolları (yeni arayüz kapsam tamamlaması).
+import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameReviewGrid } from "../../src/app/library/[itemId]/game-review.tsx";
@@ -49,9 +50,10 @@ describe("GameReviewGrid seyrek yolları", () => {
   it("maliyet onayı tutarı gönderir ve sayfayı yeniler", async () => {
     const api = vi.fn(async () => json({}));
     vi.stubGlobal("fetch", api);
-    renderIn(<GameReviewGrid work={work} review={review({ cost: { usd: 1_000_000, ceilingUsd: 1_250_000, spentUsd: 0, unknownProviders: [], providerId: "s", at: "2026-12-22T12:00:00.000Z" } })} running={false} />);
+    const cost = { usd: 1_000_000, ceilingUsd: 1_250_000, spentUsd: 0, unknownProviders: [], providerId: "s", at: "2026-12-22T12:00:00.000Z" };
+    renderIn(<GameReviewGrid work={work} review={review({ cost })} running={false} />);
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
-    expect(api).toHaveBeenCalledWith("/api/projects/p1/works/w1", expect.objectContaining({ body: JSON.stringify({ action: "approve-cost", usd: 1_000_000 }) }));
+    expect(api).toHaveBeenCalledWith("/api/projects/p1/works/w1", expect.objectContaining({ body: JSON.stringify({ action: "approve-cost", usd: 1_000_000, question: costQuestion(cost) }) }));
     expect(router.refresh).toHaveBeenCalled();
   });
 

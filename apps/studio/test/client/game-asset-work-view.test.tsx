@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameAssetWorkView } from "../../src/app/projects/[id]/works/[workId]/game-asset-work-view.tsx";
@@ -53,8 +54,29 @@ describe("oyun varlığı iş ayrıntısı", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
     const sent = api.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(sent[0]).toBe("/api/projects/p1/works/w1");
-    expect(JSON.parse(String(sent[1]!.body))).toEqual({ action: "approve-cost", usd: 0.4 });
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ action: "approve-cost", usd: 0.4, question: costQuestion(costRequest) });
     expect(screen.queryByRole("button", { name: tr("cost.approve.action") })).toBeNull();
+  });
+
+  it("reddedilen harcama onayında kayıt yeniden okunur ve güncel soru gösterilir; okunamazsa eldeki kalır", async () => {
+    const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    const saved = { ...baseWork, waitingFor: "cost", costRequest };
+    let reads: Array<() => Response> = [
+      () => json({ work: { ...saved, costRequest: { ...costRequest, usd: 0.9, ceilingUsd: 1.13 } } }),
+      () => json({ error: "yok" }, 404),
+      () => { throw new Error("offline"); },
+    ];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return json({ error: "Harcama sorusu değişti" }, 409);
+      return url === "/api/projects/p1/works/w1" ? reads.shift()!() : json({ projects: [], characters: [] });
+    }));
+    renderIn(<GameAssetWorkView initialWork={saved} />);
+    for (let i = 0; i < 3; i++) {
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
+      await waitFor(() => expect(screen.getByText("Harcama sorusu değişti")).toBeTruthy());
+      expect(screen.getByRole("heading", { name: tr("cost.approve.title", { amount: "$0,90" }) })).toBeTruthy();
+    }
+    expect(reads).toEqual([]);
   });
 
   it("shows approval failures and saved work pages without item records", async () => {

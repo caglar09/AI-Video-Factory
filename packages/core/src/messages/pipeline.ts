@@ -85,7 +85,7 @@ export const PIPELINE_MESSAGES = {
   // ---- çalışma ve ajanlar ----
   "log.run.models": { tr: "  model seçimi: {list}", en: "  model choice: {list}" },
   "err.cost.notWaiting": { tr: "Onay bekleyen bir tutar yok", en: "No amount is waiting for approval" },
-  "err.cost.changed": { tr: "Tutar değişti; güncel tutarı görüp yeniden onayla", en: "The amount changed; review the new amount and approve again" },
+  "err.cost.changed": { tr: "Harcama sorusu değişti; güncel soruyu okuyup yeniden onaylayın", en: "The spending question changed; read the new one and approve again" },
   "log.cost.waiting": { tr: "⏸ harcama onayı bekleniyor: ~{usd} ({provider})", en: "⏸ waiting for spending approval: ~{usd} ({provider})" },
   "log.cost.approved": { tr: "  harcama onaylandı: {usd} (en çok {ceiling})", en: "  spending approved: {usd} (at most {ceiling})" },
   "log.agent.failed": { tr: "  ajan {agent} başarısız · ${cost}", en: "  agent {agent} failed · ${cost}" },
@@ -495,6 +495,9 @@ export const PIPELINE_MESSAGES = {
     en: "The new script is not finished yet; continue the writing first, then approve the new text",
   },
   "err.action.noCandidate": { tr: "Aday yok: {id}", en: "No candidate: {id}" },
+  "err.approve.scriptChanged": { tr: "Senaryo değişti; yeniden okuyup onaylayın.", en: "The script changed; read it again and approve." },
+  "err.approve.conceptChanged": { tr: "Kadro değişti; yeniden bakıp onaylayın.", en: "The cast changed; look at it again and approve." },
+  "err.approve.previewChanged": { tr: "Video taslağı değişti; yeniden izleyip onaylayın.", en: "The draft changed; watch it again and approve." },
   "err.action.draftPending": {
     tr: "Değişiklik henüz taslağa işlenmedi: oynatılan önceki taslaktır. Yeni taslak çıkınca onaylayın ya da değişiklikten vazgeçin",
     en: "The change is not in the draft yet: what plays is the previous draft. Approve once the new draft is ready, or give up the change",
@@ -692,6 +695,7 @@ export const PIPELINE_MESSAGES = {
   "err.model3d.recipeMissing": { tr: "3D model tarifi henüz hazırlanmadı.", en: "3D model recipe has not been planned yet." },
   "err.model3d.recipeInvalid": { tr: "3D model tarifi geçersiz.", en: "3D model recipe is invalid." },
   "err.model3d.outputMissing": { tr: "Üretilen GLB dosyası depoda bulunamadı.", en: "Generated GLB file was not found in storage." },
+  "err.model3d.changed": { tr: "3B model değişti; güncel modeli görüp yeniden onaylayın.", en: "The 3D model changed; look at the new one and approve again." },
   "err.model3d.outputInvalid": { tr: "Üretilen GLB dosyası geçerli değil.", en: "Generated GLB file is invalid." },
   "err.model3d.unknownAction": { tr: "Bilinmeyen 3D model eylemi: {action}", en: "Unknown 3D model action: {action}" },
   "log.model3d.planned": { tr: "  3D tarif hazırlandı: {title} ({parts} parça)", en: "  3D recipe planned: {title} ({parts} parts)" },

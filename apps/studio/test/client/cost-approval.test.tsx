@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CostRequest } from "@ys/core";
@@ -97,7 +98,7 @@ describe("harcama onayı kartı", () => {
     vi.stubGlobal("fetch", api);
     await approveWorkCostRequest("p1", "w1", request);
     expect(api.mock.calls[0]![0]).toBe("/api/projects/p1/works/w1");
-    expect(JSON.parse(String(api.mock.calls[0]![1]!.body))).toEqual({ action: "approve-cost", usd: 0.4 });
+    expect(JSON.parse(String(api.mock.calls[0]![1]!.body))).toEqual({ action: "approve-cost", usd: 0.4, question: costQuestion(request) });
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "bayat" }, 400)));
     await expect(approveWorkCostRequest("p1", "w1", request)).rejects.toThrow("bayat");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("bozuk", { status: 500 })));

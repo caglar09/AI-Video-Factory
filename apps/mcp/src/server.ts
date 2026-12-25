@@ -51,6 +51,7 @@ import {
   type MotionMode,
   shakyCardWarning,
   leftOutMascots,
+  gateDigests,
 } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
@@ -288,6 +289,8 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     // "cost": harcama onayı yalnız Stüdyo ya da CLI'dan verilir; MCP'de onay aracı yoktur.
     ...(state.costRequest ? { costRequest: markUnpriced(state.costRequest, UNPRICED_LABEL[locale]) } : {}),
     approvals: state.approvals ?? {},
+    // episode_approve'un `seen` alanı: okunan içerik değiştiyse onay reddedilir.
+    gateDigests: gateDigests(state),
     draftBelow: below,
     // Uygulanmamış bir değişikliğin öncesi saklı: episode_discard_change ona döner.
     keptDraft: state.keptDraft ?? null,
@@ -1046,6 +1049,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         force: z.boolean().optional(),
         startRun: z.boolean().optional(),
         wait: z.number().optional(),
+        seen: z.string().optional().describe("gateDigests[gate] from episode_show, read before you looked: refused if that content changed. Without it the current record is approved"),
       },
     },
     (args, extra) =>
@@ -1063,6 +1067,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             index: args.index,
             force: args.force,
             startRun: args.startRun,
+            seen: args.seen,
           },
         );
         const waitResult =

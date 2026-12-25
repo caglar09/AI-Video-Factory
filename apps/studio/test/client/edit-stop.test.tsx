@@ -313,7 +313,7 @@ describe("Kurgu durağı", () => {
     expect(approve().disabled).toBe(true);
     await reactAct(async () => void fireEvent.click(screen.getByRole("button", { name: tr("common.save") })));
     expect(bodies.at(-1)).toMatchObject({ type: "preview", sceneId: "b1", narration: "Yeni cümle." });
-    expect(act).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "b1", narration: "Yeni cümle.", fingerprint: "fp" });
+    expect(act).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "b1", narration: "Yeni cümle.", fingerprint: "fp" }, expect.any(Function));
     // Sunucudaki anlatım değişti: kurgu taslağı (hava) durur.
     const next = state({ footagePlan: { ...plan, beats: [{ ...plan.beats[0]!, narration: "Yeni cümle." }, plan.beats[1]!] }, script: { scenes: [{ ...script.scenes[0]!, narration: "Yeni cümle." }, script.scenes[1]!] } } as Partial<EpisodeState>);
     screenView.rerender(<LocaleProvider locale="tr"><EditStop data={makeData(next)} busy={false} act={act} /></LocaleProvider>);

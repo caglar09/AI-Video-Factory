@@ -21,12 +21,15 @@ export function useNarration(id: string, act: Act) {
   const [drafts, setDrafts] = useState<Record<string, { text: string; base: string }>>({});
   const draftOf = (sceneId: string, saved: string) => { const draft = drafts[sceneId]; return draft?.base === saved ? draft.text : saved; };
   const setDraft = useCallback((sceneId: string, base: string, text: string) => setDrafts((previous) => ({ ...previous, [sceneId]: { text, base } })), []);
-  const save = useCallback(async (sceneId: string, base: string, text: string) => {
+  // `seen`: ekrandaki senaryo özeti. Dönen değer kayıttan sonra onaya verilecek özettir; ekran zaten eskiyse değişmez.
+  const save = useCallback(async (sceneId: string, base: string, text: string, seen?: string) => {
+    let next = seen;
     const preview = await postEdit<{ changed: boolean; before: string; after: string; fingerprint: string }>(id, { type: "preview", sceneId, narration: text });
     // Ekrandaki metin bayat olabilir (yoklama arası): sunucudaki metin başkaysa üstüne yazılmaz.
     if (preview.before !== base) throw new Error(t("video-stops.script.changed"));
-    if (preview.changed && !(await act({ type: "edit-narration", sceneId, narration: preview.after, fingerprint: preview.fingerprint }))) throw new Error(t("video-stops.script.saveFailed"));
-    setDrafts((previous) => { const next = { ...previous }; delete next[sceneId]; return next; });
+    if (preview.changed && !(await act({ type: "edit-narration", sceneId, narration: preview.after, fingerprint: preview.fingerprint, ...(seen ? { seen } : {}) }, (body) => { if (typeof body.seen === "string") next = body.seen; }))) throw new Error(t("video-stops.script.saveFailed"));
+    setDrafts((previous) => { const kept = { ...previous }; delete kept[sceneId]; return kept; });
+    return next;
   }, [act, id, t]);
   const undo = async (editId: string) => {
     const preview = await postEdit<{ fingerprint: string }>(id, { type: "undo-preview", editId });

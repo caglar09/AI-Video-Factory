@@ -44,8 +44,26 @@ export const CostRequest = z.object({
   trial: z.boolean().optional(),
   /** Hareket notlu video, çekimlerden önceki soru: hareketli çekimler bu tutarda yoktur, ayrıca sorulur; en çok bu kadar. */
   clipUpperUsd: z.number().nonnegative().optional(),
+  /** Sorunun sorulduğu aşama (eski kayıtlarda yok). */
+  stage: z.string().optional(),
+  /** `clips` ile: sorulduğu anda hareketli olan çekimler (eski kayıtlarda yok). */
+  shots: z.array(z.string()).optional(),
 });
 export type CostRequest = z.infer<typeof CostRequest>;
+
+/**
+ * Sorunun kimliği: kartta görülen ve onayın yetki verdiği her şey (tutarlar, kapsam, servisler). Onay bunu geri
+ * gönderir; kayıttaki soru değiştiyse tutar aynı olsa da onay yazılmaz. Sorulduğu an (`at`) kimliğe girmez: aynı soru
+ * yeniden sorulunca geçerli kalır.
+ */
+export function costQuestion(request: CostRequest): string {
+  const { usd, spentUsd, clipUpperUsd, stage, providerId, unknownProviders, clips, shots, trial } = request;
+  return JSON.stringify([
+    usd, spentUsd, clipUpperUsd ?? null,
+    stage ?? null, clips ? [clips.shots, clips.moving] : null, shots ?? null, trial ?? false,
+    providerId, [...new Set(unknownProviders)].sort(),
+  ]);
+}
 
 /** Sente yukarı yuvarlar; kayan nokta artığı bir sent eklemesin diye küçük pay düşülür. */
 export const centsUp = (value: number): number => Math.ceil(value * 100 - 1e-6) / 100 || 0; // -0 yazılmasın

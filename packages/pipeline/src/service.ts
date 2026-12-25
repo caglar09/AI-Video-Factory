@@ -60,8 +60,7 @@ import {
   voiceCopy,
   copyStills,
   setWorld,
-  type EpisodeRepo,
-} from "./actions.ts";
+  type EpisodeRepo, gateDigests, requireSeen } from "./actions.ts";
 import { readVoiceChoice } from "./voice-choice.ts";
 import { importArchiveImage } from "./archive.ts";
 import { characterDrawCount, MAIN_CANDIDATES } from "./character-work.ts";
@@ -647,6 +646,7 @@ export async function makeYoutubeShorts(
 }
 // actions.ts'deki newEpisodeState'i doğrudan dışa aktarmak yerine dahili alias kullanıyoruz (barrel çakışmasını önler).
 import { newEpisodeState as createNewEpisodeState } from "./actions.ts";
+import { seenCost } from "./cost-approval.ts";
 import { discardChange } from "./draft.ts";
 import { checkVoiceSwitch, restoreVersion, setVersionPinned } from "./version-read.ts";
 
@@ -868,6 +868,8 @@ export interface EpisodeDetailDeps {
 
 export interface EpisodeDetailResult {
   sourceRevision: string;
+  /** Onay eylemlerinin geri gönderdiği "görülen içerik" özetleri. */
+  gateDigests: Record<Gate, string>;
   costRevision: string;
   outputVersions: { main?: string; short?: string };
   hasAuditTimeline: boolean;
@@ -927,6 +929,7 @@ export async function getEpisodeDetail(deps: EpisodeDetailDeps, id: string): Pro
   if (studioState.youtube?.shorts) studioState.youtube = { ...studioState.youtube, shorts: await liveShorts(deps.store, studioState.youtube.shorts) };
   return {
     sourceRevision: episodeRevision(state),
+    gateDigests: gateDigests(state),
     costRevision: costSnapshot.revision,
     outputVersions: {
       main: state.render ? exportIdentity(state.render) : undefined,
@@ -1140,9 +1143,9 @@ export type EpisodeAction =
   | { type: "generate-script" }
   | { type: "rewrite-script"; note?: unknown }
   | { type: "set-lang"; lang: unknown }
-  | { type: "edit-narration"; sceneId: string; narration: string; fingerprint?: string }
+  | { type: "edit-narration"; sceneId: string; narration: string; fingerprint?: string; seen?: unknown }
   | { type: "undo-narration-edit"; editId: string; fingerprint: string }
-  | { type: "approve-script" }
+  | { type: "approve-script"; seen?: unknown }
   | { type: "revoke-script" }
   | { type: "select"; entityId: string; index: number }
   | { type: "regenerate-concept" }
@@ -1150,11 +1153,11 @@ export type EpisodeAction =
   | { type: "motion-trial" }
   | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number; motionBrief?: string }
   | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
-  | { type: "approve-concept" }
-  | { type: "approve-preview" }
+  | { type: "approve-concept"; seen?: unknown }
+  | { type: "approve-preview"; seen?: unknown }
   | { type: "accept-weak"; id: string }
   | { type: "revoice"; sceneId: string }
-  | { type: "approve-cost"; usd?: unknown }
+  | { type: "approve-cost"; usd?: unknown; question?: unknown }
   | { type: "change-voice"; voiceId: string }
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
   | { type: "discard-change" }
@@ -1247,7 +1250,7 @@ export async function dispatchEpisodeAction(
   deps: EpisodeActionDeps,
   id: string,
   action: EpisodeAction,
-): Promise<{ ok: true; ids?: string[] }> {
+): Promise<{ ok: true; ids?: string[]; seen?: string }> {
   assertValidEpisodeId(id);
   const episodes = deps.repo;
 
@@ -1271,14 +1274,15 @@ export async function dispatchEpisodeAction(
       if (changed) await deps.startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
       break;
     }
-    case "edit-narration":
-      await saveNarrationEdit({ id, store: deps.store, repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint });
-      break;
+    case "edit-narration": {
+      const seen = await saveNarrationEdit({ id, store: deps.store, repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint, seen: action.seen });
+      return { ok: true, ...(seen ? { seen } : {}) };
+    }
     case "undo-narration-edit":
       await undoNarrationEdit({ id, store: deps.store, repo: episodes, editId: action.editId, fingerprint: action.fingerprint });
       break;
     case "approve-script": {
-      const state = await episodes.update(id, (s) => approve(s, "script"));
+      const state = await episodes.update(id, (s) => approve(s, "script", action.seen));
       if (state.input.footage || state.input.motion) await deps.startJob(id, "job.produce", ["episode", "run", id]);
       else await deps.startJob(id, "job.concept", ["episode", "run", id, "--until", "concept"]);
       break;
@@ -1321,11 +1325,11 @@ export async function dispatchEpisodeAction(
       await deps.startJob(id, "job.produce", ["episode", "run", id]);
       break;
     case "approve-concept":
-      await episodes.update(id, (s) => approve(s, "concept"));
+      await episodes.update(id, (s) => approve(s, "concept", action.seen));
       await deps.startJob(id, "job.produce", ["episode", "run", id]);
       break;
     case "approve-preview":
-      await episodes.update(id, (s) => approve(s, "preview"));
+      await episodes.update(id, (s) => approve(s, "preview", action.seen));
       await deps.startJob(id, "job.render", ["episode", "run", id]);
       break;
     case "accept-weak":
@@ -1457,7 +1461,7 @@ export async function dispatchEpisodeAction(
     case "approve-cost": {
       let retry: string[] = [];
       await episodes.update(id, (s) => {
-        retry = approveCost(s, typeof action.usd === "number" ? action.usd : undefined);
+        retry = approveCost(s, seenCost(action));
       });
       await deps.startJob(id, "job.resume", retry);
       break;
@@ -1541,6 +1545,8 @@ export function parseStageName(raw: string): Stage {
 }
 
 export interface ApproveEpisodeParams {
+  /** Görülen içeriğin özeti (`gateDigests`); verilmezse güncel kayıt onaylanır. */
+  seen?: string | undefined;
   episodeId: string;
   gate?: string;
   entityId?: string;
@@ -1589,6 +1595,8 @@ export async function approveEpisodeGate(
   }
 
   const updated = await deps.repo.update(params.episodeId, (s) => {
+    // Özet, çağıranın kendi seçiminden önce gördüğü içeriktir.
+    if (gate) requireSeen(s, gate, params.seen);
     if (hasSelect) selectCandidate(s, params.entityId!, params.index!);
     if (gate === "preview") {
       const below = draftBelow(s);

@@ -7,7 +7,7 @@ import type { MessageKey } from "../../../lib/i18n";
 import type { EpisodeResponse } from "../../../lib/types";
 import { MODELS_HREF } from "../../../lib/routes";
 import { explainStoredFailure } from "../../../lib/work-failure";
-import { CostApprovalCard } from "../../../ui/cost-approval-card";
+import { costApprovalAction, CostApprovalCard } from "../../../ui/cost-approval-card";
 import { Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { HataSatiri } from "../../../ui/kit/failure-line";
@@ -45,7 +45,7 @@ export function StopStatus({ data, busy, act, detailsHref, onSeeShots }: { data:
 
   if (status.status === "waiting" && status.cost && state.costRequest) {
     const request = state.costRequest;
-    return <Frame><CostApprovalCard request={request} disabled={busy} onSeeShots={onSeeShots} onApprove={async () => { await act({ type: "approve-cost", usd: request.usd }); }} /></Frame>;
+    return <Frame><CostApprovalCard request={request} disabled={busy} onSeeShots={onSeeShots} onApprove={async () => { await act(costApprovalAction(request)); }} /></Frame>;
   }
   if (status.status === "running") {
     const step = progress && progress.total > 0 ? progress : undefined;

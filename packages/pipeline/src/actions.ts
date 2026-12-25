@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
 import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
-import { approvalFor } from "./cost-approval.ts";
+import { approvalFor, type SeenCost } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { saveEpisodeState } from "./draft.ts";
 import { readEpisodeSummary, type SummaryList } from "./summaries.ts";
@@ -207,17 +208,18 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
 }
 
 /** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
-export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
+export function approveCost(state: EpisodeState, seen?: SeenCost): string[] {
   // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
   const { clips, clipShots, clipUnpriced } = state.costApproval ?? {};
   // "Hareketi dene" sorusunun onayı yalnız o denemeye aittir; bölümün onayı ona karışmaz.
-  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd, state.costRequest?.trial ? undefined : state.costApproval);
+  const approval = approvalFor(state.waitingFor, state.costRequest, seen, state.costRequest?.trial ? undefined : state.costApproval);
   if (state.costRequest!.trial) state.trialApproval = approval;
   else {
     // Kapsam: bu soruda görülen çekimler; fiyatsız servisler öncekilerle birikir (yoksa iki servis sırayla sordurur).
     const scope = approval.clips
       ? {
-          clipShots: state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id),
+          // Soruda görülen çekimler; eski sorularda liste yoktur.
+          clipShots: state.costRequest!.shots ?? state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id),
           clipUnpriced: [...new Set([...((clips && clipUnpriced) || []), ...state.costRequest!.unknownProviders])],
         }
       : {};
@@ -229,7 +231,28 @@ export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
   return retry;
 }
 
-export function approve(state: EpisodeState, gate: Gate): void {
+/** Onaylayanın o kapıda okuduğu, seçtiği ya da izlediği içeriğin özeti. */
+export function approvalDigest(state: EpisodeState, gate: Gate): string {
+  const content = gate === "script" ? [state.script, state.footagePlan, state.motionFilm]
+    : gate === "concept" ? [state.cast, state.concept?.selected, state.cardCast, state.vectorProps]
+      : [state.timeline, state.input.captions !== false];
+  return createHash("sha256").update(JSON.stringify(content)).digest("hex");
+}
+
+export const gateDigests = (state: EpisodeState): Record<Gate, string> =>
+  ({ script: approvalDigest(state, "script"), concept: approvalDigest(state, "concept"), preview: approvalDigest(state, "preview") });
+
+/**
+ * Onaylanan içerik görülenle aynı olmalı: eskimiş ekranın onayı 409 döner ve hiçbir şey yazılmaz. Özet vermeyen
+ * istemci (CLI, MCP) kilit altındaki güncel kaydı onaylar.
+ */
+export function requireSeen(state: EpisodeState, gate: Gate, seen: unknown): void {
+  if (typeof seen === "string" && seen !== approvalDigest(state, gate)) {
+    throw Object.assign(new LocalizedError(msg(`err.approve.${gate}Changed`)), { ysHttpStatus: 409 });
+  }
+}
+
+export function approve(state: EpisodeState, gate: Gate, seen?: unknown): void {
   if (gate === "script" && !state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
   // Dil değişimi ya da yeniden yazma yarıda kaldıysa kayıttaki metin eskidir: onaylanırsa yenisi okunmadan kadroya geçerdi.
   if (gate === "script" && !state.done.script) throw new LocalizedError(msg("err.action.scriptUnfinished"));
@@ -239,6 +262,7 @@ export function approve(state: EpisodeState, gate: Gate): void {
   }
   // Yarım kalmış değişiklikte izlenen eski taslaktır: yenisi görülmeden önizleme onayı verilemez.
   if (gate === "preview" && state.keptDraft && !state.done.timeline) throw new LocalizedError(msg("err.action.draftPending"));
+  requireSeen(state, gate, seen);
   state.approvals = { ...state.approvals, [gate]: new Date().toISOString() };
   if (state.waitingFor === gate) delete state.waitingFor;
 }

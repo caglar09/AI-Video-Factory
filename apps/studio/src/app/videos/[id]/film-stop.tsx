@@ -140,7 +140,7 @@ export function FilmStop({ data, busy, act, focusScene }: { data: EpisodeRespons
                             value={text}
                             disabled={!editable}
                             onTextChange={(value) => narration.setDraft(s.id, text, value)}
-                            onSave={(value) => narration.save(s.id, text, value)}
+                            onSave={async (value) => { await narration.save(s.id, text, value); }}
                             onUndo={edit && editable ? () => void undo(edit) : undefined}
                           />
                         )}
@@ -179,7 +179,7 @@ export function FilmStop({ data, busy, act, focusScene }: { data: EpisodeRespons
               <OnayKarti
                 part="onay-karti"
                 title={t("other-stops.film.ready")}
-                action={{ label: t("film.approve"), onClick: () => void act({ type: "approve-script" }), disabled: busy || dirty }}
+                action={{ label: t("film.approve"), onClick: () => void act({ type: "approve-script", seen: data.gateDigests?.script }), disabled: busy || dirty }}
                 note={t(dirty ? "other-stops.unsaved" : "other-stops.film.approveNote")}
               >
                 {stats}

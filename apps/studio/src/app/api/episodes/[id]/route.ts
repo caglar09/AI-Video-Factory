@@ -40,6 +40,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     );
     const body: EpisodeResponse = {
       sourceRevision: detail.sourceRevision,
+      gateDigests: detail.gateDigests,
       outputVersions: detail.outputVersions,
       hasAuditTimeline: detail.hasAuditTimeline,
       state: detail.state,

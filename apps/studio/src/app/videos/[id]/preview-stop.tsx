@@ -305,7 +305,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
         <p>{t("preview.approved")}</p>
       ) : (
         <>
-          <Dugme look="primary" size={48} full disabled={busy || !state.done.timeline} onClick={() => void act({ type: "approve-preview" })}>{t("preview.approve")}</Dugme>
+          <Dugme look="primary" size={48} full disabled={busy || !state.done.timeline} onClick={() => void act({ type: "approve-preview", seen: data.gateDigests?.preview })}>{t("preview.approve")}</Dugme>
           {redrawable.length > 0 && (
             <Dugme full disabled={busy} onClick={() => void fixAll()}>
               {redrawable.length === 1 ? t("preview.fixOne") : t("preview.fixAll", { n: redrawable.length })}

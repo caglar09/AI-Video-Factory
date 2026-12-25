@@ -1,6 +1,7 @@
 "use client";
 
 import type { CostRequest } from "@ys/core";
+import { costQuestion } from "@ys/core/cost";
 import { useState } from "react";
 import { useI18n } from "../app/locale-provider";
 import { OnayKarti } from "./kit/approve-card";
@@ -52,12 +53,15 @@ export function CostApprovalCard({ request, onApprove, onSeeShots, disabled }: {
   );
 }
 
+/** Onay eylemi: ekranda görülen tutar ve sorunun kimliği; kayıttaki soru değiştiyse sunucu reddeder. */
+export const costApprovalAction = (request: CostRequest) => ({ type: "approve-cost" as const, usd: request.usd, question: costQuestion(request) });
+
 /** İş sayfalarındaki onay: isteği gönderir; sunucu işi yeniden başlatır. */
 export async function approveWorkCostRequest(projectId: string, workId: string, request: CostRequest): Promise<void> {
   const res = await fetch(`/api/projects/${projectId}/works/${workId}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ action: "approve-cost", usd: request.usd }),
+    body: JSON.stringify({ action: "approve-cost", usd: request.usd, question: costQuestion(request) }),
   });
   if (res.ok) return;
   const body = (await res.json().catch(() => ({}))) as { error?: string };

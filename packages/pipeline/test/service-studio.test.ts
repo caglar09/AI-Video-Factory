@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, isLocalizedError, type OpenAiProviderConfig } from "@ys/core";
+import { AGY_BACKEND, isLocalizedError, msg, type OpenAiProviderConfig } from "@ys/core";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import {
   acquireLock,
@@ -1258,5 +1258,86 @@ describe("oyun varlığı: seçmeli onay ve tek tek yeniden çizim (F13)", () =>
     expect(saved.items!.map((item) => [item.status, item.redraw ?? false])).toEqual([["done", false], ["pending", true]]);
     expect(saved.waitingFor).toBeUndefined();
     expect(await reopenGameAssetItems(store, project.id, work.id, [1])).toBe(false);
+  });
+});
+
+describe("3B model onayı yalnız görülen GLB'ye yazılır", () => {
+  /** Geçerli GLB başlığı; son bayt iki çıktıyı ayırır. */
+  const glb = (mark: number) => {
+    const bytes = new Uint8Array(16);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, 0x46546c67, true);
+    view.setUint32(4, 2, true);
+    view.setUint32(8, 16, true);
+    bytes[15] = mark;
+    return bytes;
+  };
+  const output = (fileKey: string) => ({ fileKey, mimeType: "model/gltf-binary", bytes: 16, partsCount: 1, groups: [] });
+
+  let rootDir: string;
+  let store: FsAssetStore;
+  let repo: ProjectRepo;
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), "ys-model-approve-"));
+    store = new FsAssetStore(join(rootDir, "assets"));
+    repo = new ProjectRepo(store);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  async function waiting() {
+    const project = await repo.create("3B onay");
+    const work = await repo.createWork(project.id, "model3d", { prompt: "Lamp" });
+    await store.put("models/a.glb", glb(1));
+    await store.put("models/b.glb", glb(2));
+    work.input.model3dOutput = output("models/a.glb");
+    work.done = { plan: "t", build: "t" };
+    work.waitingFor = "preview";
+    await repo.saveWork(work);
+    const deps = { store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    const load = async () => (await repo.getWork(project.id, work.id))!;
+    const act = (body: Record<string, unknown>) => handleProjectWorkAction(deps, project.id, work.id, body);
+    return { project, work, load, act };
+  }
+
+  it("onay sürerken yeniden üretim araya giremez; eski nesne yeni kaydın üstüne yazılmaz", async () => {
+    const t = await waiting();
+    const get = store.get.bind(store);
+    let raced: Promise<unknown> | undefined;
+    vi.spyOn(store, "get").mockImplementation(async (key) => {
+      if (key === "models/a.glb" && !raced) {
+        raced = t.act({ action: "rebuild" }).then(() => "rebuilt", (e: unknown) => e);
+        await raced;
+      }
+      return get(key);
+    });
+    await t.act({ action: "approve", fileKey: "models/a.glb" });
+    expect(await raced).toMatchObject({ ysHttpStatus: 409 });
+    expect(await t.load()).toMatchObject({ approved: { preview: expect.any(String) }, done: { build: "t", review: expect.any(String) }, stats: { review: 1 } });
+  });
+
+  it("ekranda görülen model değiştiyse 409 döner ve hiçbir şey yazılmaz", async () => {
+    const t = await waiting();
+    const changed = await t.load();
+    changed.input.model3dOutput = output("models/b.glb");
+    await repo.saveWork(changed);
+    const before = await t.load();
+    await expect(t.act({ action: "approve", fileKey: "models/a.glb" })).rejects.toMatchObject({ text: msg("err.model3d.changed"), ysHttpStatus: 409 });
+    expect(await t.load()).toEqual(before);
+    await t.act({ action: "approve", fileKey: "models/b.glb" });
+    expect((await t.load()).done.review).toBeDefined();
+  });
+
+  it("anahtar göndermeyen istemci güncel modeli onaylar; ikinci onay ilk onay anını korur", async () => {
+    const t = await waiting();
+    const first = await t.act({ action: "approve" });
+    expect(first).toMatchObject({ job: null, work: { done: { review: expect.any(String) } } });
+    expect((await t.load()).waitingFor).toBeUndefined();
+    const at = (await t.load()).approved.preview;
+    await t.act({ action: "approve" });
+    expect((await t.load()).approved.preview).toBe(at);
   });
 });

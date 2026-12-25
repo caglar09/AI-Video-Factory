@@ -897,7 +897,7 @@ export class EpisodePipeline {
   /** Harcama onayı yok ya da tavan aşılacak: tutarı yazıp işi bekletir. Onaylanınca aşama kaldığı yerden sürer. */
   private async askCost(state: EpisodeState, stage: Stage, error: CostApprovalRequiredError, retry?: string[], trialClip = false): Promise<void> {
     const remaining = trialClip ? { usd: error.estimateMicros / 1_000_000, unknownProviders: [...error.unknownProviders] } : await remainingPaid(state, this.deps.gateway, stage);
-    state.costRequest = { ...costRequestOf(error, remaining), ...(retry ? { retry } : {}), ...(trialClip ? { trial: true } : {}) };
+    state.costRequest = { ...costRequestOf(error, { ...remaining, stage }), ...(retry ? { retry } : {}), ...(trialClip ? { trial: true } : {}) };
     state.waitingFor = "cost";
     const { usd: asked, unknownProviders } = state.costRequest;
     this.log(msg("log.cost.waiting", { usd: spendLabel(usd(asked), !asked && unknownProviders.length > 0), provider: state.costRequest.providerId }));

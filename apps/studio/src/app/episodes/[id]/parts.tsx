@@ -15,7 +15,8 @@ import { approved, draftBelow } from "../../../lib/gates";
 export { approved, draftBelow };
 
 /** Eylem: sunucu kabul ettiyse true (çağıran yalnız o zaman girdisini temizler). */
-export type Act = (action: Record<string, unknown>) => Promise<boolean>;
+/** `onBody` başarılı yanıtın gövdesini verir. */
+export type Act = (action: Record<string, unknown>, onBody?: (body: Record<string, unknown>) => void) => Promise<boolean>;
 
 /** Sunucudaki motionModeOf'un istemci kopyası (pipeline/light çalışma kodu istemciye alınamaz). */
 export const modeOf = (input: { motionMode?: "animated" | "mixed" | "still" | "vector"; aiClipRatio: number }) =>

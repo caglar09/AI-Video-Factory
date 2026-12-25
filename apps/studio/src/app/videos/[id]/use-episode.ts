@@ -61,7 +61,7 @@ export function useEpisode(id: string, panel: EpisodePanel) {
   const live = data?.status.status === "running" || data?.status.status === "stalled" || data?.job?.status === "running";
   useVisiblePoll(load, live, `${id}:${panel}`);
 
-  const act: Act = useCallback(async (action) => {
+  const act: Act = useCallback(async (action, onBody) => {
     setPending(true);
     setError(undefined);
     try {
@@ -70,7 +70,7 @@ export function useEpisode(id: string, panel: EpisodePanel) {
         const message = ((await res.json().catch(() => ({}))) as { error?: string }).error;
         const known = message ? errorKey(message) : undefined;
         setError(known ? t(known.key, known.vars) : (message ?? t("common.actionFailed")));
-      }
+      } else if (onBody) onBody((await res.json().catch(() => ({}))) as Record<string, unknown>);
       return res.ok;
     } catch {
       setError(t("common.actionFailed"));

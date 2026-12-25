@@ -90,6 +90,18 @@ export function Model3dWorkView({
     };
   }, [running, work, t]);
 
+  /** Eylem reddedilince kayıt yeniden okunur: ekran güncel modeli gösterir. Okunamazsa eldeki kalır. */
+  async function reload() {
+    try {
+      const response = await fetch(`/api/projects/${work.projectId}/works/${work.id}`, { cache: "no-store" });
+      const body = (await response.json()) as { work?: WorkState; job?: ActivityJobInfo | null; status?: WorkStatusInfo };
+      if (!response.ok || !body.work) return;
+      setWork(body.work);
+      setJob(body.job ?? null);
+      setServerStatus(body.status);
+    } catch { /* hata zaten yazıldı */ }
+  }
+
   async function postAction(action: "approve" | "rebuild") {
     setBusy(true);
     setError("");
@@ -97,7 +109,8 @@ export function Model3dWorkView({
       const response = await fetch(`/api/projects/${work.projectId}/works/${work.id}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action }),
+        // Onay ekranda görülen GLB'yi adıyla söyler: model değiştiyse sunucu reddeder.
+        body: JSON.stringify({ action, ...(action === "approve" ? { fileKey: (work.input.model3dOutput as Model3dBuildOutput).fileKey } : {}) }),
       });
       const body = (await response.json()) as { work?: WorkState; job?: ActivityJobInfo | null; status?: WorkStatusInfo; error?: string };
       if (!response.ok || !body.work) throw new Error(body.error ?? t("model3d.jobFailed"));
@@ -106,6 +119,7 @@ export function Model3dWorkView({
       setServerStatus(body.status);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
+      await reload();
     } finally {
       setBusy(false);
     }

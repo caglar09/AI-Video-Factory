@@ -16,6 +16,16 @@ export interface Model3dWorkDependencies {
   log?: (line: string) => void;
 }
 
+/** İşin kayıtlı 3D çıktısı: dosyası yerinde ve geçerli bir GLB olmalı. İnceleme aşaması ve onay aynı denetimi kullanır. */
+export async function checkedModel3dOutput(store: AssetStore, value: unknown): Promise<Model3dBuildOutput> {
+  const output = Model3dBuildOutput.safeParse(value);
+  const bytes = output.success ? await store.get(output.data.fileKey) : null;
+  if (!output.success || !bytes) throw new LocalizedError(msg("err.model3d.outputMissing"));
+  const { isValidGlb } = await import("./model3d-glb.ts");
+  if (!isValidGlb(bytes)) throw new LocalizedError(msg("err.model3d.outputInvalid"));
+  return output.data;
+}
+
 /** 3D model iş modülü: plan (ajan tarifi) → build (Node'da GLB ve galeri) → review (önizleme onayı). */
 export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
   return {
@@ -123,12 +133,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         log?.({ stage: "build", level: "info", text: builtMsg });
       },
       review: async (state, { log }) => {
-        const output = Model3dBuildOutput.safeParse(state.input.model3dOutput);
-        if (!output.success) throw new LocalizedError(msg("err.model3d.outputMissing"));
-        const bytes = await deps.store.get(output.data.fileKey);
-        if (!bytes) throw new LocalizedError(msg("err.model3d.outputMissing"));
-        const { isValidGlb } = await import("./model3d-glb.ts");
-        if (!isValidGlb(bytes)) throw new LocalizedError(msg("err.model3d.outputInvalid"));
+        await checkedModel3dOutput(deps.store, state.input.model3dOutput);
         const approvedMsg = msg("log.model3d.approved");
         deps.log?.(trText(approvedMsg));
         log?.({ stage: "review", level: "info", text: approvedMsg });

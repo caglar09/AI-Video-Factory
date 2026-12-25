@@ -720,6 +720,7 @@ export function registerPhase3ToolsAndResources(
         label: z.string().optional().describe("character add-slot: up to 40 characters"),
         description: z.string().optional().describe("character add-slot: up to 200 characters"),
         slotId: z.string().optional().describe("character accept-slot: the flagged view to accept as it is"),
+        fileKey: z.string().optional().describe("model3d approve: model3dOutput.fileKey of the model you looked at; refused if it changed. Without it the current model is approved"),
         wait: z.number().optional(),
       },
     },
@@ -759,7 +760,7 @@ export function registerPhase3ToolsAndResources(
           },
           found.projectId,
           found.id,
-          { action, approve, ...(args.indices ? { indices: args.indices } : {}) },
+          { action, approve, ...(args.indices ? { indices: args.indices } : {}), ...(args.fileKey ? { fileKey: args.fileKey } : {}) },
         );
         const waitResult =
           result.job !== undefined && result.job !== null

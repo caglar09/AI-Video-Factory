@@ -407,9 +407,13 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(missingApproveArg.isError).toBe(true);
       expect(missingApproveArg.structuredContent).toMatchObject({ code: "mcp.work.approveMissing" });
 
+      // Görülen modelden başkasının onayı reddedilir.
+      const stale = await conn.client.callTool({ name: "work_approve", arguments: { workId: modelWorkId, gate: "preview", fileKey: "gallery/blobs/eski.glb" } });
+      expect(stale.structuredContent).toMatchObject({ code: "err.model3d.changed" });
+
       const modelApproved = await conn.client.callTool({
         name: "work_approve",
-        arguments: { workId: modelWorkId, gate: "preview" },
+        arguments: { workId: modelWorkId, gate: "preview", fileKey: glbItem.key },
       });
       expect(modelApproved.isError).not.toBe(true);
 

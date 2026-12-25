@@ -47,7 +47,7 @@ export function WorkNotice({ build, busy, onResume }: { build: CharacterBuild; b
   if (!work) return null;
   if (work.state === "running") return <p role="status" className="text-kit-soft">{t(work.drawingMain ? "character-build.main.drawing" : "character-build.bar.busy")}</p>;
   if (work.cost) {
-    return <CostApprovalCard request={work.cost} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.cost!); router.refresh(); }} />;
+    return <CostApprovalCard request={work.cost} onApprove={async () => { try { await approveWorkCostRequest(work.projectId, work.id, work.cost!); } finally { router.refresh(); } }} />;
   }
   if (work.state !== "error" && work.state !== "stopped") return null;
   return (

@@ -166,7 +166,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
     if (box) { box.focus(); box.scrollIntoView?.({ block: "center" }); focused.current = focusScene; }
   }, [focusScene, scenes]);
 
-  const save = (scene: Scene, text: string) => narration.save(scene.id, scene.narration, text);
+  const save = async (scene: Scene, text: string) => { await narration.save(scene.id, scene.narration, text); };
   const undo = async (editId: string) => {
     setNotice(undefined);
     try {
@@ -180,8 +180,10 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
     setApproving(true);
     setNotice(undefined);
     try {
-      for (const scene of dirty) await save(scene, draftOf(scene).trim());
-      await act({ type: "approve-script" });
+      // Onay ekranda okunan senaryoya verilir; kendi kayıtlarımız özeti ilerletir.
+      let seen = data.gateDigests?.script;
+      for (const scene of dirty) seen = await narration.save(scene.id, scene.narration, draftOf(scene).trim(), seen);
+      await act({ type: "approve-script", seen });
     } catch (cause) {
       setNotice((cause as Error).message);
     } finally {
