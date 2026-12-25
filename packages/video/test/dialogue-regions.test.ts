@@ -1,6 +1,7 @@
-import { VERTICAL_SAFE } from "@ys/core";
+import { VERTICAL_SAFE, VectorShot } from "@ys/core";
 import { describe, expect, it } from "vitest";
 import { dialogueRegions } from "../src/dialogue-regions.ts";
+import { shotModel } from "../src/Vector.tsx";
 
 describe("diyalog alanları", () => {
   it("dikeyde platform ve altyazı alanı dışında iki paneli üst üste kurar", () => {
@@ -22,5 +23,18 @@ describe("diyalog alanları", () => {
       expect(dialogueRegions("wide", w!, h!).panels).toEqual([r.safe]);
       expect(dialogueRegions("close", w!, h!).panels).toEqual([r.safe]);
     }
+  });
+  it("tam öğe karesi sahne katmanlarını kapatır ve güvenli alanı açar", () => {
+    const spec = VectorShot.parse({ dialogueLayout: "full_element", layers: [{ asset: "person", x: 900 }], texts: [{ text: "x", x: 0, y: 0 }], key: 0, callout: 0, crowd: {} });
+    const m = shotModel(spec, {}, "outline", 1080, 1920, false, 5);
+    expect(m.spec.layers).toEqual([]);
+    expect(m.spec.texts).toEqual([]);
+    expect(m.spec.key).toBeUndefined();
+    expect(m.spec.callout).toBeUndefined();
+    expect(m.spec.crowd).toBeUndefined();
+    expect(m.dialogueRegions?.free).toEqual(m.dialogueRegions?.safe);
+    expect(m.fit).toBe(1920 / 1080);
+    expect(spec.layers).toHaveLength(1);
+    expect(shotModel(VectorShot.parse({}), {}, "outline", 1920, 1080, false, 5).dialogueRegions).toBeUndefined();
   });
 });

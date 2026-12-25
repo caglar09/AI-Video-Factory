@@ -63,6 +63,7 @@ import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure }
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
 import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
+import { dialogueRegions, type DialogueRegions } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -3199,6 +3200,8 @@ export function VectorScene({
 /** Çekimin kareden bağımsız kurgusu: temizlenmiş varlıklar, yerleşim ve son kamera (render ve denetim aynı sonucu görür). */
 export interface ShotModel {
   spec: VectorShot;
+  /** Ekran pikselinde paneller ve ilerideki öğe için ayrılan alan. */
+  dialogueRegions?: DialogueRegions;
   safe: Assets;
   placed: PlacedLayer[];
   bg?: VectorAsset;
@@ -3372,6 +3375,9 @@ export function shotModel(
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
   const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
+  const stage = unique.dialogueLayout === "full_element"
+    ? { ...unique, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } }
+    : unique;
   // Varlıklar üretimde temizlenir; gömmeden önce bir kez daha (savunma derinliği).
   const safe: Assets = Object.fromEntries(
     Object.entries(assets).flatMap(([id, a]) => {
@@ -3388,7 +3394,7 @@ export function shotModel(
     }),
   );
   // Boş konuşma balonu nesnesi atılır (balonu kod çizer); sahne yeniden planlanır.
-  const bubbled = dropEmptyBubbles(unique, safe);
+  const bubbled = dropEmptyBubbles(stage, safe);
   // Yönetmen planının saçma jestleri: elde tutma yerleşimi değiştirdiği için önce; işaret ve iş jesti yerleşimden sonra.
   const before = stageBefore(bubbled.spec, safe, dur);
   const placed = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
@@ -3453,7 +3459,7 @@ export function shotModel(
     const joint = jointSafe(framed.cam, framed.centre, people, keyed ? [...keep, key!] : keep, headTop);
     return { cam: faceSafe(joint, framed.centre, faces, false, bodies, props), centre: framed.centre, ...(keyed ? { subject: key!.index } : {}) };
   })();
-  const baseFit = stageFit(width, height, vertical);
+  const baseFit = stageFit(width, height, vertical || Boolean(vector.dialogueLayout));
   // 3D illüstrasyon kişilerin yüzünden, önündeki nesnelerden ve kadraj kenarından uzak, okunur boyda (threeSpot).
   const three = spec.three?.length && !bg?.meta.exact ? threeSpots(spec, safe, placed, cam, centre, verticalStrip(width, height, baseFit), bg) : undefined;
   // Dikey kadraj: geniş çekimde kenara düşen kişi/nesne kesilmesin diye sahne gerektiği kadar küçülür (contentFit).
@@ -3472,7 +3478,7 @@ export function shotModel(
   const staged = three ? { ...spec, three } : spec;
   const keys = keysOver(spec, placed, safe);
   const framedCrowd = crowd && { ...crowd, figures: crowdInFrame(crowd.figures, spec.crowd!, crowd.floorY, cam, centre) };
-  return { spec: staged, safe, placed, framing, ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
+  return { spec: staged, safe, placed, framing, ...(vector.dialogueLayout ? { dialogueRegions: dialogueRegions(vector.dialogueLayout, width, height) } : {}), ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
 }
 
 /**
@@ -4349,7 +4355,7 @@ function ShotStage({
   // 3D sahne: WebGL açılamazsa çekim 2D çizilir (kimse kaybolmaz).
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  const live3d = Boolean(world) && !failed && !bg?.meta.exact;
+  const live3d = Boolean(world) && !failed && !bg?.meta.exact && spec.dialogueLayout !== "full_element";
   const setup = useMemo(() => (live3d ? worldSetup({ spec, safe, placed, cam, centre, subject }, visual.shotId) : undefined), [live3d, spec, safe, placed, cam, centre, subject, visual.shotId]);
   const w3 = setup ? worldFrame(setup, { spec, safe, placed, cam, centre, keys, drawnAt, motions, k, p, dur, shotId: visual.shotId, paper, blur: dof?.layers }) : undefined;
   // Suluboyada odanın saydam boyası kâğıdın üstünde (koyu palet degradesi zemini çamur rengine çeviriyordu).
@@ -4404,9 +4410,9 @@ function ShotStage({
               // Harita bilgi taşır: renkleri olduğu gibi kalır.
               // Alan derinliğinde duvar da bulanıklaşır; kenarı saydamla karışıp açılmasın diye bulanıklık kadar büyütülür.
               style={{
-                filter: flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
+                filter: spec.dialogueLayout === "full_element" ? "blur(14px) brightness(0.78)" : flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
                 opacity: bg.meta.globe ? clamp01((p - GLOBE_SETTLE) / 0.06) : undefined,
-                ...(bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
+                ...(spec.dialogueLayout === "full_element" ? { transform: "scale(1.04)" } : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
               }}
               dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(bg.svg, "slice"), `${visual.shotId}-bg-`) }}
             />
