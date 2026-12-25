@@ -215,6 +215,16 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
   });
 
+  it("set-voice reads the providers from a function and works without any", async () => {
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Ses" }, { startRun: false });
+    const base = { store, repo, isBusy: async () => false, startJob: vi.fn(async () => undefined), workDirOf: (id: string) => join(rootDir, id) };
+    const say = { id: "local:say", capabilities: ["tts"], limits: {} };
+    await dispatchEpisodeAction({ ...base, providers: () => [say] } as never, created.id, { type: "set-voice", providerId: "local:say" });
+    expect((await repo.load(created.id)).input.voiceChoice).toEqual({ providerId: "local:say" });
+    await dispatchEpisodeAction(base as never, created.id, { type: "set-voice", providerId: "" });
+    expect((await repo.load(created.id)).input.voiceChoice).toBeUndefined();
+  });
+
   it("accept-weak only shortens the list; revoice restarts the job", async () => {
     const startJob = vi.fn(async () => undefined);
     const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;

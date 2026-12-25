@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CostsTab } from "../../src/app/episodes/[id]/costs-panel.tsx";
 import { Facts, Review, Sources } from "../../src/app/videos/[id]/video-facts.tsx";
 import type { EpisodeResponse } from "../../src/lib/types.ts";
+import { VOICES } from "../../src/lib/voices.ts";
 import { Bar, costOf, modeOf, Stat, StatusIcon } from "../../src/app/episodes/[id]/parts.tsx";
 import { en, fmtEn, fmtTr, makeData, makeEstimate, makeState, renderIn, row, tr } from "./fixtures.tsx";
 
@@ -247,6 +248,17 @@ describe("VideoFacts", () => {
     renderIn(<About data={makeData(makeState({}, { voiceId: "bilinmeyen" }))} />);
     const voiceRow = screen.getByText(tr("fact.voice")).parentElement!;
     expect(voiceRow.querySelector("dd")!.textContent).toBe("—");
+  });
+
+  it("videoya seçilen sesi servisiyle yazar; hazır listede olmayan kimliği olduğu gibi gösterir", () => {
+    const voiceRow = () => screen.getByText(tr("fact.voice")).parentElement!.querySelector("dd")!.textContent;
+    const pinned = (voiceChoice: { providerId: string; voiceId?: string }) => <About data={makeData(makeState({}, { voiceChoice }))} />;
+    const { rerender } = renderIn(pinned({ providerId: "local:say", voiceId: "Yelda" }));
+    expect(voiceRow()).toBe("local:say · Yelda");
+    rerender(pinned({ providerId: "local:say" }));
+    expect(voiceRow()).toContain("local:say");
+    rerender(pinned({ providerId: "elevenlabs:tts", voiceId: VOICES[0]!.id }));
+    expect(voiceRow()).toBe(`elevenlabs:tts · ${tr(VOICES[0]!.label)}`);
   });
 
   it("vektör modunda çizgi stili: kullanıcı seçimi, paketinki ya da varsayılan (İngilizce)", () => {

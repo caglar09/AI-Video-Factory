@@ -56,10 +56,12 @@ import {
   acceptWeak,
   revoiceScene,
   setShort,
+  setVoice,
   voiceCopy,
   setWorld,
   type EpisodeRepo,
 } from "./actions.ts";
+import { readVoiceChoice } from "./voice-choice.ts";
 import { importArchiveImage } from "./archive.ts";
 import { characterDrawCount, MAIN_CANDIDATES } from "./character-work.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
@@ -1141,7 +1143,8 @@ export type EpisodeAction =
   | { type: "revoice"; sceneId: string }
   | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
-  | { type: "copy-voice"; voiceId: string; projectId?: string }
+  | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
+  | { type: "copy-voice"; providerId?: unknown; voiceId?: unknown; projectId?: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
   | { type: "resume"; providerId?: unknown; agentModels?: unknown }
@@ -1310,8 +1313,19 @@ export async function dispatchEpisodeAction(
     case "change-voice":
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));
       break;
+    case "set-voice":
     case "copy-voice": {
-      const copy = voiceCopy(await episodes.load(id), action.voiceId);
+      const providers = typeof deps.providers === "function" ? deps.providers() : deps.providers ?? [];
+      // Boş istek seçim değildir: kayıtlı ses yanlışlıkla "Otomatik"e dönmesin.
+      if (action.providerId === undefined && action.voiceId === undefined) throw new LocalizedError(msg(action.type === "copy-voice" ? "err.action.voiceCopy" : "err.voice.choice"));
+      const choice = readVoiceChoice(action, providers);
+      if (action.type === "set-voice") {
+        let started = false;
+        await episodes.update(id, (s) => { started = setVoice(s, choice); });
+        if (started) await deps.startJob(id, "job.produce", ["episode", "run", id]);
+        break;
+      }
+      const copy = voiceCopy(await episodes.load(id), choice);
       const projectId = await resolveProjectId(deps.store, action.projectId);
       // Araştırma defteri bölüm başınadır: kopya senaryoyla birlikte kaynaklarını ve iddia kararlarını da taşır.
       await putJson(deps.store, researchKey(copy.id), await loadResearch(deps.store, id));

@@ -28,3 +28,5 @@ export * from "./youtube-shorts.ts";
 export * from "./motion.ts";
 export * from "./motion-stages.ts";
 export * from "./game-asset.ts";
+export * from "./voice-choice.ts";
+export * from "./voice-sample.ts";

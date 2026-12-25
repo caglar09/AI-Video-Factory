@@ -31,6 +31,9 @@ vi.mock("../../src/app/videos/[id]/film-stop", () => ({ FilmStop: (p: Props) => 
 vi.mock("../../src/app/videos/[id]/analysis-stop", () => ({ AnalysisStop: (p: Props) => stub("analysis-stop")(p) }));
 vi.mock("../../src/app/videos/[id]/shorts-stop", () => ({ ShortsStop: (p: Props) => stub("shorts-stop")(p) }));
 
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { VideoShell, type ShellStop } from "../../src/app/videos/[id]/video-shell.tsx";
 import { VideoEntry } from "../../src/app/videos/[id]/video-entry.tsx";
 import type { EpisodePanel, EpisodeResponse } from "../../src/lib/types.ts";

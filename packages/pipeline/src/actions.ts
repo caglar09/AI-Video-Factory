@@ -341,7 +341,7 @@ export function remakeFilm(state: EpisodeState, note: string): void {
 }
 
 /** Konusundan yazılan video: kendi çekimlerin, grafik film ve YouTube analizinde çekim planı yoktur. */
-const plansShots = (input: EpisodeInput) => !input.footage && !input.motion && !input.youtube;
+export const plansShots = (input: EpisodeInput) => !input.footage && !input.motion && !input.youtube;
 
 /**
  * "Notla yeniden yaz" notunu kaydeder (Stüdyo Senaryo durağı, CLI `--note`): senaryo aşaması mevcut senaryoyu bu notla
@@ -566,24 +566,96 @@ export function replanShots(state: EpisodeState, shotIds: string[], note: string
 export function changeVoice(state: EpisodeState, voiceId: string | undefined): void {
   if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
   state.input.voiceId = voiceId || undefined;
+  delete state.input.voiceChoice;
   delete state.voice;
   delete state.voiceProviderId;
   delete state.voiceSalt;
   delete state.lastError;
   invalidateFrom(state, "voice");
 }
+
+/** Ekrandan seçilen ses; `providerId` yoksa "Otomatik" (Ayarlar'daki sıra, `voiceId` eskisi gibi yorumlanır). */
+export interface VoiceSelection {
+  providerId?: string;
+  voiceId?: string;
+}
+
+/** Sesi değiştirilebilen video: anlatımı olmayan footage ve film ile YouTube analizinde ses yoktur. */
+export const voiceChangeable = (input: EpisodeInput): boolean =>
+  !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false;
+
+/** Servis değişince eski ses adı taşınmaz: seçim varken `voiceId` silinir, "Otomatik"e dönünce seçim silinir. */
+function writeVoice(input: EpisodeInput, { providerId, voiceId }: VoiceSelection): void {
+  delete input.voiceChoice;
+  delete input.voiceId;
+  if (providerId) input.voiceChoice = { providerId, ...(voiceId ? { voiceId } : {}) };
+  else if (voiceId) input.voiceId = voiceId;
+}
+
+const sameVoice = (input: EpisodeInput, next: VoiceSelection): boolean =>
+  input.voiceChoice?.providerId === next.providerId && (input.voiceChoice ? input.voiceChoice.voiceId : input.voiceId) === next.voiceId;
+
+/** Güncel çekim planı var ve bu anlatıma ait: yeni sese yerleştirilebilir (yeniden planlanmaz). */
+export const keepsPlan = (state: EpisodeState): boolean =>
+  Boolean(state.shots?.length && state.shotPlan && (state.done.shots || state.retime === narrationKey(state)));
+
 /**
- * "Videoyu yeni sesle kopyala" (K10): aynı senaryo ve kadroyla yeni bölüm; ses ve sonrası yeniden üretilir, eski video
- * durur. Yalnız konudan yazılan videoda.
+ * Videonun sesini seçilen servis, model ve sese çevirir (F: "Sesi değiştir"). Ses aşaması hiç başlamadıysa yalnız
+ * seçim kaydedilir ve false döner. Başladıysa bütün sahneler yeniden seslendirilir: çekim planı güncelse kareler ve
+ * klipler durur, yalnız zamanlar yeni sese uyar (`retimeShots`); footage ve filmde süreler bilgisayarda yeniden
+ * hesaplanır. Önizleme onayı düşer. Video çıktıktan sonra yapılmaz (`voiceCopy`).
  */
-export function voiceCopy(source: EpisodeState, voiceId: unknown): EpisodeState {
+export function setVoice(state: EpisodeState, next: VoiceSelection): boolean {
+  if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
+  if (!voiceChangeable(state.input)) throw new LocalizedError(msg("err.action.voiceNone"));
+  if (sameVoice(state.input, next)) return false;
+  writeVoice(state.input, next);
+  delete state.voiceProviderId;
+  delete state.voiceSalt;
+  delete state.lastError;
+  dropCostQuestion(state);
+  if (state.voice === undefined) return false;
+  const keep = plansShots(state.input) && keepsPlan(state);
+  forgetAccepted(state, state.script!.scenes.map((s) => s.id));
+  delete state.voice;
+  delete state.timeline;
+  reviewAgain(state);
+  if (!keep) invalidateFrom(state, "voice");
+  else {
+    state.retime = narrationKey(state);
+    delete state.done.voice;
+    delete state.done.shots;
+    invalidateFrom(state, "timeline");
+  }
+  return true;
+}
+
+/** Kopyaya her zaman geçen alanlar (sesten önceki üretim). */
+const COPIED = ["style", "story", "script", "scriptNotes", "cast", "cardCast", "concept", "assetChecks", "figurePreviews", "pronunciationOverrides"] as const;
+/** Çekim planı güncelse kopyaya geçenler: plan, kareler, klipler ve çizimler. */
+const PLANNED = [
+  "shotPlan", "shots", "keyframes", "clips", "qa", "refPlans", "redraws", "shotImages", "archives", "vectorProps", "added", "castRounds",
+  "cardKeys", "sets", "sideViews", "backgroundViews", "mathBoards", "lint", "draftReview", "replans", "pronunciations", "intentSources",
+] as const;
+
+/**
+ * "Videoyu yeni sesle kopyala" (K10): yeni bölüm; eski video durur. Çekim planı güncelse kareler ve çizimler kopyaya
+ * geçer, yalnız ses ve zamanlar yeniden üretilir. Yalnız konudan yazılan videoda.
+ */
+export function voiceCopy(source: EpisodeState, next: VoiceSelection): EpisodeState {
   const { input, done } = source;
-  if (typeof voiceId !== "string" || input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
-  const copy = newEpisodeState({ ...structuredClone(input), voiceId: voiceId || undefined });
-  for (const key of ["style", "story", "script", "scriptNotes", "cast", "cardCast", "concept", "assetChecks", "figurePreviews", "pronunciationOverrides"] as const) {
+  if (input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
+  const copy = newEpisodeState(structuredClone(input));
+  writeVoice(copy.input, next);
+  const keep = keepsPlan(source);
+  for (const key of keep ? [...COPIED, ...PLANNED] : COPIED) {
     if (source[key] !== undefined) Object.assign(copy, { [key]: structuredClone(source[key]) });
   }
   for (const stage of STAGES.slice(0, STAGES.indexOf("voice"))) if (done[stage]) copy.done[stage] = done[stage];
+  if (keep) {
+    for (const stage of ["keyframes", "clips"] as const) if (done[stage]) copy.done[stage] = done[stage];
+    copy.retime = narrationKey(copy);
+  }
   const at = new Date().toISOString();
   copy.approvals = { script: at, concept: at };
   return copy;

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { resultHref, toolHref, videoHref } from "../../../lib/routes";
 import type { EpisodeResponse } from "../../../lib/types";
-import { VOICES } from "../../../lib/voices";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { grabFrame, saveFrame } from "../../../ui/kit/frame-grab";
@@ -15,7 +14,8 @@ import { useI18n } from "../../locale-provider";
 import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { clock, DonePlayer } from "./done-player";
 import { FinalCheck } from "./final-check";
-import { AltyaziKelimeleri, copyVideo } from "./subtitle-words";
+import { AltyaziKelimeleri } from "./subtitle-words";
+import { offersVoice, VoiceChange } from "./voice-change";
 
 type Output = "main" | "short";
 type Setting = "captions" | "music" | "sfx" | "world";
@@ -279,7 +279,6 @@ function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: E
 /** Küçük değişiklik: anahtarlar yerelde toplanır, tek düğmeyle gönderilip bir kez yeniden çıkarılır. */
 function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: boolean; act: Act; projectId?: string }) {
   const { t } = useI18n();
-  const router = useRouter();
   const { state } = data;
   const { input } = state;
   const vector = modeOf(input) === "vector";
@@ -297,19 +296,6 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
     await act({ type: "resume" });
     setDraft({});
     setApplying(false);
-  };
-
-  const [voiceOpen, setVoiceOpen] = useState(false);
-  const [voice, setVoice] = useState(input.voiceId ?? "");
-  const [copying, setCopying] = useState<{ busy?: boolean; error?: string }>({});
-  const canCopyVoice = !input.footage && !input.youtube && !input.motion && Boolean(state.done.concept);
-  const copyVoice = async () => {
-    setCopying({ busy: true });
-    try {
-      router.push(videoHref(await copyVideo(state.id, voice, projectId)));
-    } catch (error) {
-      setCopying({ error: (error as Error).message });
-    }
   };
 
   const still = data.stillClips ?? [];
@@ -335,21 +321,9 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
           {minutes ? t("done.applyTime", { n: minutes }) : t("done.apply")}
         </Dugme>
       )}
-      {canCopyVoice && (
-        <div className="flex flex-col gap-2 border-t border-kit-line pt-3">
-          <button type="button" aria-expanded={voiceOpen} onClick={() => setVoiceOpen(!voiceOpen)} className="kit-focus flex min-h-9 cursor-pointer items-center justify-between rounded-lg text-left">
-            <span>{t("done.voice")}</span><span aria-hidden="true" className="text-kit-soft">{voiceOpen ? "▴" : "▾"}</span>
-          </button>
-          {voiceOpen && (
-            <>
-              <p className="text-[12px]/[17px] text-kit-soft">{t("done.voiceHint")}</p>
-              <select aria-label={t("done.voice")} value={voice} onChange={(event) => setVoice(event.target.value)} className="kit-focus min-h-11 rounded-xl border border-kit-line bg-kit-field px-3">
-                {VOICES.map((entry) => <option key={entry.id} value={entry.id}>{t(entry.label)}</option>)}
-              </select>
-              <Dugme full busy={copying.busy} disabled={busy || voice === (input.voiceId ?? "")} onClick={() => void copyVoice()}>{t("done.voiceCopy")}</Dugme>
-              {copying.error && <p role="alert" className="text-kit-red">{copying.error}</p>}
-            </>
-          )}
+      {offersVoice(state) && state.done.concept && (
+        <div className="border-t border-kit-line pt-3">
+          <VoiceChange data={data} busy={busy} act={act} projectId={projectId} defaultOpen={false} />
         </div>
       )}
     </Kart>

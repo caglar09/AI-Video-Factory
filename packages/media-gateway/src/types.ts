@@ -36,6 +36,8 @@ export interface GenerationRequest {
   text?: string;
   /** Sağlayıcıya özgü ses kimliği; TTS'te zorunlu olabilir. */
   voiceId?: string;
+  /** Ses bu video için `providerId` ile seçildi: `voiceId` o servisindir; boşsa servisin varsayılan sesi kullanılır, karttaki ses değil. */
+  voicePinned?: true;
   language?: string;
   /** Video modellerinden native ses istenip istenmediği. Varsayılan: hayır (ses kendi hattımızdan gelir). */
   withAudio?: boolean;
@@ -122,6 +124,8 @@ export interface ProviderAdapter {
   readonly qualityPrior: number;
   /** Aynı kimlikli sağlayıcının çıktısını etkileyen ayar (ör. TTS sesi); önbellek girdisi bununla ayrılır. */
   readonly cacheSalt?: string;
+  /** `cacheSalt` yalnız servisin varsayılan sesidir: sesi seçilmiş (`voicePinned`) istek onu kullanmaz. */
+  readonly saltIsDefaultVoice?: boolean;
   readonly price: PriceRule;
   readonly priceSource?: PriceSource;
   generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult>;

@@ -1,6 +1,7 @@
 import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type CostRequest, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { applyRoute, billing, noCandidateReason, noCandidateText, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, shotInsert, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
+import { voiceFields, voicePolicy } from "./voice-choice.ts";
 import { clipsNeedOwnApproval } from "./cost-approval.ts";
 import { SHORT } from "./short.ts";
 import { clipSeconds } from "./timing.ts";
@@ -249,10 +250,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
 
   const unknownProviders = new Set<string>();
   /** Bir isteği router'dan geçirip tek çağrının maliyet ve süresini verir. */
-  const price = (req: PricedRequest) => {
+  const price = (req: PricedRequest, using: RoutePolicy = policy) => {
     const clip = req.capability === "i2v";
     const pinned = clip && input.providerId ? { ...req, providerId: input.providerId } : req;
-    const quote = quoteRequest(ctx, pinned, policy, clip ? input.fallbackProviderIds : undefined);
+    const quote = quoteRequest(ctx, pinned, using, clip ? input.fallbackProviderIds : undefined);
     for (const id of quote.unknownProviders) unknownProviders.add(id);
     const top = quote.top;
     if (!top) {
@@ -355,11 +356,13 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     capability: "tts_timestamps",
     quality: "standard",
     text: "x".repeat(narrationChars),
-    voiceId: input.voiceId,
+    ...voiceFields(input),
     language: input.lang,
   };
-  const ttsReq = quoteRequest(ctx, vReq, policy).top ? vReq : { ...vReq, capability: "tts" as const };
-  const v = price(ttsReq);
+  // Videoya seçilmiş ses varsa tahmin de yalnız o servisten yapılır.
+  const speech = voicePolicy(input, policy);
+  const ttsReq = quoteRequest(ctx, vReq, speech).top ? vReq : { ...vReq, capability: "tts" as const };
+  const v = price(ttsReq, speech);
   add({
     stage: "voice",
     providerId: v.providerId,
@@ -623,8 +626,8 @@ export async function remainingPaid(
   const policy = { tier: input.tier };
   const unknown = new Set<string>();
   let micros = 0;
-  const count = (request: GenerationRequest) => {
-    const quote = quoteRequest(ctx, request, policy);
+  const count = (request: GenerationRequest, using: RoutePolicy = policy) => {
+    const quote = quoteRequest(ctx, request, using);
     for (const id of quote.unknownProviders) unknown.add(id);
     micros += quote.top?.estimateMicros ?? 0;
   };
@@ -641,8 +644,9 @@ export async function remainingPaid(
     const chars =
       state.script?.scenes.reduce((n, s) => n + s.narration.length, 0) ??
       Math.round((input.targetSec / 60) * (WPM_DEFAULT[lang] ?? 140) * CHARS_PER_WORD);
-    const request: GenerationRequest = { capability: "tts_timestamps", quality: "standard", text: "x".repeat(chars), voiceId: input.voiceId, language: input.lang };
-    count(quoteRequest(ctx, request, policy).top ? request : { ...request, capability: "tts" });
+    const request: GenerationRequest = { capability: "tts_timestamps", quality: "standard", text: "x".repeat(chars), ...voiceFields(input), language: input.lang };
+    const speech = voicePolicy(input, policy);
+    count(quoteRequest(ctx, request, speech).top ? request : { ...request, capability: "tts" }, speech);
   }
   return { usd: micros / 1_000_000, unknownProviders: [...unknown] };
 }

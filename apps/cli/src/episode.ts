@@ -149,6 +149,23 @@ export async function episodeCommand(
         : { type: "set-shot-motion", shotIds, moving: args.moving === "on" });
       return;
     }
+    case "voice": {
+      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>]  (servisler: pnpm ys providers)");
+      if (!store) throw new Error("depo gerekli");
+      const rendered = Boolean((await pipeline.load(id)).done.render);
+      // Stüdyo ve MCP ile aynı eylem. Çıktısı hazır video değişmez: yeni sesli kopyası üretilir.
+      const result = await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => Boolean(await liveLock(store, id)),
+        startJob: async (episodeId) => printSummary(await withCliCancellation((signal) => pipeline.run(episodeId, { signal }))),
+        /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
+        cancelJob: () => {},
+        providers: args.providers,
+      }, id, { type: rendered ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
+      for (const copy of result.ids ?? []) console.log(copy);
+      return;
+    }
     case "redraw-cast":
     case "add-cast": {
       if (!id || !args.value) throw new Error('Kullanım: episode redraw-cast <id> <kadro kimliği> [--note "..."] | episode add-cast <id> person|place|thing --name "..." --desc "..." | episode add-cast <id> character --character <kimlik ya da kütüphane anahtarı>');
@@ -380,7 +397,7 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|voice|audit|shorts");
   }
 }
 

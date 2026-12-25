@@ -13,7 +13,7 @@ const source = (input: Partial<EpisodeInput> = {}): EpisodeState => ({
 describe("yeni sesle kopya", () => {
   it("yalnız ses öncesini taşır; harcama onayı ve gideri sıfırdan başlar, sınır kalır", () => {
     const from = source();
-    const copy = voiceCopy(from, "yeni");
+    const copy = voiceCopy(from, { voiceId: "yeni" });
     expect(copy.id).not.toBe(from.id);
     expect(copy.input).toMatchObject({ voiceId: "yeni", budgetUsd: 2 });
     expect(copy.script).toEqual(from.script);
@@ -21,14 +21,13 @@ describe("yeni sesle kopya", () => {
     expect([copy.render, copy.costApproval, copy.agentCostUsd, copy.done.voice]).toEqual([undefined, undefined, 0, undefined]);
     expect(from.input.voiceId).toBe("eski");
     // Kaynakta bitmemiş bir aşama kopyada da bitmemiş kalır.
-    expect(voiceCopy({ ...from, done: { script: "t", concept: "t" } }, "yeni").done).toEqual({ script: "t", concept: "t" });
+    expect(voiceCopy({ ...from, done: { script: "t", concept: "t" } }, { voiceId: "yeni" }).done).toEqual({ script: "t", concept: "t" });
   });
 
-  it("ses seçilmeden, kadro hazır değilken ve başka video türünde reddedilir", () => {
-    expect(() => voiceCopy(source(), undefined)).toThrow();
-    // Boş kimlik varsayılan sestir.
-    expect(voiceCopy(source(), "").input.voiceId).toBeUndefined();
-    expect(() => voiceCopy({ ...source(), done: { script: "t" } }, "yeni")).toThrow();
-    for (const input of [{ footage: {} }, { youtube: {} }, { motion: {} }]) expect(() => voiceCopy(source(input as never), "yeni")).toThrow();
+  it("kadro hazır değilken ve başka video türünde reddedilir", () => {
+    // Boş seçim "Otomatik"tir ve eski kimliği taşımaz.
+    expect(voiceCopy(source(), {}).input.voiceId).toBeUndefined();
+    expect(() => voiceCopy({ ...source(), done: { script: "t" } }, { voiceId: "yeni" })).toThrow();
+    for (const input of [{ footage: {} }, { youtube: {} }, { motion: {} }]) expect(() => voiceCopy(source(input as never), {})).toThrow();
   });
 });

@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 vi.mock("../../src/app/episodes/[id]/voice-audit-card", () => ({ VoiceAuditCard: () => <div data-voice-audit="" /> }));
 
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { languageName, ScriptStop } from "../../src/app/videos/[id]/script-stop.tsx";
 import type { EpisodeResponse } from "../../src/lib/types.ts";
@@ -335,14 +338,12 @@ describe("ScriptStop: note, voice and language", () => {
     expect(box2.value).toBe("Giriş değişsin");
   });
 
-  it("changes the voice, plays a sample and shows the quota", async () => {
+  it("keeps the voice section, plays the current voice and shows the quota", async () => {
     const play = vi.fn(async () => undefined);
     HTMLMediaElement.prototype.play = play;
     const quota = { providerId: "elevenlabs", quota: { used: 9000, limit: 10000, unit: "chars" }, needed: 400 } as EpisodeResponse["quota"];
-    const { act: send } = show({ voice: { s1: voice(3000) } }, { quota });
-    const select = screen.getByRole("combobox", { name: tr("video-stops.voice.label") });
-    await act(async () => void fireEvent.change(select, { target: { value: "nPczCjzI2devNBz1zQrb" } }));
-    expect(send).toHaveBeenCalledWith({ type: "change-voice", voiceId: "nPczCjzI2devNBz1zQrb" });
+    show({ voice: { s1: voice(3000) } }, { quota });
+    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
     await click(screen.getByRole("button", { name: tr("video-stops.voice.listen") }));
     expect(play).toHaveBeenCalled();
     // Tarayıcı çalmayı reddederse sessiz kalır.
@@ -354,7 +355,6 @@ describe("ScriptStop: note, voice and language", () => {
     expect(screen.getByText(tr("video-stops.voice.quotaShort", { left: "1.000", needed: "2.000" })).className).toContain("text-kit-red");
     cleanup();
     show({ done: { voice: "x" } as EpisodeState["done"] }, { quota: { ...quota!, quota: { ...quota!.quota, used: 12000 } } });
-    expect((screen.getByRole("combobox", { name: tr("video-stops.voice.label") }) as HTMLSelectElement).disabled).toBe(true);
     expect(screen.getByText(tr("video-stops.voice.quotaShort", { left: "0", needed: "400" }))).toBeTruthy();
   });
 
@@ -376,8 +376,6 @@ describe("ScriptStop: note, voice and language", () => {
     cleanup();
 
     const other = renderIn(<ScriptStop data={makeData(makeState({ script, narrationEdit: { id: "e", at: "x" } }, { voiceId: "custom-voice", lang: "xx" }))} busy={false} act={vi.fn(async () => true)} />);
-    const voiceBox = screen.getByRole("combobox", { name: tr("video-stops.voice.label") }) as HTMLSelectElement;
-    expect(voiceBox.value).toBe("custom-voice");
     const langBox = screen.getByRole("combobox", { name: tr("video-stops.lang.label") }) as HTMLSelectElement;
     expect(langBox.value).toBe("xx");
     await act(async () => void fireEvent.change(langBox, { target: { value: "de" } }));

@@ -17,6 +17,7 @@ import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { FixList, reasonText } from "./fix-list";
 import { PictureWindow, type PictureChoice } from "./picture-window";
 import { AltyaziKelimeleri } from "./subtitle-words";
+import { offersVoice, VoiceChange } from "./voice-change";
 
 /** Oynatıcı yalnız tarayıcıda yüklenir (three, pixi ve paper `window` ister). */
 const TimelinePlayer = dynamic(() => import("../../episodes/[id]/timeline-player"), { ssr: false });
@@ -349,6 +350,11 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           {note}
         </Kart>
         {approval}
+        {offersVoice(state) && (
+          <Kart part="ses">
+            <VoiceChange data={data} busy={busy} act={act} projectId={projectId} defaultOpen={state.lastError?.stage === "voice"} />
+          </Kart>
+        )}
       </aside>
       {picture && current && (
         <PictureWindow number={numberOf(current.id)} description={current.description} project={projectId} busy={busy} onUse={(choice) => void usePicture(choice)} onClose={() => setPicture(false)} />

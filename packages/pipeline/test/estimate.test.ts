@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import { AGENT_ROLES, formatText, trText, type ModelSettings } from "@ys/core";
 import { estimateEpisode as estimateRaw, progressOf as progressRaw, type EpisodeState } from "../src/light.ts";
+import { remainingPaid } from "../src/estimate.ts";
 
 /** Tahmini Türkçe metinleriyle karşılaştırmak için: mesajlar trText ile düz metne çevrilir. */
 const estimateEpisode = (...args: Parameters<typeof estimateRaw>) => {
@@ -197,5 +198,23 @@ describe("progressOf", () => {
       Date.parse("2026-10-30T00:00:40Z"),
     );
     expect(p).toEqual({ stage: "keyframes", label: "Kareler", done: 4, total: 10, etaSec: 60 });
+  });
+});
+
+describe("videoya seçilen ses", () => {
+  // Kalite tabanının altında ve sırada son: yalnız seçildiği için sayılır.
+  const chosen: ProviderAdapter = { id: "pahali:tts", local: false, capabilities: ["tts"], limits: {}, qualityPrior: 0.01, price: { unit: "per_1k_chars", usd: 2 }, generate: async () => ({ files: [] }) };
+  const pinned = (input: Partial<EpisodeState["input"]> = {}) => state({ input: { ...state().input, voiceId: undefined, voiceChoice: { providerId: "pahali:tts" }, ...input } });
+
+  it("tahmin seçilen servisin fiyatıyla yapılır", () => {
+    const voice = estimateEpisode(pinned(), { providers: [...providers, chosen], latency: {} }).rows.find((r) => r.stage === "voice")!;
+    expect(voice).toMatchObject({ providerId: "pahali:tts", quantity: 748 });
+    expect(voice.costUsd).toBeCloseTo(0.748 * 2);
+  });
+
+  it("kalan ücretli tutar da (film anlatımı) seçilen servisten hesaplanır", async () => {
+    const film = pinned({ motion: { colors: [], images: [], narration: true } });
+    const gateway = { providers: [...providers, chosen], routeOf: async () => undefined };
+    expect((await remainingPaid(film, gateway)).usd).toBeCloseTo(0.748 * 2);
   });
 });

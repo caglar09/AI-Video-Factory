@@ -16,8 +16,8 @@ import { OkunusPenceresi, post, priceText, termOf, useReadings } from "./reads-a
 type Impact = PronunciationImpact & { voiceCost?: ListenCost };
 
 /** "Videoyu kopyala": aynı senaryo ve kadroyla yeni bölüm; ses ve sonrası yeniden üretilir. Yeni bölümün kimliğini döndürür. */
-export async function copyVideo(id: string, voiceId: string, projectId?: string): Promise<string> {
-  const response = await fetch(`/api/episodes/${id}/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "copy-voice", voiceId, ...(projectId ? { projectId } : {}) }) });
+export async function copyVideo(id: string, voice: { providerId?: string; voiceId?: string }, projectId?: string): Promise<string> {
+  const response = await fetch(`/api/episodes/${id}/action`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: "copy-voice", ...voice, ...(projectId ? { projectId } : {}) }) });
   const body = (await response.json().catch(() => ({}))) as { ids?: string[]; error?: string };
   if (!response.ok || !body.ids?.[0]) throw new Error(body.error ?? `HTTP ${response.status}`);
   return body.ids[0];
@@ -120,7 +120,7 @@ export function AltyaziKelimeleri({ data, words: given, ms, pause, busy, act, fi
     setWorking(true);
     setError("");
     try {
-      router.push(videoHref(await copyVideo(id, input.voiceId ?? "", projectId)));
+      router.push(videoHref(await copyVideo(id, input.voiceChoice ?? { voiceId: input.voiceId ?? "" }, projectId)));
     } catch (cause) {
       setError((cause as Error).message);
       setWorking(false);

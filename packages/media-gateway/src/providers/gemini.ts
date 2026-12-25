@@ -120,6 +120,10 @@ export class GeminiTtsAdapter implements ProviderAdapter {
     this.priceSource = cfg.priceSource;
   }
 
+  get model(): string {
+    return this.cfg.model;
+  }
+
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
     const res = await requestJson<GenerateContentResponse>(
       ctx.fetch,
