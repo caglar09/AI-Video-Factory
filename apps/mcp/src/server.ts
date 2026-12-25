@@ -540,20 +540,16 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     return { ...await listVersions(deps.store, await deps.repo.load(args.episodeId)) };
   }));
 
-  for (const [name, type, description] of [
-    ["episode_restore_version", "restore-version", "Restore a saved version without production."],
-    ["episode_pin_version", "pin-version", "Pin a saved version (at most three)."],
-    ["episode_unpin_version", "unpin-version", "Unpin a saved version."],
-    ["episode_use_voice", "use-voice", "Switch to a compatible ready voice without TTS or rendering; preview approval is needed."],
-  ] as const) {
-    server.registerTool(name, {
-      description,
-      inputSchema: { episodeId: z.string(), version: z.number().int().positive() },
-    }, (args) => runTool(async () => {
+  const versionSchema = { episodeId: z.string(), version: z.number().int().positive() };
+  const versionAction = (type: "restore-version" | "pin-version" | "unpin-version" | "use-voice") =>
+    (args: { episodeId: string; version: number }) => runTool(async () => {
       await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type, version: args.version });
       return { ok: true, episodeId: args.episodeId };
-    }));
-  }
+    });
+  server.registerTool("episode_restore_version", { description: "Restore a saved version without production.", inputSchema: versionSchema }, versionAction("restore-version"));
+  server.registerTool("episode_pin_version", { description: "Pin a saved version (at most three).", inputSchema: versionSchema }, versionAction("pin-version"));
+  server.registerTool("episode_unpin_version", { description: "Unpin a saved version.", inputSchema: versionSchema }, versionAction("unpin-version"));
+  server.registerTool("episode_use_voice", { description: "Switch to a compatible ready voice without TTS or rendering; preview approval is needed.", inputSchema: versionSchema }, versionAction("use-voice"));
 
   server.registerTool(
     "episode_list",
