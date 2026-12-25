@@ -180,6 +180,21 @@ describe("positive", () => {
 });
 
 describe("YouTube analizi ve Short'ları", () => {
+  it("yazı tipi seçimini katalog kimliğiyle bölüme yazar; yanlış ad ve YouTube reddedilir", async () => {
+    const { pipeline, calls } = fakePipeline();
+    await episodeCommand(pipeline, "new", undefined, { topic: "Kahve", headingFont: "Lora", captionFont: " inter ", captionLook: "bold" });
+    expect(calls.create[0]!.fontChoice).toEqual({ heading: "lora", body: "inter", captionLook: "bold" });
+    await episodeCommand(pipeline, "new", undefined, { topic: "Kahve" });
+    expect("fontChoice" in calls.create[1]!).toBe(false);
+    await episodeCommand(pipeline, "new", undefined, { film: true, topic: "Derleme", captionLook: "plain" });
+    expect(calls.motion[0]!.input.fontChoice).toEqual({ captionLook: "plain" });
+    await episodeCommand(pipeline, "new", undefined, { footage: ["a.mp4"], headingFont: "oswald" });
+    expect(calls.footage[0]!.input.fontChoice).toEqual({ heading: "oswald" });
+    await expect(episodeCommand(pipeline, "new", undefined, { topic: "Kahve", headingFont: "yok-boyle-yuz" })).rejects.toThrow("Katalogda böyle bir yazı tipi yok");
+    await expect(episodeCommand(pipeline, "new", undefined, { youtube: "dQw4w9WgXcQ", captionLook: "bold" })).rejects.toThrow("--youtube ile yazı tipi seçilemez");
+    expect(calls.create).toHaveLength(2);
+  });
+
   it("new --youtube: adres doğrulanır, varsayılanlar ve bayraklar", async () => {
     const { pipeline, calls } = fakePipeline();
     await episodeCommand(pipeline, "new", undefined, { youtube: "https://youtu.be/dQw4w9WgXcQ" });

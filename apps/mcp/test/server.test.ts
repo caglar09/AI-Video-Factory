@@ -1332,6 +1332,18 @@ describe("apps/mcp server and jobs", () => {
         options: { captions: false, sfx: false, music: false, short: false, world: true },
       });
 
+      // Yazı tipi: yüz istemeyen değişiklikler (ağ yok); verilmeyen alan şimdiki değerinde kalır, boş ad varsayılana döner.
+      const bold = await conn.client.callTool({ name: "episode_set_options", arguments: { episodeId: "ep-edit", fontChoice: { captionLook: "bold" } } });
+      expect(bold.structuredContent).toMatchObject({ options: { fonts: { heading: null, body: null, captionLook: "bold" } } });
+      const face = { id: "lora", family: "Lora", version: "5.0.0", weight: 700, generic: "serif" as const, em: 0.5, files: { latin: "library/fonts/lora/5.0.0/700/latin.woff", "latin-ext": "library/fonts/lora/5.0.0/700/latin-ext.woff" } };
+      await repo.update("ep-edit", (s) => { s.fonts = { heading: face, body: face, reason: { heading: "h", body: "b" }, captionLook: "bold" }; });
+      const kept = await conn.client.callTool({ name: "episode_set_options", arguments: { episodeId: "ep-edit", fontChoice: {} } });
+      expect(kept.structuredContent).toMatchObject({ options: { fonts: { heading: "Lora", body: "Lora", captionLook: "bold" } } });
+      const cleared = await conn.client.callTool({ name: "episode_set_options", arguments: { episodeId: "ep-edit", fontChoice: { heading: "", body: "" } } });
+      expect(cleared.structuredContent).toMatchObject({ options: { fonts: { heading: null, body: null, captionLook: "bold" } } });
+      const unknownFont = await conn.client.callTool({ name: "episode_set_options", arguments: { episodeId: "ep-edit", fontChoice: { heading: "yok-boyle-yuz" } } });
+      expect(unknownFont.structuredContent).toMatchObject({ code: "api.fonts.unknown" });
+
       // replan (boş shotIds reddedilir, geçerli replan + cancel)
       const badReplan = await conn.client.callTool({
         name: "episode_replan",
