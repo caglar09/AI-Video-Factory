@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@testing-library/react";
-import { BIG_HEAD_RIG, FURNITURE, RIG, RIG_SIDE, textureLayer, TimelineVisual, VectorAnimType, VectorAsset, VectorLayer, VectorShot, type LineStyle, type Texture } from "@ys/core";
+import { BIG_HEAD_RIG, BIG_HEAD_RIG_SIDE, FURNITURE, RIG, RIG_SIDE, textureLayer, TimelineVisual, VectorAnimType, VectorAsset, VectorLayer, VectorShot, type LineStyle, type Texture } from "@ys/core";
 import { random } from "remotion";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { visualVector } from "../src/entrance.ts";
@@ -798,6 +798,26 @@ describe("vektör sahne: karakter iskeleti", () => {
     expect(tag({ proportion: "bigHead" }, 2).y).toBeGreaterThan(400);
     expect(tag({ proportion: "bigHead" }, 1).y).toBeLessThan(400);
     expect(tag({}, 2).y).toBeLessThan(400);
+  });
+
+  it("büyük başta yürüyen yan çizim, elde tutma ve yakın çekim yeni iskeleti ve baş tepesini kullanır", () => {
+    const big = { proportion: "bigHead" as const };
+    const assets = { ...ASSETS, walker: { ...ASSETS.walker, meta: big }, "walker~side": { ...ASSETS["walker~side"], meta: big } };
+    const spec = VectorShot.parse({ layers: [{ asset: "walker", x: 600, depth: 0, anims: [{ type: "walk", toX: 1500 }] }] });
+    const model = shotModel(spec, assets, "outline", 1920, 1080, false, 5);
+    const walking = shotFrame(model, { shotId: "s1", frame: 25, fps: 30, durationInFrames: 150, width: 1920, height: 1080, insets: false, overlay: false }).motions.get(0)!;
+    expect(walking.rig).toEqual(BIG_HEAD_RIG_SIDE);
+
+    const base = { z: 1, scale: 1, sitting: false, grounded: true, fixes: [] };
+    const man = { ...base, index: 0, x: 800, y: 950, width: 280, height: 560, proportion: "bigHead" as const };
+    const cup = { ...base, index: 1, x: 0, y: 0, width: 40, height: 40, heldBy: 0 };
+    const layers = VectorShot.parse({ layers: [{ asset: "hero", x: 800 }, { asset: "cup", x: 0, heldBy: 0 }] }).layers;
+    expect(heldFraming([man, cup], layers)[1]!.x).not.toBe(heldFraming([{ ...man, proportion: undefined }, cup], layers)[1]!.x);
+
+    const paper = { ...base, index: 1, x: 1000, y: 760, width: 60, height: 60 };
+    const out = keyCamera({ zoomFrom: 1, zoomTo: 1.06, panX: 0, focusX: 960, focusY: 540 }, false, paper, [man])!;
+    // Saçın tepesi (kutunun %2,5 altı) üstte payla kadrajda.
+    expect(cameraPoint(out.cam, 1, true, [man.x, man.y - man.height * 0.975])[1]).toBeCloseTo(0.07 * 1080);
   });
 
   it("düşünme duruşu çekim başına seçilir: çene, başını kaşıma, kollar kavuşuk; elde nesneyle kollar kavuşmaz", () => {
