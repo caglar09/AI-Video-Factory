@@ -36,6 +36,25 @@ export interface AgentResult<T> {
   costUsd: number;
   model: string;
   durationMs: number;
+  /** Birden çok modele ödeme yapıldıysa model başına döküm; `costUsd` bunların toplamıdır. */
+  spent?: AgentSpend[];
+}
+
+/** Bir modele ödenen tutar (kendi denemeleri toplanmış). */
+export interface AgentSpend {
+  agent?: string;
+  model: string;
+  costUsd: number;
+}
+
+/**
+ * Sonuç ya da hatadaki giderin model başına dökümü: deftere her satır bir kez, kendi modeline yazılır. Döküm yoksa tek
+ * satır (`costUsd`); gider taşımayan hata için boş.
+ */
+export function agentSpendOf(source: unknown): AgentSpend[] {
+  const { spent, costUsd, model } = (source ?? {}) as { spent?: AgentSpend[]; costUsd?: number; model?: string };
+  if (spent) return spent;
+  return typeof costUsd === "number" ? [{ model: model ?? "?", costUsd }] : [];
 }
 
 export type AgentEvent =
@@ -81,6 +100,7 @@ export class AgentError extends LocalizedError {
     /** Geçici (aşırı yük, oran sınırı, 5xx, zaman aşımı, sonuçsuz bitiş): yeniden denemek güvenli. */
     readonly transient = false,
     readonly diagnostic?: FailureDiagnostic,
+    readonly spent?: AgentSpend[],
   ) {
     const text = typeof message === "string" ? msg("gw.text", { text: message }) : message;
     super(safeFailureMessage(text));

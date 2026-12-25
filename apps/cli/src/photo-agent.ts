@@ -1,3 +1,4 @@
+import { agentSpendOf } from "@ys/agents";
 import { usd } from "@ys/core";
 import type { CostLedger } from "@ys/media-gateway";
 import { loadAgentSettings } from "@ys/pipeline/light";
@@ -25,7 +26,12 @@ export async function photoAgentDependencies(store: AssetStore, ledger: CostLedg
   });
   return {
     agentDeps: { ...settings, log },
-    onAgentResult: (result: PhotoAgentResult) => record(result.model, result.costUsd, result.durationMs),
-    onAgentFailure: (failure: PhotoAgentFailure) => record(failure.model, failure.costUsd, 0, failure.message),
+    // Yedek zincirinde her model kendi satırına yazılır.
+    onAgentResult: async (result: PhotoAgentResult) => {
+      for (const s of agentSpendOf(result)) await record(s.model, s.costUsd, result.durationMs);
+    },
+    onAgentFailure: async (failure: PhotoAgentFailure) => {
+      for (const s of agentSpendOf(failure)) await record(s.model, s.costUsd, 0, failure.message);
+    },
   };
 }

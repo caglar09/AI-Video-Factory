@@ -86,6 +86,7 @@ vi.mock("@ys/media-gateway", async () => ({
 }));
 const fakeAgents = vi.hoisted(() => ({
   AgentError: class AgentError extends Error { costUsd = 0; model = "fake"; agent = "asset-gate"; },
+  agentSpendOf: (source: { model?: string; costUsd: number }) => [{ model: source.model ?? "?", costUsd: source.costUsd }],
   assetGuess: async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 }),
   assetGate: async (input: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }),
   improvePhotoPrompt: async (prompt: string) => prompt,

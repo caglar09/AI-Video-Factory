@@ -411,6 +411,38 @@ describe("run düzeni", () => {
     await expect(h.pipeline.run(id)).rejects.toThrow("bedava");
     expect(h.ledger.entries).toHaveLength(2);
   });
+
+  it("yedek zincirinin gideri model başına bir kez deftere ve bölüm toplamına yazılır", async () => {
+    const h = harness();
+    const spent = [
+      { agent: "story-architect", model: "claude-opus", costUsd: 0.11 },
+      { agent: "story-architect", model: "claude-haiku", costUsd: 0.07 },
+    ];
+    // Hepsi düşer.
+    onAgent("storyArchitect", () => {
+      throw new AgentError("zincir", 0.18, "claude-haiku", "story-architect", false, undefined, spent);
+    });
+    const id = await h.seed(makeState({ stylePack: "flat-explainer" }));
+    await expect(h.pipeline.run(id)).rejects.toThrow("zincir");
+    expect((await h.load(id)).agentCostUsd).toBeCloseTo(0.18);
+    expect(h.ledger.entries).toMatchObject([
+      { providerId: "claude:claude-opus", refId: "story-architect", estimateMicros: 110_000, error: "zincir" },
+      { providerId: "claude:claude-haiku", refId: "story-architect", estimateMicros: 70_000, error: "zincir" },
+    ]);
+
+    // Yedek başarılı olur.
+    const agents = await import("@ys/agents");
+    vi.mocked(agents.storyArchitect).mockResolvedValueOnce({ data: story, name: "story-architect", model: "claude-haiku", costUsd: 0.18, durationMs: 9, spent } as never);
+    const before = h.ledger.entries.length;
+    await h.pipeline.run(id, { until: "story" });
+    const rows = h.ledger.entries.slice(before);
+    expect(rows).toMatchObject([
+      { providerId: "claude:claude-opus", estimateMicros: 110_000, capability: "llm" },
+      { providerId: "claude:claude-haiku", estimateMicros: 70_000, durationMs: 9 },
+    ]);
+    expect(rows[0]!.error).toBeUndefined();
+    expect((await h.load(id)).agentCostUsd).toBeCloseTo(0.36);
+  });
 });
 
 describe("stil aşaması", () => {

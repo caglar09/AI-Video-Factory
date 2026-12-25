@@ -1,3 +1,4 @@
+import { agentSpendOf } from "@ys/agents";
 import { usd, type Model3dRecipe } from "@ys/core";
 import type { CostLedger } from "@ys/media-gateway";
 import { loadAgentSettings } from "@ys/pipeline/light";
@@ -25,7 +26,12 @@ export async function model3dAgentDependencies(store: AssetStore, ledger: CostLe
   });
   return {
     agentDeps: { ...settings, log },
-    onAgentResult: (result: Model3dAgentResult) => record(result.model, result.costUsd, result.durationMs),
-    onAgentFailure: (failure: Model3dAgentFailure) => record(failure.model, failure.costUsd, 0, failure.message),
+    // Yedek zincirinde her model kendi satırına yazılır.
+    onAgentResult: async (result: Model3dAgentResult) => {
+      for (const s of agentSpendOf(result)) await record(s.model, s.costUsd, result.durationMs);
+    },
+    onAgentFailure: async (failure: Model3dAgentFailure) => {
+      for (const s of agentSpendOf(failure)) await record(s.model, s.costUsd, 0, failure.message);
+    },
   };
 }

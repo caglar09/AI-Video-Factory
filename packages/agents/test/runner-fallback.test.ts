@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { runStructured, type QueryFn } from "../src/index.ts";
+import { AgentError, agentSpendOf, runStructured, type QueryFn } from "../src/index.ts";
 
 const Schema = z.object({ n: z.number() });
 const call = { name: "screenwriter", model: "claude-opus-5-5", system: "s", prompt: "p", schema: Schema };
@@ -110,5 +110,65 @@ describe("yedek modeller", () => {
       }),
     ).rejects.toThrow("boom");
     expect(seen).toEqual(["claude-opus-5-5", "claude-haiku-5-5"]);
+  });
+
+  /** Her model için ücretli sonuç: `bad` olanlar başarısız alt tür döner. */
+  const paid = (costs: Record<string, number>, bad: string[]): QueryFn =>
+    ((params: { options: { model: string } }) => (async function* () {
+      const model = params.options.model;
+      yield bad.includes(model)
+        ? { type: "result", subtype: "error_max_turns", errors: [], total_cost_usd: costs[model], duration_ms: 1 }
+        : { type: "result", subtype: "success", duration_ms: 1, total_cost_usd: costs[model], structured_output: { n: 1 } };
+    })()) as unknown as QueryFn;
+
+  it("yedek başarılı olunca düşen modelin gideri toplamda ve model dökümünde kalır", async () => {
+    const res = await runStructured(call, {
+      queryFn: paid({ "claude-opus-5-5": 0.11, "claude-haiku-5-5": 0.07 }, ["claude-opus-5-5"]),
+      fallbacks: { screenwriter: ["claude-haiku-5-5"] },
+    });
+    expect(res.costUsd).toBeCloseTo(0.18);
+    expect(agentSpendOf(res)).toEqual([
+      { agent: "screenwriter", model: "claude-opus-5-5", costUsd: 0.11 },
+      { agent: "screenwriter", model: "claude-haiku-5-5", costUsd: 0.07 },
+    ]);
+  });
+
+  it("tüm modeller düşünce hata bütün giderleri birer kez taşır", async () => {
+    const error = await runStructured(call, {
+      queryFn: paid({ "claude-opus-5-5": 0.11, "claude-haiku-5-5": 0.07 }, ["claude-opus-5-5", "claude-haiku-5-5"]),
+      fallbacks: { screenwriter: ["claude-haiku-5-5"] },
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AgentError);
+    expect((error as AgentError).costUsd).toBeCloseTo(0.18);
+    expect((error as AgentError).model).toBe("claude-haiku-5-5");
+    expect(agentSpendOf(error).map((s) => [s.model, s.costUsd])).toEqual([["claude-opus-5-5", 0.11], ["claude-haiku-5-5", 0.07]]);
+  });
+
+  it("son hata AgentError değilse ya da iş iptal edildiyse de ödenen gider kaybolmaz", async () => {
+    const mixed = (abort?: AbortController): QueryFn =>
+      ((params: { options: { model: string } }) => (async function* () {
+        if (params.options.model === "claude-haiku-5-5") {
+          abort?.abort(new Error("iptal"));
+          throw new Error("boom");
+        }
+        yield { type: "result", subtype: "error_max_turns", errors: [], total_cost_usd: 0.11, duration_ms: 1 };
+      })()) as unknown as QueryFn;
+    const fallbacks = { screenwriter: ["claude-haiku-5-5"] };
+
+    const plain = await runStructured(call, { queryFn: mixed(), fallbacks }).catch((e: unknown) => e);
+    expect((plain as Error).message).toContain("boom");
+    expect(agentSpendOf(plain)).toEqual([{ agent: "screenwriter", model: "claude-opus-5-5", costUsd: 0.11 }]);
+
+    const abort = new AbortController();
+    const stopped = await runStructured({ ...call, signal: abort.signal }, { queryFn: mixed(abort), fallbacks }).catch((e: unknown) => e);
+    expect((stopped as Error).message).toContain("iptal");
+    expect(agentSpendOf(stopped)).toEqual([{ agent: "screenwriter", model: "claude-opus-5-5", costUsd: 0.11 }]);
+  });
+
+  it("gideri olmayan kaynaktan döküm çıkmaz; modelsiz gider '?' olur", () => {
+    expect(agentSpendOf(new Error("x"))).toEqual([]);
+    expect(agentSpendOf("x")).toEqual([]);
+    expect(agentSpendOf(null)).toEqual([]);
+    expect(agentSpendOf({ costUsd: 0.5 })).toEqual([{ model: "?", costUsd: 0.5 }]);
   });
 });

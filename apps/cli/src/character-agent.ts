@@ -1,3 +1,4 @@
+import { agentSpendOf } from "@ys/agents";
 import { usd } from "@ys/core";
 import type { CostLedger } from "@ys/media-gateway";
 import { loadAgentSettings, type CharacterWorkDependencies } from "@ys/pipeline/light";
@@ -14,7 +15,12 @@ export async function characterAgentDependencies(store: AssetStore, ledger: Cost
   });
   return {
     agentDeps: { ...settings, log },
-    onAgentResult: (result) => record(result.name, result.model, result.costUsd, result.durationMs),
-    onAgentFailure: (error) => record(error.agent ?? error.name ?? "asset-gate", error.model, error.costUsd, 0, error.message),
+    // Yedek zincirinde her model kendi satırına yazılır.
+    onAgentResult: async (result) => {
+      for (const s of agentSpendOf(result)) await record(s.agent ?? result.name, s.model, s.costUsd, result.durationMs);
+    },
+    onAgentFailure: async (error) => {
+      for (const s of agentSpendOf(error)) await record(s.agent ?? error.agent ?? error.name ?? "asset-gate", s.model, s.costUsd, 0, error.message);
+    },
   };
 }

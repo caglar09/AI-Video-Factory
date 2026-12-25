@@ -58,6 +58,7 @@ import {
   storyArchitect,
   vectorDesigner,
   AgentError,
+  agentSpendOf,
   propPhysics,
   assetGate,
   assetPlanner,
@@ -974,19 +975,22 @@ export class EpisodePipeline {
       if (e instanceof AgentError && e.costUsd > 0) {
         state.agentCostUsd += e.costUsd;
         this.log(msg("log.agent.failed", { agent: e.agent ?? "?", cost: e.costUsd.toFixed(3) }));
-        await this.deps.ledger.record({
-          at: new Date().toISOString(),
-          episodeId: state.id,
-          stage,
-          // Ajan adı defterde: günlüğün son 400 satırı dışında da ajan başına maliyet görülebilsin.
-          refId: e.agent,
-          providerId: `claude:${e.model ?? "?"}`,
-          capability: "llm",
-          estimateMicros: usd(e.costUsd),
-          cacheHit: false,
-          requestHash: `${stage}:${state.id}`,
-          error: e.message.slice(0, 300),
-        });
+        // Yedek zinciri düştüyse her model kendi satırına yazılır.
+        for (const spent of agentSpendOf(e)) {
+          await this.deps.ledger.record({
+            at: new Date().toISOString(),
+            episodeId: state.id,
+            stage,
+            // Ajan adı defterde: günlüğün son 400 satırı dışında da ajan başına maliyet görülebilsin.
+            refId: spent.agent ?? e.agent,
+            providerId: `claude:${spent.model}`,
+            capability: "llm",
+            estimateMicros: usd(spent.costUsd),
+            cacheHit: false,
+            requestHash: `${stage}:${state.id}`,
+            error: e.message.slice(0, 300),
+          });
+        }
       }
       throw e;
     }
@@ -996,18 +1000,22 @@ export class EpisodePipeline {
     );
     // Uzun aşamalarda (senaryo, sahne planı) her ajan çağrısı Stüdyo'da anında görünsün.
     await this.save(state);
-    await this.deps.ledger.record({
-      at: new Date().toISOString(),
-      episodeId: state.id,
-      stage,
-      refId: res.name,
-      providerId: `claude:${res.model}`,
-      capability: "llm",
-      estimateMicros: usd(res.costUsd),
-      cacheHit: false,
-      requestHash: `${stage}:${state.id}`,
-      durationMs: res.durationMs,
-    });
+    const spending = agentSpendOf(res);
+    for (const [index, spent] of spending.entries()) {
+      await this.deps.ledger.record({
+        at: new Date().toISOString(),
+        episodeId: state.id,
+        stage,
+        refId: res.name,
+        providerId: `claude:${spent.model}`,
+        capability: "llm",
+        estimateMicros: usd(spent.costUsd),
+        cacheHit: false,
+        requestHash: `${stage}:${state.id}`,
+        // Süre sonucu veren (son) modelindir.
+        ...(index === spending.length - 1 ? { durationMs: res.durationMs } : {}),
+      });
+    }
     return res.data;
   }
 
