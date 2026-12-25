@@ -87,6 +87,32 @@ pnpm ys episode run <id>                     # resumes; --from <stage> regenerat
 
 Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--heading-font`, `--caption-font`, `--caption-look`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
 
+## Dialogue video (ready lines, 1–4 speakers)
+
+For content that is already written: the lines are used word for word, no agent rewrites them. Drawn videos only. There is no Studio creation form yet; use the CLI or MCP `episode_create` with `dialogue`. In Studio the Script stop shows each line with its speaker and lets the text be edited before approval.
+
+```json
+{
+  "topic": "Morning chat",
+  "lang": "en",
+  "speakers": [
+    { "name": "Ada", "character": "<bank id>" },
+    { "name": "Narrator", "voice": { "providerId": "<tts provider id>", "voiceId": "<voice id>" } }
+  ],
+  "lines": [
+    { "speaker": "Ada", "text": "Did you see this?", "note": "for the producer only" },
+    { "speaker": "Narrator", "text": "She had not." }
+  ]
+}
+```
+
+- `character` is a bank character (`bank list`, at least 6 characters of the id); leave it out for an off-screen narrator, who then needs `voice`.
+- Without `voice`, the character's default voice for the video's language is used (`bank voice`). If there is none, creation fails: ask the user which voice, never pick one.
+- With one speaker, `speaker` may be left out of the lines. `scenes: [{ location?, lines }]` splits the dialogue into scenes; `lines` alone is one scene.
+- Limits: 4 speakers, 40 scenes, 200 lines, 1000 characters per line. The video's length follows the lines (`--minutes` is not read).
+- `pnpm ys episode new --dialogue dialogue.json [--topic …] [--lang en] [--manual]`, then `episode run <id>`.
+- A speaker's voice: `episode voice <id> <service> [--voice <voice id>] --speaker sp1`. Only that speaker's lines are read again. Edit a line with MCP `episode_edit_narration` (`lineId`), or in Studio.
+
 ## Good practice
 
 - Start with `--manual` (or Studio) and `run --until script`: reading the script is free of media cost.

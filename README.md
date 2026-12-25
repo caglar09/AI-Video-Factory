@@ -228,6 +228,29 @@ pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --m
 
 Without `--manual` the CLI approves the script and concept by itself. The render still waits while any scene is below the frame-check bar.
 
+### Dialogue video
+
+A drawn video from a dialogue you already have: 1 to 4 speakers, each with their own voice. The lines are used word for word; no agent writes or rewrites them.
+
+- **You give:** the speakers (a character from the bank, or an off-screen narrator), their lines in order, and optionally scenes and a private note per line (what it means; never spoken or shown).
+- **Voices:** each character can keep a default voice per language (`bank voice`). The episode keeps its own copy. A speaker without a voice for the video's language stops the creation; no other voice is picked.
+- **In the video:** only the speaker's mouth moves, the others turn toward the speaker, and captions change with the speaker. Changing one line or one speaker's voice reads only those lines again.
+- **Entry points:** CLI and MCP (`episode_create` with `dialogue`). There is no Studio creation form yet; the Script stop shows and edits the lines.
+
+```sh
+pnpm ys bank import ada.svg --name Ada --desc "..." --pack office-comedy --voice-service <service> --lang-voice en=<voice id>
+pnpm ys episode new --dialogue dialogue.json --manual
+pnpm ys episode run <id>
+```
+
+```json
+{ "topic": "Morning chat", "lang": "en",
+  "speakers": [{ "name": "Ada", "character": "<bank id>" }],
+  "lines": [{ "text": "Did you see this?" }] }
+```
+
+`bank import` takes a ready rigged SVG (viewBox `0 0 400 800`) and sends it through the same sanitizer and quality gate as drawn characters. `pnpm ys episode voice <id> <service> --voice <voice id> --speaker sp1` changes one speaker's voice.
+
 ### Short from your footage
 
 A vertical Short (1080×1920) edited from your own videos and photos.
@@ -416,7 +439,7 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
   - `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
   - `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
-  - `episode_create`: create a normal topic episode with Studio validation (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
+  - `episode_create`: create a normal topic episode with Studio validation (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds). `dialogue` creates a dialogue video from ready lines.
   - `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -425,12 +448,12 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `seen`, the gate's value from `episode_show` `gateDigests`, refuses the approval when that content has changed; optional `wait`).
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
-  - `episode_set_voice`: change a video's voice (`episodeId`, `providerId`, `voiceId`; empty `providerId` means the automatic order in Settings; `copy: true` creates a separate copy; optional `wait`).
+  - `episode_set_voice`: change a video's voice (`episodeId`, `providerId`, `voiceId`; empty `providerId` means the automatic order in Settings; `copy: true` creates a separate copy; optional `wait`; `speaker` for a dialogue video).
   - `episode_versions`, `episode_restore_version`, `episode_pin_version`, `episode_unpin_version`, `episode_use_voice`: list versions, restore or pin one, or switch to a ready voice without TTS.
   - `episode_discard_change`: give up a change that has not reached the draft and go back to the last working one (`episodeId`).
   - `episode_redraw_cast`: redraw one person, place or thing at the cast stop (`castId`, optional `note`, `wait`).
   - `episode_add_cast`: add a missing person, place or thing (`kind`, `name`, `description`) or a saved character (`kind: "character"` with `characterId` or `key`) before concept approval.
-  - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
+  - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`; for a dialogue video `lineId`, with `speaker` and `note`).
   - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
   - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).
   - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`) or change fonts (`fontChoice`: `heading`, `body`, `captionLook`; `episode_create`, `episode_create_footage` and `episode_create_motion` take it too).

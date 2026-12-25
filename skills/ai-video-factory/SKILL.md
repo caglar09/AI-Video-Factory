@@ -38,6 +38,7 @@ The skills live in the source repository (`skills/`) and change with the code, s
 | Product | Entry point in Studio | CLI start |
 |---|---|---|
 | Episode from a topic (vector, still, mixed, animated; 16:9 or 9:16) | Studio `/?tool=video`, start from *A topic* | `episode new --topic` |
+| Dialogue video from a ready script (1–4 speakers, each with their own voice; drawn) | no Studio form yet | `episode new --dialogue` |
 | Short from the user's own videos and images (1080×1920, 15–180 s) | Studio `/?tool=video`, start from *My own footage* | `episode new --footage` |
 | Shorts found inside a YouTube video (analysis, then Shorts) | Studio `/?tool=video`, start from *A YouTube video* | `episode new --youtube` |
 | Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Studio `/?tool=video`, start from *Text and graphics* | `episode new --film` |
