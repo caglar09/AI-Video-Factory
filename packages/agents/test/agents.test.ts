@@ -350,6 +350,15 @@ describe("görsel denetçiler", () => {
     // Anlatım verilmezse istemde hikâye bölümü de yok.
     const b = await capture((d) => sceneCritic([{ shotId: "sh1", image: img(3), intent: "x" }], [], d));
     expect(b.prompt).toBe("Image 1 = sh1: x\nAnswer all 15 checks for each of the 1 image(s).");
+    // Sahnesi bilinmeyen kare için anlatımın neresinde olunduğu bilinmez: hikâye verilmez.
+    const c = await capture((d) => sceneCritic([{ shotId: "sh1", image: img(3), intent: "x" }], [], d, true, undefined, false, story));
+    expect(c.prompt).toBe(b.prompt);
+  });
+
+  it("kısa videoda kareden önceki sahnelerin hepsi verilir", async () => {
+    const story = [1, 2, 3, 4].map((n) => ({ sceneId: `s${n}`, narration: `bölüm${n}` }));
+    const a = await capture((d) => sceneCritic([{ shotId: "s3-sh1", sceneId: "s3", image: img(3), intent: "x" }], [], d, true, undefined, false, story));
+    expect(a.prompt).toContain('The story as narrated, scene by scene:\ns1: "bölüm1"\ns2: "bölüm2"\ns3: "bölüm3"\nImage 1');
   });
 
   it("uzun videoda anlatım kısaltılır: kurulum (ilk sahne) ve en yeni sahneler kalır", async () => {
