@@ -152,6 +152,7 @@ describe("bank komutu", () => {
     await expect(run({ langVoice: undefined })).rejects.toThrow("--lang-voice");
     await expect(run({ voiceService: undefined })).rejects.toThrow("--voice-service");
     await expect(run({ langVoice: ["abc"] })).rejects.toThrow("--lang-voice");
+    await expect(run({ langVoice: ["tr="] })).rejects.toThrow("--lang-voice");
     await expect(run({ voiceService: "yok:servis" })).rejects.toThrow();
     await expect(bankCommand(deps, "import", file, args)).rejects.toThrow();
     expect(deps.pipeline.importBankCharacter).not.toHaveBeenCalled();

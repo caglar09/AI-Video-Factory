@@ -414,7 +414,6 @@ export const STAGING_RULES = `Staging (code does the physics — do not give pix
 export const WORLD_CAMERA_RULE =
   "- 3D SCENE: every shot is drawn in 3D and the camera always moves a little through the room. Set camera.move to the move that serves the shot: push_in on a key object or a face when a detail or a realisation matters, pull_out to reveal a place or a group after a detail, orbit_left/orbit_right around two people talking or around a machine worth seeing from more than one side, slide_left/slide_right alongside someone walking (their direction) or along a row of things, rise to open on a place, lower to settle on the people. The direction is the camera's own travel. push_in and pull_out follow your zoom: zoomTo above zoomFrom is a push. Vary the move between consecutive shots.";
 
-/** Bir sahnenin tüm çekimlerini kısa vektör tarifleri olarak planlar. */
 /** Diyalog sahnesinin replik listesi; tek anlatıcılı sahnede boş (istem değişmez). */
 function linesBlock(lines: VectorSceneInput["lines"]): string {
   if (!lines) return "";
@@ -422,6 +421,7 @@ function linesBlock(lines: VectorSceneInput["lines"]): string {
   return `\nThis scene is a dialogue, spoken line by line:\n${list}\nPut each line's speaker in the shots that cover it (never more than 3 characters in one shot) and cut between shots at line starts. Do not add "talk" animations: code moves only the current speaker's mouth and turns the others toward them.`;
 }
 
+/** Bir sahnenin tüm çekimlerini kısa vektör tarifleri olarak planlar. */
 export function vectorDirector(
   input: VectorSceneInput,
   style: StyleBibleOut,

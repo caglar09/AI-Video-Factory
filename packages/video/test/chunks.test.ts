@@ -96,6 +96,17 @@ describe("render parçaları: anahtarlar", () => {
     expect((await keysOf({ ...base(), world: true })).every((k, i) => k !== a[i])).toBe(true);
   });
 
+  it("diyalogda konuşanlar her parçanın anahtarına girer; konuşan taşımayan sözlerde anahtar eskisiyle aynı", async () => {
+    const t = base();
+    const a = await keysOf(t);
+    t.speech = t.speech!.map((w) => ({ ...w, speaker: "c1" }));
+    const b = await keysOf(t);
+    expect(b.every((k, i) => k !== a[i])).toBe(true);
+    // Konuşan değişirse, sözü o parçada olmasa da bakış yönü değiştiği için parça yeniden çizilir.
+    t.speech![0]!.speaker = "c2";
+    expect((await keysOf(t)).every((k, i) => k !== b[i])).toBe(true);
+  });
+
   it("çekim değişince kendi parçası ve geçişle üstüne bindiği sonraki parça değişir; ötekiler önbellekten", async () => {
     const a = await keysOf(base());
     const t = base();

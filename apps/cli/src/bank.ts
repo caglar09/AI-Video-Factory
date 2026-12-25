@@ -64,9 +64,9 @@ function readVoices(args: BankArgs, providers: readonly ProviderAdapter[]): Voic
   if (!args.voiceService || !args.langVoice?.length) throw new Error("--voice-service ile en az bir --lang-voice <dil>=<ses kimliği> birlikte verilir");
   const entries = args.langVoice.map((item) => {
     const at = item.indexOf("=");
-    if (at < 1) throw new Error(`--lang-voice <dil>=<ses kimliği> biçiminde olmalı: ${item}`);
+    if (at < 1 || at === item.length - 1) throw new Error(`--lang-voice <dil>=<ses kimliği> biçiminde olmalı: ${item}`);
     const { providerId, voiceId } = readVoiceChoice({ providerId: args.voiceService, voiceId: item.slice(at + 1) }, providers);
-    return [item.slice(0, at), { providerId: providerId!, ...(voiceId ? { voiceId } : {}) }] as const;
+    return [item.slice(0, at), { providerId: providerId!, voiceId: voiceId! }] as const;
   });
   return VoicesByLang.parse(Object.fromEntries(entries));
 }
