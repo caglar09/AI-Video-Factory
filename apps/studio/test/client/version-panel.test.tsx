@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OldRenderPlayer, VersionPanel } from "../../src/app/videos/[id]/version-panel.tsx";
-import { json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
+import { fmtTr, json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
 
 const props = () => ({ data: makeData(makeState()), busy: false, act: okAct(), onWatch: vi.fn(), onWatchVersion: vi.fn(), onListenVoice: vi.fn(), onRestored: vi.fn() });
 
@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("video history", () => {
   it("lists videos and Shorts, watches or downloads the selected render, and supports keyboard tabs", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ versions: [], voices: [], renders: [{ id: "main", kind: "main", at: "today", version: 2 }, { id: "short", kind: "short", at: "today" }] })));
+    vi.stubGlobal("fetch", vi.fn(async () => json({ versions: [], voices: [], renders: [{ id: "main", kind: "main", at: "2026-12-25T08:00:00Z", version: 2, sec: 30 }, { id: "short", kind: "short", at: "today" }] })));
     const onWatch = vi.fn();
     renderIn(<VersionPanel {...props()} onWatch={onWatch} />);
     await act(async () => {});
@@ -18,9 +18,12 @@ describe("video history", () => {
     fireEvent.keyDown(voices, { key: "End" });
     expect(screen.getByRole("tab", { name: tr("video-stops.history.videos") }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByText(tr("video-stops.history.short"))).toBeTruthy();
+    expect(screen.getByText(new RegExp(fmtTr.date("2026-12-25T08:00:00Z")))).toBeTruthy();
+    expect(screen.getByText(/30 sn/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: tr("video-stops.history.watch") })[0]!);
     expect(onWatch).toHaveBeenCalledWith("main");
     expect(screen.getAllByRole("link", { name: tr("video-stops.history.download") })[1]!.getAttribute("href")).toContain("/renders/short?download");
+    expect(screen.getAllByRole("link", { name: tr("video-stops.history.download") })[1]!.hasAttribute("download")).toBe(true);
   });
 
   it("reports a missing file and returns to the current player", () => {
