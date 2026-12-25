@@ -73,6 +73,7 @@ export const PIPELINE_MESSAGES = {
   "log.cached": { tr: ", önbellek", en: ", cached" },
   "log.gate.score": { tr: 'tanınırlık {recognizable}/10 ("{guess}")', en: 'recognizability {recognizable}/10 ("{guess}")' },
   "log.gate.limbs": { tr: "{score}, uzuvlar {limbs}/10", en: "{score}, limbs {limbs}/10" },
+  "log.gate.lowFloor": { tr: "{score}; zemin zemin gibi okunmuyor", en: "{score}; the floor does not read as a floor" },
   "log.gate.lowRecognizable": { tr: "{score}; tanınırlık eşiğin altında (en az {min})", en: "{score}; recognizability is below the bar (at least {min})" },
   "log.gate.lowFidelity": { tr: "{score}; sadakat eşiğin altında (en az {min})", en: "{score}; fidelity is below the bar (at least {min})" },
   "log.gate.lowLimbs": { tr: "{score}; uzuvlar eşiğin altında (en az {min})", en: "{score}; limbs are below the bar (at least {min})" },

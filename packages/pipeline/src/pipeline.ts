@@ -397,7 +397,7 @@ export const joinTexts = (items: Text[], key: "log.join.line" | "log.join.indent
 /** Kapı puanının okunur hali (tanınırlık, varsa gerçeğe sadakat). */
 /** Puanlar ve eşiğin altında kalanların adı: "✗" tek başına hangisinin düşük olduğunu söylemiyordu. */
 const scoreText = (kind: GatedKind, r: { scores: GateScores; guess: string }): Msg => {
-  const { recognizable, fidelity, limbs } = r.scores;
+  const { recognizable, fidelity, limbs, floorReads } = r.scores;
   let score: Msg =
     fidelity !== undefined
       ? msg("log.gate.scoreFidelity", { recognizable, guess: r.guess, fidelity })
@@ -407,6 +407,7 @@ const scoreText = (kind: GatedKind, r: { scores: GateScores; guess: string }): M
   if (recognizable < min) score = msg("log.gate.lowRecognizable", { score, min });
   if (fidelity !== undefined && fidelity < QUALITY_GATE.fidelityMin) score = msg("log.gate.lowFidelity", { score, min: QUALITY_GATE.fidelityMin });
   if (limbsFailed(limbs)) score = msg("log.gate.lowLimbs", { score, min: QUALITY_GATE.limbsMin });
+  if (floorReads === false) score = msg("log.gate.lowFloor", { score });
   return score;
 };
 
@@ -1318,6 +1319,8 @@ export class EpisodePipeline {
         fidelity: references && gate.fidelity !== null && state.input.realism !== false ? gate.fidelity : undefined,
         // Uzuvlar yalnız karakterde puanlanır (iskelette her jestte döner).
         ...(brief.kind === "character" && gate.limbs !== null ? { limbs: gate.limbs } : {}),
+        // Zemin yalnız mekânda sorulur.
+        ...(brief.kind === "background" && typeof gate.floorReads === "boolean" ? { floorReads: gate.floorReads } : {}),
       },
       guess: guess.guess,
       defects: gate.defects,
@@ -1433,6 +1436,7 @@ export class EpisodePipeline {
       recognizable: r.scores.recognizable,
       fidelity: r.scores.fidelity,
       limbs: r.scores.limbs,
+      floorReads: r.scores.floorReads,
       passed: gatePasses(brief.kind, r.scores),
       defects: r.defects,
       attempts,
@@ -1473,7 +1477,7 @@ export class EpisodePipeline {
     // harcamadan kullanılır.
     const previous = state.assetChecks?.[key];
     if (previous?.rejectedKey) {
-      const scores = { recognizable: previous.recognizable, fidelity: state.input.realism === false ? undefined : previous.fidelity, limbs: previous.limbs };
+      const scores = { recognizable: previous.recognizable, fidelity: state.input.realism === false ? undefined : previous.fidelity, limbs: previous.limbs, floorReads: previous.floorReads };
       const svg = await this.deps.store.get(previous.rejectedKey);
       const rejectedMeta = await getJson<VectorAssetMeta>(this.deps.store, `${previous.rejectedKey}.json`);
       if (svg && rejectedMeta && gatePasses(brief.kind, scores)) {
@@ -3121,6 +3125,7 @@ export class EpisodePipeline {
       recognizable: best.res.scores.recognizable,
       fidelity: best.res.scores.fidelity,
       limbs: best.res.scores.limbs,
+      floorReads: best.res.scores.floorReads,
       passed: gatePasses(kind, best.res.scores),
       defects: best.res.defects,
       attempts: draws,

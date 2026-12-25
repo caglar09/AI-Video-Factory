@@ -111,6 +111,7 @@ describe("kadro kartlarının durumu", () => {
     expect(say({ override: { decision: "rejected", at: "t" } })).toBe(tr("cast.reason.rejected"));
     expect(say({ recognizable: 2, guess: "kedi" })).toBe(tr("cast.reason.guess", { guess: "kedi" }));
     expect(say({ limbs: 3 })).toBe(tr("cast.reason.limbs"));
+    expect(say({ floorReads: false, defects: ["upright rugs"] })).toBe(tr("cast.reason.floor"));
     expect(say({ recognizable: 2, defects: ["kulp yok"] })).toBe("kulp yok");
     expect(say({})).toBe(tr("cast.reason.other"));
   });

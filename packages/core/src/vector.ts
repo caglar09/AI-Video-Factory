@@ -118,6 +118,8 @@ export const AssetCheck = z.object({
   fidelity: z.number().optional(),
   /** Karakterde uzuvların puanı (QUALITY_GATE.limbsMin); eski kayıtlarda yok. */
   limbs: z.number().optional(),
+  /** Mekânda zemin zemin gibi okunuyor mu (GateScores.floorReads); eski kayıtlarda yok. */
+  floorReads: z.boolean().optional(),
   passed: z.boolean(),
   defects: z.array(z.string()).default([]),
   attempts: z.number().int().default(1),

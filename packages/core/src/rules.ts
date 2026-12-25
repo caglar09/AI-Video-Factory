@@ -148,6 +148,11 @@ export interface GateScores {
   fidelity?: number;
   /** Yalnız karakterde: uzuvlar (eski kayıtlarda yok). */
   limbs?: number;
+  /**
+   * Yalnız mekânda: zemin, üstünde durulabilen bir zemin gibi okunuyor mu (25 Ara: camide dik duran seccade panelleri
+   * kusur olarak yazıldı ama 7 tanınırlıkla geçti). Eski kayıtlarda ve zeminsiz yerde yok.
+   */
+  floorReads?: boolean;
 }
 
 /** Kapı kararı: tanınırlık eşiği, (referans varsa) sadakat eşiği ve (karakterde) uzuv eşiği birlikte sağlanmalı. */
@@ -156,7 +161,7 @@ export const limbsFailed = (limbs: number | undefined): boolean => limbs !== und
 
 export function gatePasses(kind: GatedKind, s: GateScores): boolean {
   if (s.recognizable < QUALITY_GATE.recognizableMin[kind]) return false;
-  if (limbsFailed(s.limbs)) return false;
+  if (limbsFailed(s.limbs) || s.floorReads === false) return false;
   return s.fidelity === undefined || s.fidelity >= QUALITY_GATE.fidelityMin;
 }
 

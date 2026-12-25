@@ -414,6 +414,10 @@ export const AssetGateOut = z.object({
     .max(10)
     .nullable()
     .describe("Characters only, null for props and places: will the arms, hands and legs look like natural human limbs when the puppet bends and swings them in animation? 10 = tapered, continuous limbs with rounded joints and readable hands with a thumb; ≤6 = limbs like separate tubes or stacked segments, a thick band or gap at the elbow or knee, mitten or blob hands, stumps, wrong length or thickness, or dark stains, patches or marks on the arms, hands or legs that read as wounds"),
+  floorReads: z
+    .boolean()
+    .nullable()
+    .describe("Places only: does the ground read as a flat floor one can stand on? false only when rugs, mats or other floor shapes stand upright like a row of panels, doors or banners, or the bottom band reads as a counter. A floor drawn front-on without perspective (plain bands, planks, tiles, brick or paving rows) is true. null for characters and objects, and for a place without a floor (open sky, space)"),
   defects: z
     .array(z.string())
     .max(6)
@@ -462,7 +466,7 @@ export function assetGate(
     input.kind === "character"
       ? "a person (puppet character); check a believable human figure: one head, two arms, two legs, hands at the ends of arms, face features in place, nothing floating or detached. Its arms, forearms, hands and legs are rotated at the shoulders, elbows, wrists, hips and knees in every gesture, so judge them strictly (limbs): what looks acceptable in a still pose looks broken when it moves"
       : input.kind === "background"
-        ? "an intentionally EMPTY room shell or place backdrop (furniture is added separately, so emptiness is fine); check that the space reads as the intended kind of place, shapes are coherent and nothing is broken or garbled; a road, railway, runway, river or path must run across the frame from side to side: one receding toward the horizon or a vanishing point is a defect (side-view vehicles look parked across it); in a room, rain, snow or dots scattered over the walls and floor instead of only inside the windows is a defect"
+        ? "an intentionally EMPTY room shell or place backdrop (furniture is added separately, so emptiness is fine); check that the space reads as the intended kind of place, shapes are coherent and nothing is broken or garbled; a road, railway, runway, river or path must run across the frame from side to side: one receding toward the horizon or a vanishing point is a defect (side-view vehicles look parked across it); in a room, rain, snow or dots scattered over the walls and floor instead of only inside the windows is a defect; the floor must read as a floor one can stand on: a rug or mat lies flat on it, seen flattened and much wider than tall; rugs or floor shapes standing upright like a row of panels, doors or banners, or a bottom band that reads as a counter, is a defect and floorReads false; a floor drawn front-on without perspective, as plain bands, planks, tiles or paving rows, is normal in this flat style and reads fine (true)"
         : "an object, animal or vehicle; check it has the correct parts in the correct number and arrangement (legs, wheels, handles…) and a silhouette that reads at a glance";
   return runStructured(
     {

@@ -3,6 +3,7 @@ import { AssetPlan } from "@ys/core";
 import {
   AgentError,
   ViewGateOut,
+  AssetGateOut,
   artDirector,
   assetGate,
   assetGuess,
@@ -530,6 +531,8 @@ describe("görsel denetçiler", () => {
     // 5 Kas, Amazon: ufka uzanan çöl yolunda yandan çizilmiş araba yolu enlemesine kesip park etmiş gibi duruyordu.
     expect(b.system).toContain("one receding toward the horizon or a vanishing point is a defect");
     expect(b.system).toContain("rain, snow or dots scattered over the walls and floor instead of only inside the windows is a defect");
+    expect(b.system).toContain("floorReads false");
+    expect(AssetGateOut.safeParse({ recognizable: 8, fidelity: null, limbs: null, defects: [] }).success).toBe(false);
   });
 
   it("photo kapısı referans kartıyla gerçekçi karakter benzerliğini değerlendirir", async () => {
@@ -551,7 +554,7 @@ describe("görsel denetçiler", () => {
     expect(withoutRefs.prompt).not.toContain("Intended view");
     const vector = await capture((d) => assetGate({ kind: "character", name: "Billy", description: "rider", guess, drawing: img(2), view: "rear view" }, d));
     expect(vector.prompt).not.toContain("Intended view");
-    expect(ViewGateOut.parse({ recognizable: 8, fidelity: null, limbs: null, defects: [] }).issues).toEqual([]);
+    expect(ViewGateOut.parse({ recognizable: 8, fidelity: null, limbs: null, floorReads: null, defects: [] }).issues).toEqual([]);
   });
 
   it("prop fiziği ajanı adı ve tarifi gönderir", async () => {
@@ -577,6 +580,7 @@ describe("vektör ajanları", () => {
     expect(a.system).toContain("The 1 attached image(s) are real references");
     expect(a.system).toContain("runs straight across the frame from left to right on the ground, never toward the horizon");
     expect(a.system).toContain("Weather seen from an interior (rain, snow) stays inside the window panes");
+    expect(a.system).toContain("A rug, carpet or mat lies flat on the ground");
     expect(a.prompt).toBe("Location: Station\nwooden");
     expect(a.images).toEqual(["Bw=="]);
     const b = await capture((d) => assetPlanner({ kind: "prop", name: "Saddle", description: "leather" }, style, d));
