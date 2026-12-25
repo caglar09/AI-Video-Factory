@@ -410,6 +410,14 @@ describe("kurgu ve filmde hazır ses", () => {
     return id;
   }
 
+  it("yazı tipi seçimi ses değişiminde kalır", async () => {
+    const h = harness();
+    const id = await footageLike(h);
+    const fonts = { reason: { heading: "h", body: "b" }, captionLook: "bold" as const };
+    await repoOf(h).update(id, (s) => { s.fonts = fonts; });
+    expect((await useVoice(deps(h), id, 1)).timeline!.fonts).toEqual(fonts);
+  });
+
   it("aynı kurguda o sesin taslağı aynen döner; kurgu değiştiyse eskidi sayılır", async () => {
     const h = harness();
     const id = await footageLike(h);

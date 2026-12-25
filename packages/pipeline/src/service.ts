@@ -47,6 +47,7 @@ import {
   setArchiveShot,
   setShotImage,
   setCaptions,
+  setFonts,
   setMotion,
   setMusic,
   setRealism,
@@ -93,7 +94,7 @@ import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
 import { loadShotImage, readSceneImages } from "./scene-images.ts";
 import { readMotionBrief } from "./shot-motion.ts";
-import { readFontChoice } from "./font-planning.ts";
+import { changeFonts, readFontChoice } from "./font-planning.ts";
 import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
 import {
   draftBelow,
@@ -1186,6 +1187,7 @@ export type EpisodeAction =
   | { type: "reject-asset"; key: string; note?: string }
   | { type: "set-realism"; enabled: boolean }
   | { type: "set-captions"; enabled: boolean }
+  | { type: "set-fonts"; fontChoice?: unknown }
   | { type: "set-sfx"; enabled: boolean }
   | { type: "set-world"; enabled: boolean }
   | { type: "set-music"; enabled: boolean }
@@ -1452,6 +1454,21 @@ export async function dispatchEpisodeAction(
     case "set-captions":
       await episodes.update(id, (s) => setCaptions(s, action.enabled === true));
       break;
+    case "set-fonts": {
+      const choice = readFontChoice(action.fontChoice);
+      const release = await acquireLock(deps.store, id);
+      try {
+        const s = await episodes.load(id);
+        const fonts = await changeFonts(deps.store, s.input.lang, choice, s.fonts);
+        if (fonts) {
+          setFonts(s, choice, fonts);
+          await episodes.save(s);
+        }
+      } finally {
+        await release();
+      }
+      break;
+    }
     case "set-sfx":
       await episodes.update(id, (s) => setSfx(s, action.enabled === true));
       break;

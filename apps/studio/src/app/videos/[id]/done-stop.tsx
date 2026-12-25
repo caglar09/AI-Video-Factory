@@ -5,10 +5,12 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { fontChoiceOf, videoFonts, type FontValue } from "../../../lib/font-choice";
 import { resultHref, toolHref, videoHref } from "../../../lib/routes";
 import type { EpisodeResponse } from "../../../lib/types";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
+import { YaziTipiSatiri } from "../../../ui/kit/font-picker";
 import { grabFrame, saveFrame } from "../../../ui/kit/frame-grab";
 import { Anahtar } from "../../../ui/kit/switch";
 import { useI18n } from "../../locale-provider";
@@ -304,15 +306,22 @@ function Changes({ data, busy, act }: { data: EpisodeResponse; busy: boolean; ac
   const settings: Setting[] = vector ? ["captions", "music", "sfx", "world"] : ["captions", "music"];
   const [draft, setDraft] = useState<Partial<Record<Setting, boolean>>>({});
   const [applying, setApplying] = useState(false);
+  const [fontDraft, setFontDraft] = useState<FontValue>();
+  const fonts = videoFonts(state.fonts);
+  // Seçilen değer şimdikiyle aynıysa (ya da uygulandıysa) taslak sayılmaz.
+  const newFonts = fontDraft && JSON.stringify(fontChoiceOf(fontDraft)) !== JSON.stringify(fontChoiceOf(fonts.value)) ? fontDraft : undefined;
   const changed = settings.filter((key) => draft[key] !== undefined && draft[key] !== current[key]);
   const minutes = remakeMinutes(state, changed.some((key) => key !== "captions"));
   const apply = async () => {
     setApplying(true);
+    // Yazı tipi önce: indirilemiyorsa hiçbir ayar değişmeden durulur.
+    if (newFonts && !(await act({ type: "set-fonts", fontChoice: fontChoiceOf(newFonts) }))) { setApplying(false); return; }
     for (const key of changed) {
       if (!(await act({ type: ACTIONS[key], enabled: draft[key] }))) { setApplying(false); return; }
     }
     await act({ type: "resume" });
     setDraft({});
+    setFontDraft(undefined);
     setApplying(false);
   };
 
@@ -333,8 +342,9 @@ function Changes({ data, busy, act }: { data: EpisodeResponse; busy: boolean; ac
           <Anahtar key={key} label={t(`done.${key}`)} checked={draft[key] ?? current[key]} disabled={busy || applying} onChange={(value) => setDraft((old) => ({ ...old, [key]: value }))} />
         ))}
       </div>
+      <YaziTipiSatiri {...(newFonts ? { value: newFonts } : fonts)} lang={state.input.lang} disabled={busy || applying} onChange={setFontDraft} />
       <p className="text-[12px]/[17px] text-kit-soft">{t(changed.includes("world") ? "done.worldHint" : "done.changesHint")}</p>
-      {changed.length > 0 && (
+      {(changed.length > 0 || newFonts) && (
         <Dugme look="primary" full busy={applying} disabled={busy} onClick={() => void apply()}>
           {minutes ? t("done.applyTime", { n: minutes }) : t("done.apply")}
         </Dugme>

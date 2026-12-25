@@ -129,6 +129,21 @@ describe("PreviewStop: oynatıcı, şerit ve liste", () => {
     expect((await player.loaded[0]!.loader()).default).toBe("oynatici");
   });
 
+  it("yazı tipini gerekçesiyle gösterir; değişiklik hemen gönderilir ve oynatıcı taslağı yeniden ister", async () => {
+    api(() => view(), { "/api/fonts": () => json({ fonts: [] }) });
+    const face = { id: "lora", family: "Lora", version: "5.0.0", weight: 700, generic: "serif" as const, em: 0.5, files: { latin: "a", "latin-ext": "b" } };
+    const fonts = { body: face, reason: { heading: "Varsayılan.", body: "Konuya uyuyor." }, captionLook: "plain" as const };
+    const { act } = await show({ data: makeData(videoState({ fonts })) });
+    const row = document.querySelector("[data-part=yazi-satiri]")!;
+    expect(row.textContent).toContain("Altyazı: Lora");
+    expect(row.textContent).toContain("Neden: Konuya uyuyor.");
+    expect(props().version).toBe('t1 {"heading":"","body":"lora","captionLook":"plain"}');
+    await click(button(tr("fonts.change.label")));
+    await click(screen.getByRole("radio", { name: tr("fonts.look.bold") }));
+    await click(button(tr("fonts.use")));
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: "set-fonts", fontChoice: { body: "lora", captionLook: "bold" } });
+  });
+
   it("yeni taslak çıkmadıysa saklanan taslağı oynatır ve onayı kapalı tutar", async () => {
     api(() => view());
     await show({ data: makeData(videoState({ done: { concept: "t" } as EpisodeState["done"], keptDraft: { at: "once" } })) });

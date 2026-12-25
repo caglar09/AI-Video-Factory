@@ -63,6 +63,34 @@ async function usableStored(store: AssetStore, face: ResolvedFont | undefined, s
   } catch { return undefined; }
 }
 
+/**
+ * Önizleme ve Bitti'deki değişiklik: seçim yazıldığı gibi uygulanır (boş rol stilin varsayılanına döner). Aynı kalan yüz
+ * gerekçesiyle durur; inmeyen yüz hiçbir şeyi değiştirmez. Dönüş undefined ise değişecek bir şey yoktur.
+ */
+export async function changeFonts(store: AssetStore, lang: string, choice: FontChoice | undefined, current: ResolvedTypography | undefined, fetcher?: typeof fetch): Promise<ResolvedTypography | undefined> {
+  const sample = fontLanguageSample(lang);
+  const tr = /^tr(?:-|$)/i.test(lang);
+  const fallback = tr ? "Stilin varsayılan yazı tipi kullanılıyor." : "The style's default font is used.";
+  const manual = tr ? "Yazı tipini siz seçtiniz." : "You chose this font.";
+  const captionLook = choice?.captionLook ?? current?.captionLook ?? "plain";
+  async function role(name: "heading" | "body"): Promise<{ face?: ResolvedFont; reason: string }> {
+    const id = choice?.[name];
+    const held = current?.[name];
+    if (!id) return { reason: current && !held ? current.reason[name] : fallback };
+    const font = FONT_CATALOGUE.find((f) => f.id === id);
+    const weight = font && sample ? fontWeightFor(font, name, captionLook) : undefined;
+    if (held && held.id === id && (weight === undefined ? name === "heading" || captionLook === "plain" : weight === held.weight)) return { face: held, reason: current!.reason[name] };
+    const face = weight ? await resolveFont(store, [id], weight, lang, sample, fetcher) : undefined;
+    if (!face) throw new LocalizedError(msg("api.fonts.unavailable"));
+    return { face, reason: held?.id === id ? current!.reason[name] : manual };
+  }
+  const [heading, body] = await Promise.all([role("heading"), role("body")]);
+  const unchanged = captionLook === (current?.captionLook ?? "plain")
+    && (["heading", "body"] as const).every((name) => (name === "heading" ? heading : body).face === current?.[name]);
+  if (unchanged) return undefined;
+  return { ...(heading.face ? { heading: heading.face } : {}), ...(body.face ? { body: body.face } : {}), reason: { heading: heading.reason, body: body.reason }, captionLook };
+}
+
 /** Seçim önceliği: kullanıcı, seri, mevcut stil ajanı, eski stil çifti. */
 export async function planFonts(store: AssetStore, lang: string, choice?: FontChoice, inherited?: ResolvedTypography, suggested?: StylePickOut["fonts"], fetcher?: typeof fetch): Promise<ResolvedTypography | undefined> {
   if (!choice && !inherited && !suggested) return undefined;

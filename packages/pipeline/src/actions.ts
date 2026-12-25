@@ -1,3 +1,4 @@
+import type { FontChoice, ResolvedTypography } from "@ys/core/typography";
 import { createHash } from "node:crypto";
 import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
@@ -857,6 +858,20 @@ export function setRealism(state: EpisodeState, enabled: boolean): void {
 export function setCaptions(state: EpisodeState, enabled: boolean): void {
   if ((state.input.captions !== false) === enabled) return;
   state.input.captions = enabled;
+  keepPreview(state);
+  delete state.done.render;
+  delete state.done.short;
+}
+
+/**
+ * Yazı tipini ya da altyazı görünümünü değiştirir: ses, çizimler ve zamanlar durur; zaman çizelgesine yeni yüzler yazılır,
+ * render edilmişse render ve Short yeniden açılır (altyazı anahtarı gibi). `choice` yazı tipi seçimi olarak saklanır.
+ */
+export function setFonts(state: EpisodeState, choice: FontChoice | undefined, fonts: ResolvedTypography): void {
+  if (choice) state.input.fontChoice = choice;
+  else delete state.input.fontChoice;
+  state.fonts = fonts;
+  if (state.timeline) state.timeline.fonts = fonts;
   keepPreview(state);
   delete state.done.render;
   delete state.done.short;

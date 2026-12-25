@@ -2,14 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../app/locale-provider";
+import type { FontValue } from "../../lib/font-choice";
 import type { MessageKey } from "../../lib/i18n";
 import { Dugme } from "./button";
 import { Secenek } from "./choice-group";
 import { Pencere } from "./dialog";
 import { foldText } from "./style-picker";
 
-/** Seçicinin değeri: "" = otomatik. */
-export interface FontValue { heading: string; body: string; captionLook: "" | "plain" | "bold" }
+export type { FontValue };
 export interface CatalogueItem { id: string; family: string; category: string; bold: boolean }
 type Slot = "heading" | "body";
 

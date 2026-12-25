@@ -1,3 +1,4 @@
+import { fontChoiceOf } from "../../lib/font-choice";
 import type { AgentRole, ModelChoice } from "@ys/core";
 import { inputForLook, KEY_MOMENTS_RATIO, LOOK_MODES, lookOf, styleForLook, type VideoLook } from "@ys/core/look";
 import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
@@ -173,11 +174,7 @@ function topicBody(values: VideoValues, characters: readonly StudioCharacter[]) 
 
 /** Yazı tipi alanları yalnız seçilince gider: seçim yoksa gövde eskisiyle aynıdır. */
 function fontBody(values: VideoValues) {
-  const choice = {
-    ...(values.headingFont ? { heading: values.headingFont } : {}),
-    ...(values.bodyFont ? { body: values.bodyFont } : {}),
-    ...(values.captionLook ? { captionLook: values.captionLook } : {}),
-  };
+  const choice = fontChoiceOf({ heading: values.headingFont, body: values.bodyFont, captionLook: values.captionLook });
   return Object.keys(choice).length ? { fontChoice: choice } : {};
 }
 

@@ -7,7 +7,7 @@ vi.mock("../src/font-resolver.ts", async (original) => {
   return { ...actual, resolveFont: vi.fn() };
 });
 vi.mock("@ys/core/woff-glyphs", () => ({ woffMetrics: vi.fn(() => ({ weight: 700, em: 0.5 })), missingWoffGlyphs: vi.fn(() => []) }));
-import { planFonts, fontLanguageSample, PLANNER_FONTS, readFontChoice } from "../src/font-planning.ts";
+import { changeFonts, planFonts, fontLanguageSample, PLANNER_FONTS, readFontChoice } from "../src/font-planning.ts";
 import { resolveFont } from "../src/font-resolver.ts";
 import { missingWoffGlyphs, woffMetrics } from "@ys/core/woff-glyphs";
 
@@ -60,6 +60,45 @@ describe("font planning", () => {
     expect((await planFonts(store, "tr", undefined, inherited))?.heading).toBeUndefined();
     vi.mocked(store.get).mockRejectedValueOnce(new Error("read"));
     expect((await planFonts(store, "tr", undefined, inherited))?.heading).toBeUndefined();
+  });
+});
+
+describe("önizleme ve bitti'de yazı tipi değişikliği", () => {
+  /** Düz altyazılı videonun gerçek hâli: altyazı yüzü 600 ağırlığındadır. */
+  const small = { ...face, weight: 600 };
+  const planned: ResolvedTypography = { ...inherited, body: small };
+  it("aynı seçim değişiklik değildir", async () => {
+    expect(await changeFonts(store, "tr", undefined, undefined)).toBeUndefined();
+    expect(await changeFonts(store, "tr", { captionLook: "plain" }, undefined)).toBeUndefined();
+    expect(await changeFonts(store, "tr", { heading: face.id, body: face.id, captionLook: "plain" }, planned)).toBeUndefined();
+    // Kalın altyazıda başlık yüzünün kalın ağırlığı yoksa (katalogdan düşmüş yüz) eldeki başlık durur.
+    const gone = { ...planned, heading: { ...face, id: "yok" }, body: undefined };
+    expect(await changeFonts(store, "tr", { heading: "yok" }, gone)).toBeUndefined();
+    expect(resolveFont).not.toHaveBeenCalled();
+  });
+
+  it("yeni yüzü indirir, boş rolü stilin varsayılanına döndürür ve kalan gerekçeyi korur", async () => {
+    const lora = { ...face, id: "lora", family: "Lora" };
+    vi.mocked(resolveFont).mockResolvedValue(lora);
+    expect(await changeFonts(store, "tr", { heading: "lora", body: face.id }, planned)).toEqual({ heading: lora, body: small, reason: { heading: "Yazı tipini siz seçtiniz.", body: "B" }, captionLook: "plain" });
+    expect(await changeFonts(store, "en", { heading: face.id }, planned)).toEqual({ heading: face, reason: { heading: "H", body: "The style's default font is used." }, captionLook: "plain" });
+    // Görünüm değişir, yüz yoktur: önceki "varsayılan" gerekçesi durur.
+    expect(await changeFonts(store, "tr", { captionLook: "bold" }, { reason: { heading: "h0", body: "b0" }, captionLook: "plain" })).toEqual({ reason: { heading: "h0", body: "b0" }, captionLook: "bold" });
+    expect((await changeFonts(store, "en", { body: "lora" }, undefined))?.reason).toEqual({ heading: "The style's default font is used.", body: "You chose this font." });
+  });
+
+  it("kalın altyazı aynı yüzün kalın ağırlığını indirir, gerekçe durur", async () => {
+    const changed = await changeFonts(store, "tr", { heading: face.id, body: face.id, captionLook: "bold" }, planned);
+    expect(changed).toEqual({ heading: face, body: face, reason: { heading: "H", body: "B" }, captionLook: "bold" });
+    expect(vi.mocked(resolveFont).mock.calls[0]![2]).toBe(700);
+  });
+
+  it("inmeyen, kalın ağırlığı olmayan ya da bu dile uymayan yüz reddedilir", async () => {
+    vi.mocked(resolveFont).mockResolvedValue(undefined);
+    await expect(changeFonts(store, "tr", { heading: "lora" }, planned)).rejects.toThrow("Bu yazı tipi bu dil için kullanılamıyor");
+    await expect(changeFonts(store, "tr", { body: "abeezee", captionLook: "bold" }, undefined)).rejects.toThrow("kullanılamıyor");
+    await expect(changeFonts(store, "zz", { heading: "lora" }, undefined)).rejects.toThrow("kullanılamıyor");
+    await expect(changeFonts(store, "tr", { heading: "yok" }, undefined)).rejects.toThrow("kullanılamıyor");
   });
 });
 

@@ -5,11 +5,13 @@ import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { approved } from "../../../lib/gates";
 import { spentText, unpricedRows } from "../../../lib/limit";
+import { fontChoiceOf, videoFonts } from "../../../lib/font-choice";
 import { issueShot } from "../../../lib/review";
 import type { EpisodeResponse } from "../../../lib/types";
 import { Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
+import { YaziTipiSatiri } from "../../../ui/kit/font-picker";
 import { UyariSimgesi } from "../../../ui/kit/icons";
 import { useI18n } from "../../locale-provider";
 import { frameFor } from "../../../lib/footage-plan";
@@ -329,7 +331,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           <Kart><p>{t("preview.costWait")}</p></Kart>
         ) : state.done.timeline ? (
           <div data-part="oynatici">
-            <TimelinePlayer id={id} shot={seek.shot} seconds={seek.seconds} seek={seek.seq} version={state.done.timeline} onDuration={setDuration} onShot={follow}>
+            <TimelinePlayer id={id} shot={seek.shot} seconds={seek.seconds} seek={seek.seq} version={state.fonts ? `${state.done.timeline} ${JSON.stringify(videoFonts(state.fonts).value)}` : state.done.timeline} onDuration={setDuration} onShot={follow}>
               {({ words, ms, pause }) => <AltyaziKelimeleri data={data} words={words} ms={ms} pause={pause} busy={busy} act={act} finished={Boolean(state.done.render)} projectId={projectId} />}
             </TimelinePlayer>
           </div>
@@ -358,6 +360,9 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           {pending.length > 0 && <p className="text-kit-small text-kit-soft">{t("preview.pending", { scenes: pending.map(sceneNumber).join(", ") })}</p>}
           {note}
         </Kart>
+        {state.done.timeline && (
+          <YaziTipiSatiri {...videoFonts(state.fonts)} lang={state.input.lang} disabled={busy} onChange={(value) => void act({ type: "set-fonts", fontChoice: fontChoiceOf(value) })} />
+        )}
         {approval}
       </aside>
       {picture && current && (
