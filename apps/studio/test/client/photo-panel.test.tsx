@@ -183,7 +183,31 @@ describe("Fotoğraf paneli", () => {
     expect(localStorage.getItem("ys.draft.photo.none")).toContain("Gökyüzü");
   });
 
-  it("sunucu hatası tek cümle ve 'Tekrar dene'; tekrar her tıkta bir iş açar; istek hatası düğmesiz kalır", async () => {
+  it("yanıtı alınamayan gönderimin tekrarı aynı istek kimliğiyle gider; girdi değişince ya da iş açılınca yenisi verilir", async () => {
+    works = [new Error("ağ yok"), { status: 500, body: {} }, { status: 409, body: { error: "Meşgul" } }, { body: { work: { id: "w1", projectId: "p1" } } }, new Error("ağ yok"), new Error("ağ yok")];
+    panel();
+    const ids = () => api.mock.calls.filter(([url, init]) => String(url).endsWith("/works") && init?.method === "POST").map(([, init]) => JSON.parse(String(init.body)).request as string);
+    const submit = () => act(async () => fireEvent.click(document.querySelector("[data-part=ana-dugme]") ?? button("Fotoğrafı üret")));
+    fireEvent.change(prompt(), { target: { value: "Demlik" } });
+    await submit();
+    await act(async () => fireEvent.click(button("Tekrar dene")));
+    await act(async () => fireEvent.click(button("Tekrar dene")));
+    await submit();
+    await waitFor(() => expect(ids()).toHaveLength(4));
+    expect(ids()[0]).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+    expect(new Set(ids()).size).toBe(1);
+    // İş açıldı: aynı girdiyle yeni tık yeni gönderimdir.
+    await submit();
+    await waitFor(() => expect(ids()).toHaveLength(5));
+    expect(ids()[4]).not.toBe(ids()[0]);
+    // Sonuç yine belirsiz ama girdi değişti: yeni kimlik.
+    fireEvent.change(prompt(), { target: { value: "Fincan" } });
+    await submit();
+    await waitFor(() => expect(ids()).toHaveLength(6));
+    expect(ids()[5]).not.toBe(ids()[4]);
+  });
+
+  it("sunucu hatası tek cümle ve 'Tekrar dene'; tekrar her tıkta bir istek gönderir; istek hatası düğmesiz kalır", async () => {
     works = [{ status: 503, body: { error: "fal servisine bağlanılamadı" } }, { status: 503, body: {} }, new Error("ağ yok"), { body: { work: { id: "w2", projectId: "p1" } } }];
     const onStarted = vi.fn();
     panel({ onStarted });

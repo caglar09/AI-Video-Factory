@@ -179,7 +179,8 @@ export class ProjectRepo {
     return projects.filter((project): project is Project => project !== null).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async createWork(projectId: string, kind: WorkKindId, input: Record<string, unknown> = {}): Promise<WorkState> {
+  /** `id` verilirse (gönderim kimliğinden türetilen) kayıt yalnız yoksa yazılır: aynı kimlikle ikinci iş açılamaz. */
+  async createWork(projectId: string, kind: WorkKindId, input: Record<string, unknown> = {}, id?: string): Promise<WorkState> {
     validateId(projectId);
     if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
     // Sistem projesi ilk projesiz üretimde açılır (API, CLI ve MCP aynı yoldan geçer).
@@ -198,8 +199,13 @@ export class ProjectRepo {
     }
     // Yeni işin istem kuralı burada sabitlenir (istemciden gelen değer geçmez); eski işler alanı taşımaz.
     if (kind === "character" || kind === "game-asset") input = { ...input, plainGround: true };
-    const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
-    await putJson(this.store, workKey(projectId, work.id), work);
+    const work: WorkState = { id: id ?? randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
+    if (id === undefined) await putJson(this.store, workKey(projectId, work.id), work);
+    else {
+      if (!this.store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
+      const bytes = new TextEncoder().encode(JSON.stringify(work));
+      if (!await this.store.compareAndSwap(workKey(projectId, id), null, bytes, "application/json")) throw new LocalizedError(msg("api.busy"));
+    }
     return work;
   }
 

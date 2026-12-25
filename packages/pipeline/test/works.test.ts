@@ -105,6 +105,18 @@ describe("ProjectRepo", () => {
     expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
   });
 
+  it("kimliği verilen iş yalnız yoksa yazılır; karşılaştırmalı yazamayan depo reddeder", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s as unknown as AssetStore);
+    const project = await repo.create("Kimlik");
+    const first = await repo.createWork(project.id, "photo", { prompt: "ilk" }, "ayni-is");
+    await expect(repo.createWork(project.id, "photo", { prompt: "ikinci" }, "ayni-is")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    expect(await repo.getWork(project.id, first.id)).toMatchObject({ input: { prompt: "ilk" } });
+    (s as { compareAndSwap?: unknown }).compareAndSwap = undefined;
+    await expect(repo.createWork(project.id, "photo", {}, "baska-is")).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
+    expect(await repo.getWork(project.id, "baska-is")).toBeNull();
+  });
+
   it("does not create work for a missing project", async () => {
     const s = store();
     await expect(new ProjectRepo(s).createWork("missing", "photo")).rejects.toThrow("Proje bulunamadı");

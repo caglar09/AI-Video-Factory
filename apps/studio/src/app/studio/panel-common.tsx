@@ -1,12 +1,13 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { Billing } from "@ys/core";
 import type { Translate } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
 import { limitOf } from "../../lib/limit";
 import type { Estimate } from "../../ui/kit/cost-line";
 import { LimitNote } from "../../ui/limit-note";
+import type { StartedWork } from "./photo-panel";
 import type { StudioCharacter } from "./types";
 import { useQuote } from "./use-quote";
 
@@ -35,6 +36,23 @@ export interface Sent<T> { ok: boolean; status: number; body: T & { error?: stri
 export async function postJson<T>(url: string, body: unknown): Promise<Sent<T>> {
   const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return { ok: response.ok, status: response.status, body: (await response.json().catch(() => ({}))) as T & { error?: string } };
+}
+
+/**
+ * Yeni iş isteği: her kullanıcı gönderiminin bir kimliği vardır. İş açıldığı bilinmeden (yanıt kaybı, hata) aynı
+ * gövdenin tekrarı aynı kimlikle gider ve sunucu ikinci iş açmaz; gövde değişince ya da iş açılınca kimlik yenilenir.
+ */
+export function useWorkRequest() {
+  const pending = useRef<{ key: string; id: string }>(undefined);
+  return async (project: string | undefined, body: { kind?: string; input: unknown }) => {
+    const url = `/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`;
+    const key = JSON.stringify([url, body]);
+    // `crypto.randomUUID` yalnız güvenli bağlamda vardır; Stüdyo ağdaki bir adla http'den de açılabilir.
+    if (pending.current?.key !== key) pending.current = { key, id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}` };
+    const sent = await postJson<{ work?: StartedWork }>(url, { ...body, request: pending.current.id });
+    if (sent.ok && sent.body.work) pending.current = undefined;
+    return sent;
+  };
 }
 
 interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean; drawingUnused?: boolean; tooManyRefs?: { needed: number; max?: number } }

@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ input?: unknown; workId?: unknown; kind?: unknown; budgetUsd?: unknown; retryItems?: unknown }>(req);
+    const body = await readJson<{ input?: unknown; workId?: unknown; kind?: unknown; budgetUsd?: unknown; retryItems?: unknown; request?: unknown }>(req);
     const result = await createOrResumeProjectWork(
       {
         store: store(),
