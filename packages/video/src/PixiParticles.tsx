@@ -6,7 +6,12 @@ import { drawShapes, particleFrame, type EffectLayout, type ParticleKind, type P
 /**
  * Parçacıklı atmosferi PixiJS (WebGL) ile çizer. Pixi'nin kendi saati kapalıdır: her Remotion karesinde sahne
  * `particleFrame`'den yeniden çizilir ve elle render edilir, kare yalnız zamana bağlıdır. Pixi hazırlanana kadar render
- * bekletilir; WebGL açılamazsa katman boş kalır (atmosfer yüzünden bölüm render'ı düşmesin).
+ * bekletilir; WebGL açılamazsa ya da bağlam kaybolursa katman boş ve saydam kalır (atmosfer yüzünden bölüm render'ı
+ * düşmesin, sahne de örtülmesin).
+ *
+ * Her uygulama kendi tuvalini açar: Pixi'nin destroy() çağrısı tuvalin WebGL bağlamını düşürür (loseContext). Tuval ortak
+ * olunca, efekt iki kez çalıştığında (geliştirme kipi) ilk uygulamanın yok edilmesi ikincinin bağlamını da düşürüyordu;
+ * bağlamı kayıp tuval Stüdyo oynatıcısında arka planı örtüyordu.
  */
 export function PixiParticles({ kind, seed, size, time, tint, layout }: { kind: ParticleKind; seed: string; size?: readonly [number, number]; time?: number; tint?: number; layout?: EffectLayout }) {
   const frame = useCurrentFrame();
@@ -14,17 +19,24 @@ export function PixiParticles({ kind, seed, size, time, tint, layout }: { kind: 
   const { fps } = config;
   // Vektör sahnede katman 1920×1080 sahne tuvalinin içindedir (dikey videoda da): parçacıklar o boyda hesaplanır.
   const [width, height] = size ?? [config.width, config.height];
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState<{ app: Application; pen: Graphics }>();
   const [handle] = useState(() => delayRender(`pixi ${kind}`));
 
   useEffect(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.style.cssText = "position: absolute; inset: 0; width: 100%; height: 100%";
+    canvas.addEventListener("webglcontextlost", () => (canvas.style.visibility = "hidden"));
+    canvas.addEventListener("webglcontextrestored", () => (canvas.style.visibility = ""));
+    box.current!.append(canvas);
     const app = new Application();
     let live = true;
     let started = false;
     app
       .init({
-        canvas: canvas.current!,
+        canvas,
         width,
         height,
         backgroundAlpha: 0,
@@ -50,6 +62,9 @@ export function PixiParticles({ kind, seed, size, time, tint, layout }: { kind: 
       );
     return () => {
       live = false;
+      canvas.remove();
+      // Yok edilen uygulamaya yeniden çizilmesin (efekt yeniden çalışırken durum korunur).
+      setReady(undefined);
       if (started) app.destroy();
     };
   }, [width, height, handle]);
@@ -63,5 +78,5 @@ export function PixiParticles({ kind, seed, size, time, tint, layout }: { kind: 
     continueRender(handle);
   }, [ready, kind, seed, frame, fps, width, height, handle, time, tint, layout]);
 
-  return <canvas ref={canvas} width={width} height={height} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} />;
+  return <div ref={box} style={{ position: "absolute", inset: 0 }} />;
 }
