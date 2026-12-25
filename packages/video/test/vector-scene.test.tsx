@@ -180,7 +180,7 @@ interface Opts {
   width?: number;
   height?: number;
   shotId?: string;
-  speech?: { text: string; startMs: number; endMs: number }[];
+  speech?: { text: string; startMs: number; endMs: number; speaker?: string }[];
   ambience?: string;
   insets?: boolean;
   overlay?: string;
@@ -4084,5 +4084,64 @@ describe("vektör sahne: klavyedeki eller", () => {
     expect(keysOver(spec, [pl(1, 400, 0), pl(2, 960, -5), pl(4, 400, 5, 2)], safe).size).toBe(0);
     expect(keysOver(spec, [pl(0, 960, 0), pl(2, 960, -5), pl(3, 960, -1, 2)], safe).size).toBe(0);
     expect(keysOver(spec, [pl(0, 960, 0), pl(2, 960, -5), pl(3, 960 + 100 + 200 * KEYS_OVER.hands + 1, 5, 2)], safe).size).toBe(0);
+  });
+});
+
+describe("diyalog: yalnız konuşanın ağzı oynar, dinleyen konuşana döner", () => {
+  const second = { second: { ...ASSETS.talker!, id: "second" } };
+  const say = (speaker: string, startMs: number, endMs = startMs + 400) => ({ text: "aaa", startMs, endMs, speaker });
+  const two = [{ asset: "talker", x: 500, depth: 0 }, { asset: "second", x: 1400, depth: 0 }];
+  /** Karenin ağız ve baş durumu (iki karakter). Kare 150 = 5000 ms. */
+  const shown = (speech: ReturnType<typeof say>[], layers: object[] = two, frame = 150) => {
+    const c = scene({ layers }, { frame, speech, assets: second });
+    const css = [...c.querySelectorAll("style")].map((el) => el.textContent!).join("");
+    const out = layers.map((_, i) => ({
+      speaking: css.includes(`#s1-${i}-viseme-D{display:inline`),
+      shapes: c.querySelectorAll(`[id^='s1-${i}-viseme-']`).length,
+      // Kıpırdamayan parçaya kural yazılmaz: baş kuralı yoksa kayma 0.
+      head: css.includes(`#s1-${i}-head{transform`) ? pose(css, "head", `s1-${i}-`).tx : 0,
+    }));
+    cleanup();
+    return out;
+  };
+
+  it("sözü olanın ağzı açılır, öbürünün kendi ağzı kalır; yönetmenin talk animasyonu gerekmez", () => {
+    const [left, right] = shown([say("talker", 4900), say("second", 7000)]);
+    expect(left!.speaking).toBe(true);
+    expect(right!.speaking).toBe(false);
+    expect(right!.shapes).toBe(8);
+  });
+
+  it("dinleyen konuşana tam döner, konuşan kısmen bakar", () => {
+    const [left, right] = shown([say("talker", 4900), say("second", 7000)]);
+    expect(right!.head).toBeCloseTo(-FACING.head, 2);
+    expect(left!.head).toBeCloseTo(FACING.head * FACING.talker, 2);
+  });
+
+  it("tek konuşanlı diyalogda konuşan izleyiciye, konuşmayan karakter ona bakar; onun talk animasyonu yok sayılır", () => {
+    const [left, right] = shown([say("talker", 4900)], [two[0]!, { ...two[1]!, anims: [{ type: "talk" }] }]);
+    expect(left!.head).toBeCloseTo(0, 2);
+    expect(left!.speaking).toBe(true);
+    expect(right!.head).toBeCloseTo(-FACING.head, 2);
+    expect(right!.shapes).toBe(0);
+  });
+
+  it("ekranda olmayan anlatıcı konuşurken hiçbir ağız oynamaz", () => {
+    const [left, right] = shown([say("speaker:sp1", 4900)], two.map((l) => ({ ...l, anims: [{ type: "talk" }] })));
+    expect(left).toMatchObject({ speaking: false, shapes: 0 });
+    expect(right).toMatchObject({ speaking: false, shapes: 0 });
+  });
+
+  it("söz geçerken bakış yumuşak döner; aynalanmış dinleyen de konuşana bakar; ekranda yalnızsa izleyiciye", () => {
+    // Geçiş tam ortasında (ikinci söz 5000 ms'de başlar): iki yön karışır.
+    const [left] = shown([say("talker", 3000), say("second", 5000)]);
+    const [before] = shown([say("talker", 3000), say("second", 7000)]);
+    expect(Math.abs(left!.head)).toBeGreaterThan(Math.abs(before!.head));
+    expect(Math.abs(left!.head)).toBeLessThan(FACING.head);
+    const [, flipped] = shown([say("talker", 4900), say("second", 7000)], [two[0]!, { ...two[1]!, flip: true }]);
+    // Aynalanan katmanda iskelet yönü ters: ekranda yine sola (konuşana) bakar.
+    expect(flipped!.head).toBeCloseTo(FACING.head, 2);
+    const [alone] = shown([say("talker", 4900), say("second", 7000)], [two[1]!]);
+    expect(alone!.head).toBeCloseTo(0, 2);
   });
 });

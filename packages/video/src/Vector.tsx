@@ -62,6 +62,7 @@ import { Ambience, weatherIn } from "./Ambience.tsx";
 import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure } from "./crowd.tsx";
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
+import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -307,11 +308,12 @@ export const FACING = { eyes: 6, brows: 5, mouth: 5, head: 3, tilt: 2, yaw: 0.28
 const LOOKS_ELSEWHERE = new Set<VectorAnim["type"]>(["point", "give", "typing", "writing", "reading", "think", "show"]);
 
 /** Konuşulana dönüş (−1…1; işareti konuşulanın iskelet yönü, lookDir); kimse yoksa 0. gait: adım genliği (0–1). */
-export function facingOf(anims: VectorAnim[], p: number, dur: number, lookDir: number | undefined, gait: number): number {
+export function facingOf(anims: VectorAnim[], p: number, dur: number, lookDir: number | undefined, gait: number, share?: number): number {
   if (!lookDir) return 0;
   const weight = (types: (a: VectorAnim) => boolean) => Math.max(0, ...anims.filter(types).map((a) => clamp01(gestureWeight(p, a, dur))));
   const busy = weight((a) => LOOKS_ELSEWHERE.has(a.type));
-  const talking = weight((a) => a.type === "talk");
+  // Diyalogda kimin konuştuğunu ses söyler (share); tek anlatıcıda yönetmenin "talk" penceresi.
+  const talking = share ?? weight((a) => a.type === "talk");
   return lookDir * (1 - (1 - FACING.talker) * talking) * (1 - busy) * (1 - gait);
 }
 
@@ -1448,6 +1450,10 @@ export interface Focus {
   /** Hedef katmanın üst ve alt kenarı (tuval y); hedef yazıysa yok. */
   aimSpan?: readonly [number, number];
   lookX?: number;
+  /** Diyalogda bakış yönü (−1…1, tuval yönü): konuşana döner; verilirse lookX'in yönünün yerine geçer. */
+  gaze?: number;
+  /** Diyalogda sözün bu kişideki payı (0 dinliyor, 1 konuşuyor): dinleyen tam, konuşan kısmen döner. */
+  turn?: number;
   /** Elinde bir şey tutuyor (nesne sağ eli izler). */
   holding?: boolean;
   /** give alıcısının göğsü (tuval). */
@@ -2152,7 +2158,7 @@ function motionOf(
     aim: focus.aim ? [toRigX(focus.aim[0]), (focus.aim[1] - tr.y - (placed.y - placed.height)) / k] : undefined,
     ...(focus.aimEdge === undefined ? {} : { edge: toRigX(focus.aimEdge) }),
     ...(focus.aimSpan ? { span: focus.aimSpan.map((y) => (y - tr.y - (placed.y - placed.height)) / k) as [number, number] } : {}),
-    lookDir: focus.lookX === undefined ? undefined : Math.sign(toRigX(focus.lookX) - RIG.width / 2),
+    lookDir: focus.gaze !== undefined ? (layer.flip ? -focus.gaze : focus.gaze) : focus.lookX === undefined ? undefined : Math.sign(toRigX(focus.lookX) - RIG.width / 2),
     holding: focus.holding,
     receiver: focus.receiver ? [toRigX(focus.receiver[0]), (focus.receiver[1] - tr.y - (placed.y - placed.height)) / k] : undefined,
     ...(focus.work === undefined ? {} : { workY: (focus.work - tr.y - (placed.y - placed.height)) / k }),
@@ -2163,7 +2169,7 @@ function motionOf(
     face,
   };
   // Konuşulana dönüş: önden çizimde yüz parçaları kayar, 3D figür gerçekten döner (yürürkenki dönüşün üstüne).
-  const facing = facingOf(anims, p, dur, attention.lookDir, gait.amount);
+  const facing = facingOf(anims, p, dur, attention.lookDir, gait.amount, focus.turn);
   if (figure && facing) turn = (turn ?? 0) + FACING.yaw * facing;
   else attention.facing = facing;
   // Son poz anatomiye kırpılır (anatomy.ts): jestler ve karışımları sınırı aşmamalı; aşan denetimde görünür.
@@ -3155,22 +3161,31 @@ export function VectorScene({
   const { fps, width, height } = useVideoConfig();
   // Dudak senkronu: anlatımın kelime zamanlarından ağız şekilleri (bölüm başından ms); her kare o anın şekli.
   // Konuşma vurguları: baş, kaş ve el bunlara denk gelir (beats.ts).
-  const cues = useMemo(() => visemeCues(speech), [speech]);
-  const beats = useMemo(() => speechBeats(speech), [speech]);
-  const strokes = useMemo(() => armBeats(beats), [beats]);
-  const phrases = useMemo(() => beats.filter((b) => b.phrase), [beats]);
+  // Diyalogda her konuşanın kendi akışı var (yalnız kendi sözünde ağzı ve vurgusu oynar); tek anlatıcıda tek akış.
+  const speakers = useMemo(() => speakersOf(speech), [speech]);
+  const turns = useMemo(() => turnsOf(speech), [speech]);
+  const tracks = useMemo(() => {
+    const track = (words: WordTiming[]) => {
+      const beats = speechBeats(words);
+      return { cues: visemeCues(words), beats, strokes: armBeats(beats), phrases: beats.filter((b) => b.phrase) };
+    };
+    const own = (id: string) => track(speech.filter((w) => w.speaker === id));
+    return new Map(speakers.length ? speakers.map((id) => [id, own(id)] as const) : [["", track(speech)] as const]);
+  }, [speech, speakers]);
   const ms = ((visual.fromFrame + frame) / fps) * 1000;
-  const stroke = strokeAt(strokes, ms);
-  const voice: Voice | undefined = speech.length
-    ? { viseme: visemeAt(cues, ms), nod: pulseAt(beats, ms, BEAT.nod), brow: pulseAt(phrases, ms, BEAT.brow), stroke: stroke.k, strokeIndex: stroke.index }
-    : undefined;
+  const voiceOf = (asset: string): Voice | undefined => {
+    const track = speech.length ? tracks.get(speakers.length ? asset : "") : undefined;
+    if (!track) return undefined;
+    const stroke = strokeAt(track.strokes, ms);
+    return { viseme: visemeAt(track.cues, ms), nod: pulseAt(track.beats, ms, BEAT.nod), brow: pulseAt(track.phrases, ms, BEAT.brow), stroke: stroke.k, strokeIndex: stroke.index };
+  };
   const overlay = Boolean(visual.overlay);
   const dur = visual.durationInFrames / fps;
   // Sahnenin ilk çekiminde katmanlar sırayla belirir (entrance.ts).
-  const vector = useMemo(() => visualVector(visual, assets, fps)!, [visual, assets, fps]);
+  const vector = useMemo(() => withTalk(visualVector(visual, assets, fps)!, assets, speakers), [visual, assets, fps, speakers]);
   const dressing = visual.dressing;
   const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical), [vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical]);
-  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, voice, width, height, insets, overlay });
+  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), lone: speakers.length === 1 }, width, height, insets, overlay });
   const [c0 = "#1d2433", c1 = "#3a4a66", accent = "#ffd84d"] = palette;
   const grain = useMemo(() => textureLayer(texture, `${visual.shotId}-tex`), [texture, visual.shotId]);
   const paper = paperOf(texture, palette);
@@ -3562,13 +3577,21 @@ function effectLayout(model: ShotModel, motions: Map<number, Motion>, drawnAt: M
 }
 
 /** Bir anın katman hareketleri (karenin çizimi; bilgi kartının yeri için örnek anlarda da). */
-function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: number, fps: number, voice?: Voice): Map<number, Motion> {
+/** Bir anın konuşması: her karakterin sesi ve diyalogda sözün kimde olduğu (tek anlatıcıda `turn` yok). */
+export interface ShotSpeech {
+  voiceOf: (asset: string) => Voice | undefined;
+  turn?: TurnNow;
+  /** Diyalogda tek konuşan: konuşan izleyiciye bakar. */
+  lone?: boolean;
+}
+
+function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: number, fps: number, speech?: ShotSpeech): Map<number, Motion> {
   const { spec, safe, placed, framing } = model;
   return new Map(
     placed.map((pl) => {
       const layer = spec.layers[pl.index]!;
       const asset = safe[layer.asset]!;
-      const focus =
+      const focus: Focus =
         asset.kind === "character"
           ? focusOf(
               spec,
@@ -3580,7 +3603,19 @@ function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: 
             )
           : {};
       const prefix = `${shotId}-${pl.index}-`;
-      const motion = motionOf(layer, asset, pl, p, t, prefix, dur, focus, safe[sideAssetId(layer.asset)], voice);
+      const turn = speech?.turn;
+      if (turn && asset.kind === "character") {
+        // Konuşana bakış: kendi sözünde en yakın kişiye (tek konuşanda izleyiciye), başkasınınkinde konuşana döner.
+        const toward = (speaker: string) => {
+          if (speaker === layer.asset && speech.lone) return 0;
+          const other = speaker === layer.asset ? undefined : placed.find((o) => spec.layers[o.index]!.asset === speaker);
+          const x = other?.x ?? focus.lookX;
+          return x === undefined ? 0 : Math.sign(x - pl.x);
+        };
+        focus.gaze = toward(turn.from) * (1 - turn.k) + toward(turn.to) * turn.k;
+        focus.turn = turnShare(turn, layer.asset);
+      }
+      const motion = motionOf(layer, asset, pl, p, t, prefix, dur, focus, safe[sideAssetId(layer.asset)], speech?.voiceOf(layer.asset));
       return [pl.index, { ...motion, shift: layerShift(layer, asset, pl, p, t, prefix, dur, 1 / fps) }] as const;
     }),
   );
@@ -3926,15 +3961,15 @@ function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion
 
 export function shotFrame(
   model: ShotModel,
-  o: { shotId: string; frame: number; fps: number; durationInFrames: number; voice?: Voice; width: number; height: number; insets: boolean; overlay: boolean },
+  o: { shotId: string; frame: number; fps: number; durationInFrames: number; speech?: ShotSpeech; width: number; height: number; insets: boolean; overlay: boolean },
 ): ShotFrame {
   const { spec, safe, placed, bg, cam, centre, subject, macro } = model;
-  const { shotId, frame, fps, voice, width, height, insets } = o;
+  const { shotId, frame, fps, width, height, insets } = o;
   const p = Math.min(1, frame / Math.max(1, o.durationInFrames));
   const t = frame / fps;
   const k = interpolate(p, [0, 1], [0, 1], { easing: ease });
   const dur = o.durationInFrames / fps;
-  const motions = motionsAt(model, shotId, p, t, dur, fps, voice);
+  const motions = motionsAt(model, shotId, p, t, dur, fps, o.speech);
   const heads = headsOf(model, motions);
   // Bilgi kartının yeri çekim boyunca bir kez seçilir (örnek anlardaki yüzler, etiketler ve üst gövdeler).
   const texts = textsAt(model, shotId, heads, k, dur, fps, width, height);
