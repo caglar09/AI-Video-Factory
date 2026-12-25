@@ -223,6 +223,8 @@ describe("@ys/pipeline/service edge cases", () => {
     expect((await repo.load(created.id)).input.voiceChoice).toEqual({ providerId: "local:say" });
     await dispatchEpisodeAction(base as never, created.id, { type: "set-voice", providerId: "" });
     expect((await repo.load(created.id)).input.voiceChoice).toBeUndefined();
+    // Boş istek seçim değildir; kayıt değişmez.
+    await expect(dispatchEpisodeAction(base as never, created.id, { type: "set-voice" })).rejects.toThrow();
   });
 
   it("copy-voice gives a planned copy its own shot previews, which outlive the source", async () => {
