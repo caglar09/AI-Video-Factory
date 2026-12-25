@@ -39,6 +39,10 @@ import {
   identityChecker,
   screenwriter,
   sceneCritic,
+  storyCritic,
+  mergeChecks,
+  IMAGE_CHECKS,
+  STORY_CHECKS,
   checklistIssues,
   checklistProblem,
   checklistScore,
@@ -46,7 +50,8 @@ import {
   filmCritic,
   REVIEW_CHECKS,
   settleChecks,
-  type ShotChecks,
+  type CheckAnswer,
+  type ImageChecks,
   stylePicker,
   scriptDoctor,
   storyArchitect,
@@ -2129,9 +2134,6 @@ export class EpisodePipeline {
     // Bölümün stili ve paleti: paketin bilerek seçtiği renkler (tek renkli, sepya) kusur sayılmasın.
     const style = state.style && { artStyle: state.style.artStyle, palette: state.style.palette, pack: state.style.pack, ...(state.style.craftPreset ? { craftPreset: state.style.craftPreset } : {}), ...(state.style.reviewRules ? { reviewRules: state.style.reviewRules } : {}) };
 
-    // Denetçi kareyi yönetmenin tarifine değil anlatıma göre yargılar: senaryo (o kareye kadarki sahneler) ve karede duyulan
-    // sözler verilir; tarif yalnız yönetmenin planıdır.
-    const told = state.script!.scenes.map((s) => ({ sceneId: s.id, narration: s.narration }));
     // O anda duyulan anlatım, karenin değerlendirilmesi için.
     const spoken = (startMs: number, endMs: number) =>
       timeline.captions
@@ -2159,11 +2161,17 @@ export class EpisodePipeline {
       return mapLimit(batches, this.deps.concurrency ?? 3, critique);
     };
     // Karenin çizili mekânı (geri açı aynı yerdir). Denetçi mekânın adını bilince hikâyenin ayrıldığı yeri tanıyor:
-    // aynı 8 karede rüya camisi ad verilmeden 3 denemenin 1'inde, adla 3'ünde yakalandı. Hazır resim karelerinde arka plan görünmez.
+    // aynı 8 karede rüya camisi ad verilmeden 3 denemenin 1'inde, adla 3'ünde yakalandı.
     const drawnPlace = (s: PlannedShotState) => {
-      if (!s.vector?.background || state.archives?.[s.id] || state.shotImages?.[s.id]) return undefined;
+      if (!s.vector?.background) return undefined;
       const id = baseBackgroundId(s.vector.background);
       return state.cast?.locations.find((l) => l.id === id)?.name ?? state.vectorProps?.[id]?.description;
+    };
+    // Karenin anlatımdaki yeri kelime zamanlarından: öncesi, karede duyulan, henüz anlatılmayan.
+    const narrationAt = (shotId: string) => {
+      const s = shots.find((x) => x.id === shotId)!;
+      const place = drawnPlace(s);
+      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}) };
     };
     const critique = async (batch: typeof shots) => {
       const items = await Promise.all(
@@ -2171,24 +2179,41 @@ export class EpisodePipeline {
           .filter((s) => files[s.id])
           .map(async (s) => ({
             shotId: s.id,
-            sceneId: s.sceneId,
             image: { data: new Uint8Array(await readFile(files[s.id]!)), mimeType: "image/jpeg" },
-            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}plan: ${s.description} | narration during this frame: "${spoken(s.startMs, s.endMs)}"${drawnPlace(s) ? ` | drawn background: ${JSON.stringify(drawnPlace(s))}` : ""}${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}`,
+            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}${s.description} | narration: "${spoken(s.startMs, s.endMs)}"${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}`,
           })),
       );
       if (!items.length) return;
+      // Anlatım ayrı bir çağrıda sorulur (yönetmen tarifi verilmeden). Arşiv görseli ve hazır resim anlatımı canlandırmaz.
+      const frames = look ? [] : items.flatMap(({ shotId, image }) => (state.archives?.[shotId] || state.shotImages?.[shotId] ? [] : [{ shotId, image, ...narrationAt(shotId) }]));
       try {
-        const out = look
-          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
-          : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true, told));
+        // İkisi de biter, sonra hata atılır: biri düşerse ötekinin maliyeti yine yazılır.
+        const [seen, heard] = await Promise.allSettled([
+          look
+            ? this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
+            : this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true)),
+          frames.length ? this.agent(state, stage, storyCritic(frames, this.agentDepsFor(state))) : Promise.resolve({ shots: [] }),
+        ]);
+        if (seen.status === "rejected") throw seen.reason;
+        if (heard.status === "rejected") throw heard.reason;
+        const out = seen.value;
         const asked = new Set(items.map((i) => i.shotId));
         for (const s of out.shots) {
           if (!asked.has(s.shotId)) continue;
-          // Altyazısız videoda "altyazı alanında" kusuru olamaz (denetçi yine de derse sayılmaz); filmin listesinde bu madde yok.
-          const checks = look ? s.checks : settleChecks(s.checks as ShotChecks, subtitles);
-          // Gerçekten bakılmamış kare (eksik madde, kanıtsız karar, her karede bakılacak maddeye "uygulanmaz") denetlenmemiş
-          // sayılır: kaydı yazılmaz, bir kez daha istenir; yine olmazsa sahnesi barajı geçemez.
-          const problem = checklistProblem(checks, list);
+          // Gerçekten bakılmamış kare (eksik madde, kanıtsız karar, her karede bakılacak maddeye "uygulanmaz", iki
+          // yanıttan birinde eksik) denetlenmemiş sayılır: kaydı yazılmaz, bir kez daha istenir; yine olmazsa sahnesi
+          // barajı geçemez.
+          let checks: Record<string, CheckAnswer> = s.checks;
+          let problem: string | undefined;
+          if (look) problem = checklistProblem(checks, list);
+          else {
+            // Altyazısız videoda "altyazı alanında" kusuru olamaz (denetçi yine de derse sayılmaz).
+            const image = settleChecks(s.checks as ImageChecks, subtitles);
+            const story = heard.value.shots.find((x) => x.shotId === s.shotId)?.checks;
+            const narrated = frames.some((f) => f.shotId === s.shotId);
+            problem = checklistProblem(image, IMAGE_CHECKS) ?? (narrated ? checklistProblem(story, STORY_CHECKS) : undefined);
+            if (!problem) checks = mergeChecks(image, narrated ? story : undefined);
+          }
           if (problem) {
             this.log(msg("log.review.invalid", { shot: s.shotId, reason: problem }));
             continue;

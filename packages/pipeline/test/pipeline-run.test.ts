@@ -1520,7 +1520,7 @@ describe("timeline, render ve inceleme", () => {
     const state = await h.pipeline.run(id, { only: "review" });
     const batches = callsOf("sceneCritic").map((c) => c.args[0] as { shotId: string; intent: string }[]);
     expect(batches.map((b) => b.length).sort()).toEqual([3, 4]);
-    expect(batches.flat().find((i) => i.shotId === "s1-sh1")!.intent).toBe('plan: shot 0 | narration during this frame: "bir"');
+    expect(batches.flat().find((i) => i.shotId === "s1-sh1")!.intent).toBe('shot 0 | narration: "bir"');
     expect(Object.keys(state.stills!)).toHaveLength(7);
     expect(state.stills!["s1-sh1"]!.key).toMatch(new RegExp(`^assets/stills/${id}/s1-sh1-[0-9a-f]{12}\\.jpg$`));
     expect(state.review!.rubric).toBe(1);
@@ -1568,7 +1568,7 @@ describe("timeline, render ve inceleme", () => {
     expect(off.review!.shots["s1-sh1"]!.checks!.text_on_subtitles!.verdict).toBe("na");
     // Anlatım yine denetçiye gider (altyazı yalnız kareden çıkar).
     const items = callsOf("sceneCritic").slice(-2).flatMap((c) => c.args[0] as { shotId: string; intent: string }[]);
-    expect(items.find((i) => i.shotId === "s1-sh1")!.intent).toBe('plan: shot 0 | narration during this frame: "bir"');
+    expect(items.find((i) => i.shotId === "s1-sh1")!.intent).toBe('shot 0 | narration: "bir"');
   });
 
   it("keeps final review pending if frames are missing or a batch fails, preserving the previous review", async () => {

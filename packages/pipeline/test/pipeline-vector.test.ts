@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssetRejectedError, draftBelow, isApproved, type EpisodeState, type PlannedShotState } from "../src/index.ts";
 import { ICONIC_PROP } from "../src/pipeline.ts";
-import { callsOf, checked, geo, onAgent, refs, render, resetFakes, scored } from "./pipeline-fakes.ts";
+import { callsOf, checked, geo, onAgent, refs, render, resetFakes, scored, told } from "./pipeline-fakes.ts";
 import { CAST, CHARACTER_SVG, harness, makeState, PROP_SVG, ROOM_SVG, SCRIPT, STYLE, voiceOf, vshot, type Harness } from "./pipeline-harness.ts";
 
 vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
@@ -434,21 +434,6 @@ function keyframeReady(h: Harness, input: object, extra: Partial<EpisodeState> =
   );
 }
 
-it("the critic is told which place each frame draws", async () => {
-  const h = harness(); agents();
-  const id = await keyframeReady(h, {});
-  // Geri açı ("~rev") aynı mekândır.
-  const before = await h.load(id);
-  before.shots![0]!.vector!.background = "l1~rev";
-  await h.pipeline.save(before);
-  onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 9)), lessons: [] }));
-  await h.pipeline.run(id, { only: "keyframes" });
-  const items = callsOf("sceneCritic").flatMap((c) => c.args[0] as { shotId: string; intent: string }[]);
-  const of = (shot: string) => items.find((i) => i.shotId === shot)!.intent;
-  expect(of("s1-sh1")).toContain('| drawn background: "Station"');
-  expect(of("s1-sh2")).toContain('| drawn background: "empty office"');
-});
-
 it("sends deliberate archive inserts and structured shot intent to the frame reviewer", async () => {
   const h = harness(); agents();
   const id = await keyframeReady(h, {}, { vectorProps: {} });
@@ -729,7 +714,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
       shots: items
         .filter((i) => i.shotId !== "s1-sh2")
         .map((i) =>
-          i.intent.startsWith("plan: fixed")
+          i.intent.startsWith("fixed")
             ? checked(i.shotId)
             : i.shotId === "s1-sh1"
               ? checked(i.shotId, { character_floating: "Ada floats above the floor" })
@@ -778,7 +763,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
     // Tek bir ağır kusur (7) sahneyi barajın altında bırakır; s2'nin hafif kusuru (9) geçer, yeniden planlanmaz.
     expect(callsOf("vectorDirector")).toHaveLength(1);
     // Son kontrol: yalnız yeni plan denetlenir, geçemeyen kare kalmadığı için kalır; ölen çekimlerin puanı silinir.
-    expect(callsOf("sceneCritic").at(-1)!.args[0]).toEqual([expect.objectContaining({ shotId: "s1-sh1", intent: expect.stringMatching(/^plan: fixed/) })]);
+    expect(callsOf("sceneCritic").at(-1)!.args[0]).toEqual([expect.objectContaining({ shotId: "s1-sh1", intent: expect.stringMatching(/^fixed/) })]);
     expect(state.draftReview).toMatchObject({ rubric: 1, revisedScenes: ["s1"], avg: 9.5 });
     expect(Object.keys(state.draftReview!.shots).sort()).toEqual(["s1-sh1", "s2-sh1"]);
     expect(h.logs).toContain("  s1 (düzeltme): 1 çekim, 1 yeni nesne, 0 yeni mekân");
@@ -817,14 +802,14 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
       expect(known).toEqual(["Fill the frame"]);
       return {
         shots: items
-          .filter((i) => !i.intent.startsWith("plan: worse b"))
+          .filter((i) => !i.intent.startsWith("worse b"))
           .map((i) =>
-            i.intent.startsWith("plan: worse a")
+            i.intent.startsWith("worse a")
               ? checked(i.shotId, { off_story: "shows a kitchen, not the lab", empty: "only a bare wall is visible", character_cut_off: "Ada's head is cut at the top" })
               : scored(i.shotId, i.shotId.startsWith("s1") ? 3 : 9),
           )
           // Sonraki denemelerin karesi denetlenemez: geçemeyen pay aynı (hepsi), ortalama bilinmiyor → daha kötü sayılır.
-          .filter((a) => !items.find((i) => i.shotId === a.shotId)!.intent.startsWith("plan: worst")),
+          .filter((a) => !items.find((i) => i.shotId === a.shotId)!.intent.startsWith("worst")),
         lessons: [],
       };
     });
@@ -1015,7 +1000,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
     agents();
     onAgent("sceneCritic", (items: { shotId: string; intent: string }[]) => ({
       // s1-sh2'nin karesi denetlenemez: sıralamada en kötü kareye etki etmez (s1'in en kötüsü 7).
-      shots: items.filter((i) => i.shotId !== "s1-sh2" || i.intent.startsWith("plan: x")).map((i) => (i.intent.startsWith("plan: x") ? checked(i.shotId) : scored(i.shotId, i.shotId === "s1-sh1" ? 7 : 4))),
+      shots: items.filter((i) => i.shotId !== "s1-sh2" || i.intent.startsWith("x")).map((i) => (i.intent.startsWith("x") ? checked(i.shotId) : scored(i.shotId, i.shotId === "s1-sh1" ? 7 : 4))),
       lessons: [],
     }));
     onAgent("vectorDirector", () => ({ shots: [{ startWord: 0, description: "x", ambience: "none", spec: vshot({ layers: [] }) }], newProps: [], newBackgrounds: [] }));
@@ -1038,7 +1023,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
     const h = harness();
     agents();
     onAgent("sceneCritic", (items: { shotId: string; intent: string }[]) => ({
-      shots: items.filter((i) => !i.shotId.startsWith("s1") && !i.intent.startsWith("plan: y")).map((i) => (i.intent.startsWith("plan: x") ? checked(i.shotId) : scored(i.shotId, 4))),
+      shots: items.filter((i) => !i.shotId.startsWith("s1") && !i.intent.startsWith("y")).map((i) => (i.intent.startsWith("x") ? checked(i.shotId) : scored(i.shotId, 4))),
       lessons: [],
     }));
     // s2'nin yeni planı iki çekim: biri geçer (10), öbürü denetlenemez. Geçemeyen pay 1'den 1/2'ye iner: plan kalır,
@@ -1333,13 +1318,69 @@ it("passes custom material and visible checks into the production critic", async
  expect(callsOf("sceneCritic")[0]!.args[4]).toMatchObject({ craftPreset: "paper-cutout", reviewRules: style.reviewRules });
 });
 
-it("the critic gets the narration told so far, and each frame's scene", async () => {
+it("the story critic gets each frame's place in the narration; the image critic is asked as before", async () => {
  const h = harness(); agents();
- const id = await keyframeReady(h, {}, { vectorProps: {} });
+ const id = await keyframeReady(h, {});
+ // Geri açı ("~rev") aynı mekândır.
+ const before = await h.load(id);
+ before.shots![0]!.vector!.background = "l1~rev";
+ await h.pipeline.save(before);
  onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 9)), lessons: [] }));
  const state = await h.pipeline.run(id, { only: "keyframes" });
- const [items, , , , , , told] = callsOf("sceneCritic")[0]!.args as [{ shotId: string; sceneId: string; intent: string }[], unknown, unknown, unknown, unknown, unknown, unknown];
- expect(items[0]).toMatchObject({ shotId: "s1-sh1", sceneId: "s1" });
- expect(items[0]!.intent).toContain('plan: desc s1-sh1 | narration during this frame: "');
- expect(told).toEqual(state.script!.scenes.map((s) => ({ sceneId: s.id, narration: s.narration })));
+ const items = callsOf("sceneCritic")[0]!.args[0] as { shotId: string; intent: string }[];
+ expect(callsOf("sceneCritic")[0]!.args).toHaveLength(6);
+ expect(items[0]!.intent).toMatch(/^desc s1-sh1 \| narration: "/);
+ expect(Object.keys(items[0]!).sort()).toEqual(["image", "intent", "shotId"]);
+ const frames = callsOf("storyCritic").flatMap((c) => c.args[0] as { shotId: string; before: string; during: string; after: string; place?: string }[]);
+ const of = (shot: string) => frames.find((f) => f.shotId === shot)!;
+ expect(of("s1-sh1").place).toBe("Station");
+ expect(of("s1-sh2").place).toBe("empty office");
+ // Her kare bütün anlatımı üçe böler: öncesi, karede duyulan, henüz anlatılmayan.
+ const all = (f: { before: string; during: string; after: string }) => [f.before, f.during, f.after].filter(Boolean).join(" ");
+ expect(frames.map(all)).toEqual(frames.map(() => all(frames[0]!)));
+ expect(frames[0]!.before).toBe("");
+ expect(frames[0]!.after).not.toBe("");
+ expect(frames.at(-1)!.after).toBe("");
+ expect(all(frames[0]!)).toContain(state.script!.scenes.at(-1)!.narration.split(" ").at(-1)!);
+});
+
+it("a frame needs both answers: what the story critic leaves out stays unreviewed", async () => {
+ const h = harness(); agents();
+ const id = await keyframeReady(h, {}, { vectorProps: {} });
+ onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
+ onAgent("storyCritic", (frames: { shotId: string }[]) => ({
+  shots: frames.filter((f) => f.shotId !== "s1-sh2").map((f) => told(f.shotId, f.shotId === "s1-sh1" ? { left_behind: "the dream mosque is still behind" } : {})),
+ }));
+ const state = await h.pipeline.run(id, { only: "keyframes" });
+ expect(state.draftReview!.shots["s1-sh2"]).toBeUndefined();
+ expect(state.draftReview!.shots["s1-sh1"]).toMatchObject({ score: 7, issues: [{ type: "left_behind", detail: "the dream mosque is still behind" }] });
+ // Eksik kare bir kez daha, iki soruyla birlikte istenir.
+ expect(callsOf("storyCritic").map((c) => (c.args[0] as { shotId: string }[]).map((f) => f.shotId)).at(-1)).toEqual(["s1-sh2"]);
+});
+
+it("if either call fails the frames count as unreviewed, never as passed", async () => {
+ for (const broken of ["sceneCritic", "storyCritic"] as const) {
+  resetFakes();
+  const h = harness(); agents();
+  const id = await keyframeReady(h, {}, { vectorProps: {} });
+  onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
+  onAgent(broken, () => { throw new Error("usage limit"); });
+  const state = await h.pipeline.run(id, { only: "keyframes" });
+  expect(state.draftReview!.shots).toEqual({});
+  expect(draftBelow(state).length).toBeGreaterThan(0);
+ }
+});
+
+it("a supplied picture is not asked about the narration", async () => {
+ const h = harness(); agents();
+ const id = await keyframeReady(h, {}, { vectorProps: {} });
+ const before = await h.load(id);
+ before.shotImages = { "s1-sh1": { key: "lib/done.svg", mimeType: "image/png" } } as never;
+ await h.pipeline.save(before);
+ onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
+ const state = await h.pipeline.run(id, { only: "keyframes" });
+ const asked = callsOf("storyCritic").flatMap((c) => c.args[0] as { shotId: string }[]).map((f) => f.shotId);
+ expect(asked).not.toContain("s1-sh1");
+ expect(asked.length).toBeGreaterThan(0);
+ expect(state.draftReview!.shots["s1-sh1"]).toMatchObject({ score: 10 });
 });
