@@ -45,9 +45,9 @@ export const BIG_HEAD_RIG = {
   ...RIG,
   pivots: {
     head: [200, 335], body: [200, 550],
-    "arm-l": [140, 365], "arm-r": [260, 365],
-    "forearm-l": [140, 435], "forearm-r": [260, 435],
-    "hand-l": [140, 500], "hand-r": [260, 500],
+    "arm-l": [122, 365], "arm-r": [278, 365],
+    "forearm-l": [122, 435], "forearm-r": [278, 435],
+    "hand-l": [122, 500], "hand-r": [278, 500],
     "leg-l": [175, 550], "leg-r": [225, 550],
     "shin-l": [175, 650], "shin-r": [225, 650],
     brows: [200, 155], eyes: [200, 190], mouth: [200, 270],

@@ -1348,7 +1348,7 @@ export const STYLE_PACKS: readonly StylePack[] = [
     negativeRules: [...NO_TEXT, "childlike chibi proportions or baby features", "existing characters or likenesses", "photorealism", "busy textures"],
     lineStyle: "outline",
     texture: "none",
-    designNotes: "Invent distinct adult characters with individual age cues, clothing and silhouettes. Heads occupy 40–45% of standing height, slightly squared with large round white eyes, dark pupils and heavy lids; compact bodies and simple hands have a distinct thumb. Use thick even dark navy outlines and flat fills with one soft shadow or gradient on face and hair. Build evening offices in purple and teal with orange accents, warm yellow windows and a soft distant city.",
+    designNotes: "Invent distinct adult characters with individual age cues, clothing and silhouettes. Heads occupy 40–45% of standing height, slightly squared with large round white eyes, dark pupils and heavy lids; broad sloping shoulders flow into the sleeves with no bare neck gap, compact bodies and slightly large simple hands have a distinct thumb. Glasses surround the whole eye and never cross it or a brow. Faces have a soft warm shadow on jaw, forehead and cheeks and hair has volume with highlight strokes. Use thick even dark navy outlines and flat fills with one soft shadow or gradient on face and hair. Build rich evening offices: purple and teal walls with orange accents, a warm window with a distant lit city and curtains, a bookshelf full of books, leafy plants, a floor lamp with a warm glow and a framed picture.",
   },
 ];
 

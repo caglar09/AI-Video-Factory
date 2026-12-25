@@ -2613,6 +2613,8 @@ interface TagAnchor {
   x: number;
   y: number;
   head?: boolean;
+  /** Büyük başta çenenin ekrandaki yeri: kafanın üstünde yer kalmazsa etiket buraya, çenenin altına iner. */
+  under?: number;
 }
 /** Etiket ile kafa arası (px). */
 const TAG_LIFT = 14;
@@ -2778,7 +2780,9 @@ function tagSpot(text: VectorText, at: TagAnchor, bounds: { left: number; right:
   const { size, lines } = fit(text.text, TEXT_SIZE.label, TAG_WIDTH);
   const height = lines * size * 1.15;
   // Kafaya bağlı etiket kafanın hemen üstünde durur (y kafanın tepesi); değilse y etiketin ortasıdır.
-  const y = at.head ? at.y - height / 2 - TAG_LIFT : at.y;
+  const above = at.y - height / 2 - TAG_LIFT;
+  // Büyük baş kadrajın üstüne dayanınca üst sınıra itilen etiket saçın üstüne biniyordu: o durumda çenenin altında durur.
+  const y = !at.head ? at.y : at.under !== undefined && above < TEXT_TOP ? at.under + height / 2 + TAG_LIFT : above;
   // Kenar sınırı yazının kendi genişliğiyle: kenardaki kişinin etiketi ondan uzağa itilmesin.
   const half = plateWidth(text.text, size, TAG_WIDTH) / 2;
   return { x: Math.min(bounds.right - half - 24, Math.max(bounds.left + half + 24, at.x)), y: Math.min(TEXT_BOTTOM, Math.max(TEXT_TOP, y)), size, height, half };
@@ -3587,6 +3591,7 @@ interface Head {
   at: readonly [number, number];
   foot: readonly [number, number];
   name: string;
+  chin?: readonly [number, number];
 }
 
 /** Kişilerin kafa tepesi ve ayağı: kafanın tepesi kutunun tepesinden biraz aşağıda (kukla tuvali). */
@@ -3598,7 +3603,9 @@ function headsOf({ spec, safe, placed }: ShotModel, motions: Map<number, Motion>
       const asset = safe[spec.layers[pl.index]!.asset]!;
       const name = asset.meta.check?.name ?? "";
       const top = pl.proportion ? Math.min(HEAD_TOP, faceFor(asset).head.y / RIG.height) : HEAD_TOP;
-      return { at: [pl.x + tr.x, pl.y + tr.y - pl.height * tr.scale * (1 - top)] as const, foot: [pl.x + tr.x, pl.y + tr.y] as const, name };
+      const down = (y: number) => [pl.x + tr.x, pl.y + tr.y - pl.height * tr.scale * (1 - y)] as const;
+      const chin = pl.proportion ? down(faceFor(asset).chin[1] / RIG.height) : undefined;
+      return { at: down(top), foot: [pl.x + tr.x, pl.y + tr.y] as const, name, ...(chin ? { chin } : {}) };
     });
 }
 
@@ -3627,7 +3634,7 @@ function tagAnchor({ spec, safe, placed, cam, centre }: ShotModel, heads: Head[]
     // Yüzü kadrajda olmayan kişinin adı gösterilmez: yakın çekim masadaki gazeteye yaklaşınca Dell'in etiketi ekranın
     // üst kenarına yapışıyordu (Apple s6-sh6, 1 Kas).
     if (near && !faceOnScreen([x, y], cameraPoint(cam, k, centre, near.foot))) return undefined;
-    return { x, y, head: near !== undefined };
+    return { x, y, head: near !== undefined, ...(near?.chin ? { under: cameraPoint(cam, k, centre, near.chin)[1] } : {}) };
   };
 }
 

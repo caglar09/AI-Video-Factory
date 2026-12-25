@@ -30,6 +30,7 @@ const assets = {
   chair: prop("chair", '<svg viewBox="0 0 240 400"><rect x="28" y="20" width="184" height="230" rx="38" fill="#ad6970" stroke="#20243f" stroke-width="10"/><rect x="10" y="220" width="220" height="55" rx="15" fill="#835269" stroke="#20243f" stroke-width="10"/><path d="M75 275V390M165 275V390" stroke="#20243f" stroke-width="16"/></svg>', 240, 400, { realHeight: .95, grounded: true, surface: .49 }),
   keyboard: prop("keyboard", '<svg viewBox="0 0 300 90"><rect x="5" y="5" width="290" height="80" rx="12" fill="#3b4864" stroke="#20243f" stroke-width="8"/><path d="M34 28H266M34 46H266M34 64H266" stroke="#97a6ad" stroke-width="7" stroke-dasharray="12 6"/></svg>', 300, 90, { realHeight: .1, grounded: false }),
   mug: prop("mug", '<svg viewBox="0 0 150 180"><path d="M112 45 Q153 42 145 92 Q142 116 111 114" fill="none" stroke="#20243f" stroke-width="10"/><path d="M18 20H115L108 158Q66 174 25 158Z" fill="#f3d692" stroke="#20243f" stroke-width="9"/><path d="M34 55H98" stroke="#d47b5f" stroke-width="7"/></svg>', 150, 180, { realHeight: .2, grounded: false }),
+  phone: prop("phone", '<svg viewBox="0 0 90 170"><rect x="6" y="6" width="78" height="158" rx="16" fill="#3b4864" stroke="#20243f" stroke-width="9"/><rect x="16" y="22" width="58" height="118" rx="6" fill="#57b894"/><circle cx="45" cy="152" r="6" fill="#f4e7ce"/></svg>', 90, 170, { realHeight: .17, grounded: false }),
   board: prop("board", '<svg viewBox="0 0 400 280"><rect x="5" y="5" width="390" height="270" rx="10" fill="#e7e1cf" stroke="#20243f" stroke-width="10"/><path d="M55 195L120 150L195 170L260 95L335 115" fill="none" stroke="#268b83" stroke-width="13"/></svg>', 400, 280, { realHeight: 1, grounded: false, writable: true }),
 };
 const action = (type: string) => ({ type, start: 0, end: 1 });
@@ -43,7 +44,8 @@ const shots = [
   { name: "pointing", layers: [{ asset: "editor", x: 700, depth: .3, anims: [{ ...action("point"), target: 1 }] }, { asset: "board", x: 1180, y: 680, height: 460 }] },
   { name: "surprised", layers: [{ asset: "manager", x: 960, depth: .3, expression: "surprised", anims: [action("surprised")] }] },
   { name: "holding", layers: [{ asset: "editor", x: 960, depth: .3 }, { asset: "mug", x: 1000, heldBy: 0 }] },
-  { name: "walking", layers: [{ asset: "editor", x: 650, depth: .3, anims: [{ ...action("walk"), toX: 1200 }] }] },
+  { name: "phone", layers: [{ asset: "manager", x: 960, depth: .3, anims: [action("talk")] }, { asset: "phone", x: 1000, heldBy: 0 }] },
+  { name: "walking", layers: [{ asset: "editor", x: 800, depth: .3, anims: [{ ...action("walk"), toX: 1100 }] }], camera: { zoomFrom: 1.6, zoomTo: 1.6 } },
   { name: "closeup", layers: [{ asset: "manager", x: 960, depth: .3, anims: [action("talk")] }], camera: { zoomFrom: 2, zoomTo: 2 } },
   { name: "two-person", layers: [{ asset: "editor", x: 790, depth: .3, anims: [action("talk")] }, { asset: "manager", x: 1130, depth: .3 }] },
 ];

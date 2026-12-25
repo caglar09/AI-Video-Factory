@@ -788,6 +788,18 @@ describe("vektör sahne: karakter iskeleti", () => {
     }
   });
 
+  it("büyük başta kafanın üstünde yer yoksa ad etiketi çenenin altında durur; eski çizimde yeri değişmez", () => {
+    const tag = (meta: VectorAsset["meta"], zoom: number) => {
+      const spec = VectorShot.parse({ layers: [{ asset: "hero", x: 960, depth: 0.3 }], camera: { zoomFrom: zoom, zoomTo: zoom }, texts: [{ text: "Deniz", x: 960, y: 220, style: "label" }] });
+      const model = shotModel(spec, { ...ASSETS, hero: { ...ASSETS.hero, meta } }, "outline", 1920, 1080, false, 5);
+      const frame = shotFrame(model, { shotId: "s1", frame: 75, fps: 30, durationInFrames: 150, width: 1920, height: 1080, insets: false, overlay: false });
+      return { y: frame.texts[0]!.y };
+    };
+    expect(tag({ proportion: "bigHead" }, 2).y).toBeGreaterThan(400);
+    expect(tag({ proportion: "bigHead" }, 1).y).toBeLessThan(400);
+    expect(tag({}, 2).y).toBeLessThan(400);
+  });
+
   it("düşünme duruşu çekim başına seçilir: çene, başını kaşıma, kollar kavuşuk; elde nesneyle kollar kavuşmaz", () => {
     const count = (holding: boolean) => {
       const n = { chin: 0, scratch: 0, ponder: 0 };

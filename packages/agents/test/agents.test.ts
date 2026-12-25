@@ -604,7 +604,7 @@ describe("vektör ajanları", () => {
     const person = { kind: "character" as const, name: "Mina", description: "adult editor" };
     const front = await capture((d) => vectorDesigner(person, big, d));
     expect(front.system).toContain("40–45% of standing height");
-    expect(front.system).toContain('id="arm-r">: rotates around (260, 365)');
+    expect(front.system).toContain('id="arm-r">: rotates around (278, 365)');
     expect(front.system).not.toContain("Head about 1/6");
     expect(front.system).not.toContain("Worked example of the construction");
     const side = await capture((d) => vectorDesigner({ ...person, view: "side", proportion: "bigHead" }, big, d));
