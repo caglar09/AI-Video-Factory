@@ -452,7 +452,7 @@ export function assetGate(
     media?: "vector" | "photo";
     signal?: AbortSignal;
     /** Kanalın sanat stili ve paleti: paletin dayattığı renk ve stilin basamaklı/eskiz çizgisi kusur sayılmasın. */
-    style?: { artStyle: string; palette: string[] };
+    style?: { artStyle: string; palette: string[]; bigHead?: boolean };
     /** Karakter kartının görünümü (yalnız fotoğraf karakterinde): verilirse cevap kusur kodlarını da taşır. */
     view?: string;
   },
@@ -486,7 +486,7 @@ The asset is ${what}.${refs.length ? ` The first ${refs.length} image(s) are rea
 Description: ${input.description}${view ? `\nIntended view: ${view}. List every problem of this view in issues; an empty list means the view is right.` : ""}
 A viewer who was NOT told the name looked at the drawing and said: "${input.guess.guess}" (confidence ${input.guess.confidence}/10). If that does not match the intended subject, recognizable must be low. If the drawing is a different KIND of thing than the original request (what a magazine cover shows instead of the magazine, a desk instead of a chair), recognizable is ≤3 however well it is drawn.${
         input.style
-          ? `\nChannel art style: ${input.style.artStyle}. Palette: ${input.style.palette.join(", ")}. Colours forced by this palette (e.g. an all-blue blueprint look) and the style's own rendering (pixel stepping, sketchy or ink lines, flat fills) are NOT defects; when the palette cannot show the real colours, judge fidelity on shape, parts and proportions instead.`
+          ? `\nChannel art style: ${input.style.artStyle}. Palette: ${input.style.palette.join(", ")}. Colours forced by this palette (e.g. an all-blue blueprint look) and the style's own rendering (pixel stepping, sketchy or ink lines, flat fills) are NOT defects; when the palette cannot show the real colours, judge fidelity on shape, parts and proportions instead.${input.style.bigHead && input.kind === "character" ? " An adult with an intentionally large head (40–45% of height) and compact body is the intended proportion, not a defect; judge connected limbs and identity within this style." : ""}`
           : ""
       }`,
       images: [...refs, ...examples, input.drawing],

@@ -1,6 +1,7 @@
 // Hazır stillerin kısa görünüş açıklamaları (stil penceresinde kartın üstünde). Anahtar `style-about.<paket kimliği>`;
 // her paket için iki dilde bir cümle gerekir (test/server/style-pictures.test.ts denetler). Düzen: common.ts başı.
 export const styleAboutTr = {
+  "style-about.office-comedy": "İri başlı yetişkinler, kalın kontur ve sıcak akşam ofisi.",
   "style-about.flat-explainer": "Sade geometrik şekiller, düz ve canlı renkler, yumuşak gölgeler.",
   "style-about.warm-documentary": "Toprak tonları, doğal oranlar ve yumuşak gün ışığıyla yarı gerçekçi çizim.",
   "style-about.vintage-engraving": "Krem kâğıtta ince çizgi taramalı, tek kırmızı vurgulu 19. yüzyıl gravürü.",
@@ -80,6 +81,7 @@ export const styleAboutTr = {
 } as const;
 
 export const styleAboutEn: Record<keyof typeof styleAboutTr, string> = {
+  "style-about.office-comedy": "Big-headed adults, bold outlines and a warmly lit evening office.",
   "style-about.flat-explainer": "Simple geometric shapes, flat bright colours and soft shadows.",
   "style-about.warm-documentary": "Earthy tones, natural proportions and soft daylight, semi-realistic.",
   "style-about.vintage-engraving": "19th-century engraving: fine hatching on cream paper, one red accent.",

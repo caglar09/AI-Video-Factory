@@ -58,7 +58,7 @@ export function typographyForStyle(style: { pack?: string; craftPreset?: string 
   if (!/^(?:tr|en)(?:-|$)/i.test(lang)) return undefined;
   const pack = style?.craftPreset ?? style?.pack ?? "";
   if (["isometric", "blueprint", "chalkboard", "ascii-crt", "pixel-art", "space-sci-fi", "synthwave"].includes(pack)) return { pair: "technical" };
-  if (["paper-poster", "risograph", "comic-pop", "constructivist", "art-deco", "mid-century"].includes(pack)) return { pair: "poster" };
+  if (["paper-poster", "risograph", "comic-pop", "constructivist", "art-deco", "mid-century", "office-comedy"].includes(pack)) return { pair: "poster" };
   if (["paper-cutout", "storybook", "kids-cartoon", "watercolor", "claymation", "felt"].includes(pack)) return { pair: "warm" };
   if (["warm-documentary", "vintage-engraving", "ottoman-miniature", "manuscript", "sepia-archive", "nature-doc", "noir", "gothic", "ukiyo-e"].includes(pack)) return { pair: "editorial" };
   return { pair: "clear" };

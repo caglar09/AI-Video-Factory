@@ -14,7 +14,7 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 
 - **Dört görsel mod:** iskeletli vektör animasyon, hareketli sabit görseller, görsel ve AI klip karışımı veya tamamen üretilmiş klipler.
 - **3D sahneler (deneysel):** vektör bölüm three.js ile 3D çizilebilir: oda zemine ve duvara izdüşer, kişiler ve nesneler bölümün kendi çizimleriyle derinliklerinde durur, kamera her çekimde aralarında hareket eder. 3D görünümlü pakette kişiler 3D figür olur, masa, oturak ve dizüstü 3D kurulur.
-- **76 stil:** tutarlı palet, çizim kuralları ve dokular; yeniden kullanılabilen karakterler, sunucular ve seri ayarları.
+- **77 stil:** tutarlı palet, çizim kuralları ve dokular; yeniden kullanılabilen karakterler, sunucular ve seri ayarları. *Ofis komedisi* çok büyük başlı, kısa gövdeli yetişkin karakterler çizer.
 - **Birden fazla dilde seslendirilmiş video:** eşzamanlı altyazı, dudak hareketi, müzik ve ses efektleri. Stüdyo Türkçe ve İngilizce kullanılabilir.
 - **Yayın paketi:** video, `.srt` altyazı, başlık, açıklama, bölümler, etiketler, kapak görseli ve yatay bölümlerden dikey Short.
 - **Kendi görüntünüzden Short:** video ve fotoğraflarınızı yükleyin, süreyi seçin (15–180 sn); AI anlatımla ya da orijinal konuşmayla, altyazı, ekran yazıları, müzik ve efektle 9:16 bir Short kurgular.
@@ -134,7 +134,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
   - *Önemli anlar:* sabit görseller ve belli bir oranda AI video klipleri.
   - *Hepsi:* her çekim bir AI klip.
 - **Stil:**
-  - **Stil:** *Otomatik*, 76 stilden biri ya da *Özel*.
+  - **Stil:** *Otomatik*, 77 stilden biri ya da *Özel*.
   - **Stil ipucu:** isteğe bağlı serbest metin.
   - **Çizgi stili:** kalın kontur, konturksuz düz, el çizimi ya da mürekkep. Yalnız vektör modda.
   - **Karakter bankasından karakterler:** bir sunucu ve en çok beş oyuncu. Yalnız vektör modda.

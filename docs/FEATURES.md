@@ -70,7 +70,7 @@ description automatically.
 In the Studio you can accept a drawing the gate rejected, or reject one it passed and add a note for the
 designer. You can also turn the reality check off for one episode.
 
-## 76 ready-made style packs
+## 77 ready-made style packs
 
 Examples include flat explainer, Ottoman miniature, film noir, blueprint, ukiyo-e, synthwave, chalkboard,
 watercolour, 8-bit pixel, risograph, stained glass, isometric diorama, Byzantine mosaic, Egyptian wall

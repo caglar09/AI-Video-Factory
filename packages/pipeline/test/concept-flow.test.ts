@@ -299,6 +299,16 @@ describe("konsept akışı (sahte Claude)", () => {
     expect(state.activity!.some((a) => a.msg.includes("Rider: 3D figür hazırlanamadı"))).toBe(true);
   });
 
+  it("büyük başlı pakette iskelet oranı onaylı ve reddedilen çizimle saklanır", async () => {
+    const passed = await setup(() => 9, "office-comedy");
+    const done = await passed.pipeline.run(passed.id, { until: "concept" });
+    expect(await getJson(passed.store, `${done.concept!.selected.c1!.key}.json`)).toMatchObject({ proportion: "bigHead" });
+    const failed = await setup(() => 5, "office-comedy");
+    const state = await failed.pipeline.run(failed.id, { until: "concept" });
+    const check = Object.values(state.assetChecks!).find((c) => c.entityId === "c1")!;
+    expect(await getJson(failed.store, `${check.rejectedKey}.json`)).toMatchObject({ proportion: "bigHead" });
+  });
+
   it("kapıyı geçemeyen karakter 3 denemeden sonra reddedilir; Stüdyo bölümü çökmez, seçim yapılmaz", async () => {
     const { calls, pipeline, id } = await setup(() => 5);
     const state = await pipeline.run(id, { until: "concept" });
