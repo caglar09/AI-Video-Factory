@@ -190,6 +190,8 @@ describe("diyalog girdisi", () => {
     expect((await read(h, { speakers: [{ character: boId }], lines: [{ text: "Hi." }] }, "en")).speakers[0]!.voice).toEqual(voice("bo-en"));
     await setCharacterVoice(h.store, boId, "en", undefined);
     await setCharacterVoice(h.store, boId, "tr", undefined);
+    await setCharacterVoice(h.store, boId, "en", voice("bo-en"));
+    await setCharacterVoice(h.store, boId, "en", undefined);
     expect((await listLibraryCharacters(h.store)).find((c) => c.id === boId)!.voices).toBeUndefined();
     await expect(setCharacterVoice(h.store, "yok", "en", undefined)).rejects.toThrow("yok");
     await expect(setCharacterVoice(h.store, boId, "İngilizce", voice("x"))).rejects.toThrow("lang");
@@ -376,6 +378,8 @@ describe("diyaloglu bölüm üretimi", () => {
     expect(() => editLine(state, "s1", "l1", { note: "x".repeat(DIALOGUE_LIMITS.noteMax + 1) })).toThrow();
     expect(() => editLine(state, "s1", "l1", { speaker: "sp9" })).toThrow("sp9");
     expect(() => editLine(state, "s1", "l1", { text: "x", before: "eski" })).toThrow("bu arada değişti");
+    editLine(state, "s1", "l1", { speaker: "sp2" });
+    expect(state.script!.scenes[0]!.lines![0]).toMatchObject({ speaker: "sp2", text: LINES[0]!.text });
     expect(() => editNarration(state, "s1", "x")).toThrow("replik");
     expect(() => setLang(state, "en")).toThrow();
     expect(() => setScriptNote(state, "kısalt")).toThrow();
@@ -427,6 +431,48 @@ describe("diyaloglu bölüm üretimi", () => {
     expect(state.voice!.s1).toBeUndefined();
   });
 
+  it("replik başka konuşana verilirse eski sürümün sesi oturmaz; ses adı olmayan konuşan da sürümde görünür", async () => {
+    const h = harness();
+    const { id } = await produced(h);
+    const repo = new EpisodeRepo(h.store);
+    await repo.update(id, (s) => setSpeakerVoice(s, "sp2", { providerId: "tts:fake" }));
+    const second = await h.pipeline.run(id, { until: "timeline" });
+    const ready = await readyVoices(h.store, second);
+    expect(ready[0]!.speakers![1]).toEqual({ speaker: "sp2", providerId: "tts:fake" });
+    // Sonradan eklenen konuşanın (o sürümde yoktu) sesi eski sürüme dönünce durur.
+    await repo.update(id, (s) => { s.input.dialogue!.speakers.push({ id: "sp3", name: "Cem", voice: voice("c") }); });
+    const back = await useVoice({ store: h.store }, id, ready[1]!.version);
+    expect(back.input.dialogue!.speakers.map((s) => s.voice.voiceId)).toEqual(["ada-tr", "quiet", "c"]);
+    await repo.update(id, (s) => { s.approvals = {}; editLine(s, "s1", "l2", { speaker: "sp1" }); });
+    expect((await readyVoices(h.store, await h.load(id))).every((v) => v.stale === "text")).toBe(true);
+  });
+
+  it("yeniden seslendirmede tohum değişir; sesi elle değişen sahne yeniden okunur; bilinmeyen ses türü de okunur", async () => {
+    const h = harness();
+    const { id } = await produced(h);
+    const repo = new EpisodeRepo(h.store);
+    await repo.update(id, (s) => { s.voiceRedraws = { s1: 1 }; s.input.dialogue!.speakers[1]!.voice = voice("z"); delete s.done.voice; });
+    h.gateway.plan.mockImplementation(() => [{ adapter: { id: "tts:fake" } }]);
+    const generate = h.gateway.generate.getMockImplementation()!;
+    h.gateway.generate.mockImplementation(async (req, run) => {
+      const res = await generate(req, run);
+      return { ...res, files: [{ key: res.files[0]!.key, mimeType: "audio/x-odd" }] };
+    });
+    const before = h.gateway.requests.length;
+    const state = await h.pipeline.run(id, { only: "voice" });
+    expect(h.gateway.requests.slice(before).map((r) => [r.req.capability, r.req.seed])).toEqual(Array(3).fill(["tts_timestamps", 1]));
+    expect(state.voice!.s1!.lines![1]!.voice).toEqual(voice("z"));
+  });
+
+  it("elle seçilmiş yazı tipi hikâye yeniden kurulunca korunur", async () => {
+    const h = harness();
+    const { id } = await produced(h);
+    const fonts = { heading: { family: "Inter" } } as never;
+    await new EpisodeRepo(h.store).update(id, (s) => { s.fonts = fonts; });
+    await h.pipeline.run(id, { only: "story" });
+    expect((await h.load(id)).fonts).toEqual(fonts);
+  });
+
   it("seçilen ses başarısız olursa başka sese düşülmez; durdurucu hatalar olduğu gibi geçer", async () => {
     const h = harness();
     const { adaId } = await bank(h);
@@ -472,17 +518,28 @@ describe("diyaloglu bölüm üretimi", () => {
     await expect(h.pipeline.run(id, { only: "voice" })).rejects.toThrow("sp2");
   });
 
-  it("maliyet tahmininde konuşan başına ses satırı vardır; hikâye ve senaryo ajanı yoktur", async () => {
+  it("maliyet tahmininde konuşan başına ses fiyatlanır, aşama tek satırdır; hikâye ve senaryo ajanı yoktur", async () => {
     const h = harness();
     const { adaId, boId } = await bank(h);
     const id = await open(h, { speakers: [{ character: adaId }, { character: boId }], lines: LINES });
     const { estimateEpisode } = await import("../src/estimate.ts");
-    const gateway = { ...h.gateway, plan: () => [{ adapter: { id: "tts:fake", price: { unit: "chars", usdPer1k: 1 } }, estimateMicros: 1000, spec: { id: "tts:fake" } }] };
+    const tts = (adapterId: string, capability: string, price: object) =>
+      ({ id: adapterId, local: false, capabilities: [capability], limits: {}, qualityPrior: 0.8, price, generate: async () => ({ files: [] }) }) as never;
+    const providers = [tts("tts:fake", "tts", { unit: "per_1k_chars", usd: 1 }), tts("tts:open", "tts_timestamps", { unit: "unknown" })];
     const state = await h.load(id);
-    const rows = (await estimateEpisode(state, gateway as never)).rows;
+    const chars = LINES.reduce((n, l) => n + l.text.length, 0);
+    const voiceRows = (s: EpisodeState) => estimateEpisode(s, { providers, latency: {} }).rows.filter((r) => r.stage === "voice");
+    const rows = estimateEpisode(state, { providers, latency: {} }).rows;
     expect(rows.filter((r) => r.stage === "story" || r.stage === "script")).toEqual([]);
-    // Ses tek satırdır: bütün replikler, her konuşan kendi servisiyle.
-    expect(rows.filter((r) => r.stage === "voice")).toMatchObject([{ quantity: LINES.reduce((n, l) => n + l.text.length, 0) }]);
+    expect(voiceRows(state)).toMatchObject([{ providerId: "tts:fake", quantity: chars }]);
+    expect(voiceRows(state)[0]!.costUsd).toBeCloseTo(chars / 1000, 6);
+    // Senaryo henüz yoksa girdideki replikler sayılır; repliği olmayan konuşan fiyata girmez.
+    delete state.script;
+    state.input.dialogue!.speakers.push({ id: "sp3", name: "Cem", voice: voice("c") });
+    expect(voiceRows(state)).toMatchObject([{ providerId: "tts:fake", quantity: chars }]);
+    // Fiyatı bilinmeyen bir servis varsa satır da bilinmiyor görünür.
+    state.input.dialogue!.speakers[1]!.voice = { providerId: "tts:open", voiceId: "o" };
+    expect(voiceRows(state)).toMatchObject([{ providerId: "tts:fake + tts:open", priceKnown: false }]);
   });
 });
 
@@ -498,6 +555,8 @@ describe("diyalog eylemleri (servis)", () => {
     expect(await act(h, id, { type: "edit-line", sceneId: "s1", lineId: "l2", text: "Peki.", seen })).toEqual({ ok: true, seen: gateDigests(await h.load(id)).script });
     expect(await act(h, id, { type: "edit-line", sceneId: "s1", lineId: "l2", text: "Peki peki.", seen: "eski" })).toEqual({ ok: true });
     expect(await act(h, id, { type: "edit-line", sceneId: "s1", lineId: "l2", text: "Son." })).toEqual({ ok: true });
+    await expect(h.pipeline.importBankCharacter({ name: "C", description: "d", pack: "office-comedy", svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20"/>' })).rejects.toThrow();
+    await expect(h.pipeline.importBankCharacter({ name: "C", description: "d", pack: "office-comedy", svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' })).rejects.toThrow("-");
   });
 
   it("konuşanın sesi yerinde ya da kopyada değişir", async () => {

@@ -159,7 +159,7 @@ export function buildTimeline(
       text: w.text,
       // Okunuş yazılıştan farklıysa ağız şekilleri ve vurgu onu izler; altyazı yine yazılışı gösterir.
       ...(w.say ? { say: w.say } : {}),
-      ...(w.speaker ? { speaker: onScreenAs[w.speaker] ?? `speaker:${w.speaker}` } : {}),
+      ...(w.speaker ? { speaker: onScreenAs[w.speaker]! } : {}),
       startMs: w.startMs + offsets[id]!,
       endMs: w.endMs + offsets[id]!,
       ...(i === 0 ? { sceneStart: true } : {}),

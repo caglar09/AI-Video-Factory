@@ -3560,7 +3560,7 @@ export class EpisodePipeline {
       if (state.input.dialogue) {
         // Elle düzenlenmiş replikler senaryoda durur; yeniden çalışınca girdiden kurulup silinmez.
         if (!state.script?.scenes.some((s) => s.lines)) state.script = dialogueScript(state.input.dialogue);
-        const lines = state.script.scenes.reduce((n, s) => n + (s.lines?.length ?? 0), 0);
+        const lines = state.script.scenes.reduce((n, s) => n + s.lines!.length, 0);
         this.log(msg("log.dialogue.script", { scenes: state.script.scenes.length, lines }));
         return;
       }

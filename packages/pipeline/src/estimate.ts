@@ -356,7 +356,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
 
   /** Diyalog: her konuşanın replikleri kendi servisiyle fiyatlanır; aşama tek satırdır. */
   function addDialogueVoice() {
-    const lines: { speaker: string; text: string }[] = state.script?.scenes.flatMap((s) => s.lines ?? []) ?? input.dialogue!.scenes.flatMap((s) => s.lines);
+    const lines: { speaker: string; text: string }[] = state.script?.scenes.flatMap((s) => s.lines!) ?? input.dialogue!.scenes.flatMap((s) => s.lines);
     const parts = input.dialogue!.speakers.flatMap((speaker) => {
       const own = lines.filter((l) => l.speaker === speaker.id);
       if (!own.length) return [];
