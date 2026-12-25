@@ -1069,6 +1069,14 @@ describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
   });
 });
 
+describe("series", () => {
+  it("komut deposundaki serileri listeler", async () => {
+    const r = await cli("series", "list");
+    expect(r.code).toBe(0);
+    expect(r.out).toBe("");
+  });
+});
+
 describe("project ve backup", () => {
   const store = () => new FsAssetStore(join(dir, ".data", "assets"));
 

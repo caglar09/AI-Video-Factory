@@ -43,6 +43,7 @@ import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation }
 import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, listCustomStyles, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, reopenGameAssetItems, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
+import { seriesCommand } from "./series.ts";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
 import { episodeCommand, positive, renderDemo } from "./episode.ts";
@@ -118,6 +119,13 @@ Komutlar:
   bank fix <çizim> [--note "..."]   Kapıdan geçemeyen çizimi son denemesinden, notla yeniden çizer
                                     Konudan bağımsız karakter çizer ve kapıdan geçirir (Claude, ~$0.15–0.35)
   bank mascot <kimlik> --series "Seri" [--remove]   Serinin maskotu: serinin her bölümüne kendiliğinden girer
+  series [list]                     Kayıtlı seri kurulumları (kadro, sesler, görünüm, dil, en boy, mekân)
+  series show <seri>                kurulum, kadro (çıkarılanlarla) ve bölümler; <seri> ad ya da kimlik
+  series new --file kurulum.json    {"name":"..","cast":[{"characterId":"<banka kimliği>","name":"..",
+                                    "voices":{"tr":{"providerId":"..","voiceId":".."}}}],"lang":"tr","aspect":"9:16",
+                                    "setting":"..","captions":true,"format":{"tempo":"normal|relaxed|brisk"}}
+  series edit <seri> --file d.json  yalnız verilen alanlar değişir; listede olmayan oyuncu pasif olur, sesi saklanır
+  series delete <seri>              yalnız kurulum kaydı silinir; bölümler ve karakterler kalır
 
   episode new --topic "..." [--lang tr] [--minutes 3] [--tier economy] [--budget 10]
               [--clips 0.2] [--style "..."] [--voice id] [--vertical]
@@ -133,6 +141,7 @@ Komutlar:
                                     "voice":{"providerId":"..","voiceId":".."}}],"lines":[{"speaker":"..","text":"..","note":".."}]}
                                     isteğe bağlı "elements": [{"text":"..","kind":"card","scene":"s1","line":"l1"}] (henüz çizilmez)
                                     (1-4 konuşan; replikler aynen kullanılır; voice yoksa karakterin o dildeki varsayılan sesi)
+                                    --series <kayıtlı seri>: kadro, ses ve ayarlar kurulumdan kopyalanır; "speakers" gerekmez
   episode new --film --topic "brif" [--sec 30] [--vertical] [--color "#ff4f1f"]... [--asset logo.png]... [--narration]
               [--voice id] [--lang tr] [--no-qa: kare denetimi kapalı]
                                     Hareketli grafik filmi (10–180 sn): insan figürü ve çizim yok; kinetik yazı, veri,
@@ -352,6 +361,7 @@ async function main(): Promise<void> {
       "no-music": { type: "boolean", default: false },
       film: { type: "boolean", default: false },
       dialogue: { type: "string" },
+      file: { type: "string" },
       speaker: { type: "string" },
       "voice-service": { type: "string" },
       "lang-voice": { type: "string", multiple: true },
@@ -534,6 +544,11 @@ async function main(): Promise<void> {
         console.log(`  [${l.count}] ${l.rule}`);
       }
     }
+    return;
+  }
+
+  if (command === "series") {
+    await seriesCommand({ store: createStoreFromEnv(process.env), providers, print: (line) => console.log(line) }, positionals[1], positionals[2], { file: values.file });
     return;
   }
 
