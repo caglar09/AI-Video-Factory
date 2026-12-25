@@ -149,7 +149,8 @@ export function lineSpans(state: Pick<EpisodeState, "input" | "cast">, lines: re
     const from = at;
     at += line.text.split(/\s+/).filter(Boolean).length;
     const asset = assets[line.speaker]!;
-    return { from, to: at - 1, name: speakerOf(state, line.speaker)?.name ?? line.speaker, ...(asset.startsWith("speaker:") ? {} : { asset }) };
+    // Konuşanı olmayan replik seslendirmede durur: çekim planına gelmez.
+    return { from, to: at - 1, name: speakerOf(state, line.speaker)!.name, ...(asset.startsWith("speaker:") ? {} : { asset }) };
   });
 }
 

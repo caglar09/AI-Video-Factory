@@ -1,4 +1,4 @@
-import { LineStyle, LocalizedError, msg, stylePackOf, VectorAssetMeta, type VoicePick, type VoicesByLang } from "@ys/core";
+import { LANG_KEY, LineStyle, LocalizedError, msg, stylePackOf, VectorAssetMeta, type VoicePick, type VoicesByLang } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { cleanSeries, sameSeries } from "./series.ts";
 import { lineStyleOf, motionModeOf, type EpisodeInput, type EpisodeState } from "./state.ts";
@@ -142,6 +142,8 @@ export async function setMascot(store: AssetStore, id: string, series: string, o
 
 /** Karakterin bir dildeki varsayılan sesini yazar (`voice` yoksa kaldırır). Var olan bölümler kendi kopyasını korur. */
 export async function setCharacterVoice(store: AssetStore, id: string, lang: string, voice: VoicePick | undefined): Promise<LibraryCharacter> {
+  // Geçersiz dil anahtarı kaydı okunmaz kılardı: yazmadan önce denetlenir.
+  if (!LANG_KEY.test(lang)) throw new LocalizedError(msg("err.dialogue.invalid", { what: "lang" }));
   const c = (await listLibraryCharacters(store)).find((l) => l.id === id);
   if (!c) throw new LocalizedError(msg("err.bank.notFound", { id }));
   const meta = VectorAssetMeta.parse(await getJson(store, `${c.key}.json`));
