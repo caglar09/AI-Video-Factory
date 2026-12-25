@@ -245,13 +245,18 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
   const { items } = await collectHub(locale, Date.now());
   const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
   const storage = store();
-  const deps = { store: storage, repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
+  const checkDeleteStatus = (status: string) => {
+    if (!HUB_DELETABLE.includes(status === "idle" ? "draft" : status as WorkStatusId) && !(done && status === "done") && !(waiting && targets.length === 1 && status === "waiting")) {
+      throw new Error(translator(locale)(status === "running" ? "work.delete.running" : "jobs.hub.delete.notAllowed"));
+    }
+  };
+  const deps = { store: storage, repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob, checkDeleteStatus };
   const results: HubDeleteResult[] = [];
   for (const target of targets) {
     const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
     if (!item) { results.push({ id: target.id, ok: false, title: target.id, error: translator(locale)("jobs.hub.delete.notFound") }); continue; }
     // Tek işin onaylanmış "Sil"i bitmiş ve onay bekleyen işi de siler; İşler'in toplu seçimi onay bekleyeni seçtirmez.
-    if (!HUB_DELETABLE.includes(item.status) && !(done && item.status === "done") && !(waiting && item.status === "waiting")) {
+    if (!HUB_DELETABLE.includes(item.status) && !(done && item.status === "done") && !(waiting && targets.length === 1 && item.status === "waiting")) {
       results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)(item.status === "running" ? "work.delete.running" : "jobs.hub.delete.notAllowed") });
       continue;
     }
