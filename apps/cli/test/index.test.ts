@@ -226,6 +226,7 @@ describe("yardım, sürüm ve listeler", () => {
       const r = await cli(...args);
       expect(r.code).toBe(0);
       expect(r.out).toContain("Kullanım: pnpm ys <komut>");
+      expect(r.out).toContain("video yerinde değişir, --copy ayrı kopya açar");
     }
   });
 

@@ -68,6 +68,14 @@ describe("TimelinePlayer: bölümü render etmeden oynatır", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/episodes/e1/timeline?draft=kept", expect.objectContaining({ cache: "no-store" }));
   });
 
+  it("seçilen sürümü salt izleme adresinden yükler", async () => {
+    const fetchMock = vi.fn(async () => json(TIMELINE));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<TimelinePlayer id="e1" savedVersion={3} />);
+    expect(await screen.findByTestId("player")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith("/api/episodes/e1/timeline?version=3", expect.objectContaining({ cache: "no-store" }));
+  });
+
   it("zaman çizelgesini yükler, statik kökü ayarlar, oynatıcıya boyutları verir ve süreyi bildirir", async () => {
     const fetchMock = vi.fn(async () => json(TIMELINE));
     vi.stubGlobal("fetch", fetchMock);

@@ -161,7 +161,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("episode_set_voice keeps the episode and copies a rendered one", async () => {
+  it("episode_set_voice changes a rendered episode in place or explicitly copies it", async () => {
     const script = { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] };
     const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t" };
     await repo.save(makeState("ep-voice", { script, done } as never));
@@ -172,11 +172,14 @@ describe("apps/mcp server and jobs", () => {
       expect(set.structuredContent).toMatchObject({ ok: true, episodeId: "ep-voice", copied: false });
       expect((await repo.load("ep-voice")).input.voiceChoice).toEqual({ providerId: "fake:tts", voiceId: "nova" });
 
-      const copied = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-done", providerId: "fake:tts", wait: 0 } });
+      const changed = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-done", providerId: "fake:tts", wait: 0 } });
+      expect(changed.structuredContent).toMatchObject({ ok: true, episodeId: "ep-done", copied: false });
+      expect((await repo.load("ep-done")).input.voiceChoice).toEqual({ providerId: "fake:tts" });
+      const copied = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "fake:tts", copy: true, wait: 0 } });
       const { episodeId } = copied.structuredContent as { episodeId: string };
-      expect(episodeId).not.toBe("ep-done");
+      expect(episodeId).not.toBe("ep-voice");
       expect((await repo.load(episodeId)).input.voiceChoice).toEqual({ providerId: "fake:tts" });
-      expect((await repo.load("ep-done")).input.voiceChoice).toBeUndefined();
+      expect((await repo.load("ep-voice")).input.voiceChoice).toEqual({ providerId: "fake:tts", voiceId: "nova" });
 
       const missing = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "gone:tts" } });
       expect(missing.structuredContent).toMatchObject({ code: "err.voice.chosenMissing" });
@@ -210,7 +213,27 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
-  it("lists all 44 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists versions and refuses operations on missing versions", async () => {
+    await repo.save(makeState("ep-versions"));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const list = await conn.client.callTool({ name: "episode_versions", arguments: { episodeId: "ep-versions" } });
+      expect(list.structuredContent).toMatchObject({ versions: [], voices: [], renders: [] });
+      for (const name of ["episode_restore_version", "episode_pin_version", "episode_unpin_version", "episode_use_voice"]) {
+        const result = await conn.client.callTool({ name, arguments: { episodeId: "ep-versions", version: 1 } });
+        expect(result.isError).toBe(true);
+      }
+      await putJson(store, "episodes/ep-versions/versions/index.json", { schema: 1, next: 2, versions: [{ n: 1, file: "one", at: "t", fp: "a", saved: true }], renders: [] });
+      for (const name of ["episode_pin_version", "episode_unpin_version"]) {
+        const result = await conn.client.callTool({ name, arguments: { episodeId: "ep-versions", version: 1 } });
+        expect(result.structuredContent).toMatchObject({ ok: true, episodeId: "ep-versions" });
+      }
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("lists all 49 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -235,9 +258,11 @@ describe("apps/mcp server and jobs", () => {
         "episode_list",
         "episode_make_shorts",
         "episode_outputs",
+        "episode_pin_version",
         "episode_redraw",
         "episode_redraw_cast",
         "episode_replan",
+        "episode_restore_version",
         "episode_rewrite_script",
         "episode_run",
         "episode_set_lang",
@@ -245,6 +270,9 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_voice",
         "episode_show",
         "episode_status",
+        "episode_unpin_version",
+        "episode_use_voice",
+        "episode_versions",
         "gallery_get_image",
         "gallery_list",
         "links_set",
@@ -280,6 +308,11 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_voice",
         "episode_delete",
         "episode_discard_change",
+        "episode_versions",
+        "episode_restore_version",
+        "episode_pin_version",
+        "episode_unpin_version",
+        "episode_use_voice",
         "episode_cancel",
         "episode_get_image",
       ]) {

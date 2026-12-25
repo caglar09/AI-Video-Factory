@@ -21,6 +21,7 @@ vi.mock("../../src/app/episodes/[id]/timeline-player", () => ({ default: "oynati
 import { PreviewStop } from "../../src/app/videos/[id]/preview-stop.tsx";
 // "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
 vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+vi.mock("../../src/app/videos/[id]/version-panel", () => ({ VersionPanel: (p: { onWatch: (id: string) => void; onWatchVersion: (n: number) => void; onListenVoice: (n: number) => void; onRestored: () => void }) => <div data-version-panel=""><button onClick={() => p.onWatch("r")}>history:video</button><button onClick={() => p.onWatchVersion(2)}>history:version</button><button onClick={() => p.onListenVoice(3)}>history:voice</button><button onClick={p.onRestored}>history:restore</button></div>, OldRenderPlayer: (p: { onClose: () => void }) => <button data-old-render="" onClick={p.onClose}>history:close</button> }));
 
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import type { EpisodeResponse } from "../../src/lib/types.ts";
@@ -88,6 +89,22 @@ const noteBox = (n: number) => screen.getByRole("textbox", { name: tr("preview.n
 const type = (element: Element, value: string) => fireEvent.change(element, { target: { value } });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); player.props = undefined; });
+
+it("shows a selected saved video or draft without altering the current draft", async () => {
+  api(() => view());
+  await show();
+  await click(button("history:video"));
+  expect(document.querySelector("[data-old-render]")).toBeTruthy();
+  await click(button("history:close"));
+  await click(button("history:version"));
+  expect(screen.getByText(tr("video-stops.history.viewingVersion", { n: 2 }))).toBeTruthy();
+  await click(button("history:voice"));
+  expect(screen.getByText(tr("video-stops.history.listening", { n: 3 }))).toBeTruthy();
+  await click(button(tr("video-stops.history.current")));
+  await click(button("history:version"));
+  await click(button("history:restore"));
+  expect(screen.queryByText(tr("video-stops.history.viewingVersion", { n: 2 }))).toBeNull();
+});
 
 describe("PreviewStop: altyazıdan okunuş", () => {
   const reads = () => json({ lang: "tr", revision: 1, fingerprint: "fp", effective: [], shared: [], overrides: {}, pending: null, lines: {}, outdated: ["s1"] });

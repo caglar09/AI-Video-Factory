@@ -1,5 +1,5 @@
 import { useVoice } from "@ys/pipeline";
-import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, versionNumber, withCliCancellation } from "@ys/pipeline/service";
+import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, listVersions, versionNumber, withCliCancellation } from "@ys/pipeline/service";
 import { forgetUnknown } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
@@ -45,6 +45,7 @@ export interface EpisodeArgs {
   clips?: string;
   style?: string;
   voice?: string;
+  copy?: boolean;
   until?: string;
   from?: string;
   only?: string;
@@ -125,6 +126,28 @@ export async function episodeCommand(
   store?: AssetStore,
 ): Promise<void> {
   switch (sub) {
+    case "versions": {
+      if (!id) throw new Error("Kullanım: episode versions <id>");
+      if (!store) throw new Error("depo gerekli");
+      console.log(JSON.stringify(await listVersions(store, await new EpisodeRepo(store).load(id)), null, 2));
+      return;
+    }
+    case "restore-version":
+    case "pin-version":
+    case "unpin-version": {
+      if (!id || !args.value) throw new Error(`Kullanım: episode ${sub} <id> <sürüm>`);
+      if (!store) throw new Error("depo gerekli");
+      await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => Boolean(await liveLock(store, id)),
+        /* v8 ignore next -- bu üç işlem iş başlatmaz */
+        startJob: async () => {},
+        /* v8 ignore next -- bu üç işlem iş iptal etmez */
+        cancelJob: () => {},
+      }, id, { type: sub, version: args.value });
+      return;
+    }
     case "audit-voice": {
       if (!id) throw new Error("bölüm kimliği gerekli");
       const state = await pipeline.auditVoice(id);
@@ -159,10 +182,8 @@ export async function episodeCommand(
       return;
     }
     case "voice": {
-      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>]  (servisler: pnpm ys providers)");
+      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--copy]  (servisler: pnpm ys providers)");
       if (!store) throw new Error("depo gerekli");
-      const rendered = Boolean((await pipeline.load(id)).done.render);
-      // Stüdyo ve MCP ile aynı eylem. Çıktısı hazır video değişmez: yeni sesli kopyası üretilir.
       const result = await dispatchEpisodeAction({
         store,
         repo: new EpisodeRepo(store),
@@ -171,7 +192,7 @@ export async function episodeCommand(
         /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
         cancelJob: () => {},
         providers: args.providers,
-      }, id, { type: rendered ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
+      }, id, { type: args.copy ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
       for (const copy of result.ids ?? []) console.log(copy);
       return;
     }

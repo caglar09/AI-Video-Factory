@@ -860,23 +860,26 @@ describe("episode voice", () => {
     expect(h.calls.run).toEqual([]);
   });
 
-  it("seslendirilmiş videoda üretimi sürdürür; çıktısı hazır videoyu kopyalar", async () => {
+  it("seslendirilmiş videoda üretimi sürdürür; kopyayı yalnız istendiğinde açar", async () => {
     const voiced = { ...spoken(), voice: {} } as EpisodeState;
     const planned = await setup(voiced);
     await episodeCommand(planned.h.pipeline, "voice", "e1", { value: "local:say", providers }, planned.store);
     expect(planned.h.calls.run).toEqual([["e1", expect.anything()]]);
 
     const done = await setup(spoken({ style: "x", story: "x", script: "x", cast: "x", concept: "x", render: "x" }));
+    await episodeCommand(done.h.pipeline, "voice", "e1", { value: "local:say", providers }, done.store);
+    expect((await done.load()).input.voiceChoice).toEqual({ providerId: "local:say" });
+    const original = await setup(spoken({ style: "x", story: "x", script: "x", cast: "x", concept: "x", render: "x" }));
     const lines: string[] = [];
     const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
     // Kopya sahte üretim hattında yoktur: koşması istendiğini görmek yeter.
-    done.h.pipeline.run = (async (id: string) => done.load(id)) as never;
-    await episodeCommand(done.h.pipeline, "voice", "e1", { value: "local:say", providers }, done.store);
+    original.h.pipeline.run = (async (id: string) => original.load(id)) as never;
+    await episodeCommand(original.h.pipeline, "voice", "e1", { value: "local:say", providers, copy: true }, original.store);
     log.mockRestore();
     const copy = lines.at(-1)!;
     expect(copy).not.toBe("e1");
-    expect((await done.load(copy)).input.voiceChoice).toEqual({ providerId: "local:say" });
-    expect((await done.load()).input.voiceChoice).toBeUndefined();
+    expect((await original.load(copy)).input.voiceChoice).toEqual({ providerId: "local:say" });
+    expect((await original.load()).input.voiceChoice).toBeUndefined();
   });
 
   it("servis verilmezse, depo yoksa ve bağlı olmayan serviste durur", async () => {
@@ -918,6 +921,31 @@ describe("episode discard-change", () => {
     const { pipeline } = fakePipeline();
     await expect(episodeCommand(pipeline, "discard-change", undefined, {})).rejects.toThrow("episode discard-change <id>");
     await expect(episodeCommand(pipeline, "discard-change", "e1", {})).rejects.toThrow("depo gerekli");
+  });
+});
+
+describe("episode versions", () => {
+  it("listeler ve olmayan sürümde değişikliği reddeder", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-versions-")));
+    await new EpisodeRepo(store).save(base());
+    const { pipeline } = fakePipeline();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await episodeCommand(pipeline, "versions", "e1", {}, store);
+      expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ versions: [], voices: [], renders: [] });
+      for (const sub of ["restore-version", "pin-version", "unpin-version"]) {
+        await expect(episodeCommand(pipeline, sub, "e1", { value: "1" }, store)).rejects.toThrow();
+        await expect(episodeCommand(pipeline, sub, "e1", {}, store)).rejects.toThrow("Kullanım");
+        await expect(episodeCommand(pipeline, sub, "e1", { value: "1" })).rejects.toThrow("depo gerekli");
+      }
+      await expect(episodeCommand(pipeline, "versions", undefined, {}, store)).rejects.toThrow("Kullanım");
+      await expect(episodeCommand(pipeline, "versions", "e1", {})).rejects.toThrow("depo gerekli");
+      await putJson(store, "episodes/e1/versions/index.json", { schema: 1, next: 2, versions: [{ n: 1, file: "one", at: "t", fp: "a", saved: true }], renders: [] });
+      await episodeCommand(pipeline, "pin-version", "e1", { value: "1" }, store);
+      await episodeCommand(pipeline, "unpin-version", "e1", { value: "1" }, store);
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 

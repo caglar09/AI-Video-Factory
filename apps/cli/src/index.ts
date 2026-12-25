@@ -136,9 +136,9 @@ Komutlar:
               aşamalar: style story script voice shots keyframes clips timeline render
                                     [--provider <klip servisi>] [--models <rol→model JSON>]: bölüme yazılır, sonra sürer
   episode show <id>
-  episode voice <id> <ses servisi|auto> [--voice <ses kimliği>]
+  episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--copy]
                                     videonun sesini değiştirir (servisler: ys providers): çekim planı ve çizimler durur,
-                                    zamanlar yeni sese uyar; çıktısı hazır videonun yeni sesli kopyası üretilir
+                                    zamanlar yeni sese uyar; video yerinde değişir, --copy ayrı kopya açar
   episode redraw <id> --shots s1-sh1,s2-sh1 [--note "..." | --moving on|off]
                                     seçilen çekimleri yeniden çizer (not: Animasyon/Gerçekçi, en çok 300 karakter) ya da
                                     çizmeden hareketli/sabit yapar; ardından üretim sürer (yeni resim ve klip ücretli olabilir)
@@ -152,6 +152,8 @@ Komutlar:
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   episode discard-change <id>        uygulanmamış değişiklikten vazgeçer: son çalışan taslağa döner (üretim başlatmaz)
   episode use-voice <id> <sürüm>     o sürümdeki hazır sese geçer (ücretsiz; render başlamaz)
+  episode versions <id>              sürümleri ve hazır sesleri listeler
+  episode restore-version|pin-version|unpin-version <id> <sürüm>
   photo|character|game-asset approve-cost <proje> <iş>
   episode select <id> <varlık>=<sıra>      örn. c1=2 (konsept adayı seç)
   episode preview <id> [--trial]    seçilen referanslarla deneme kareleri (--trial: tek deneme klibi)
@@ -235,6 +237,7 @@ async function main(): Promise<void> {
       negative: { type: "string" },
       text: { type: "string" },
       voice: { type: "string" },
+      copy: { type: "boolean", default: false },
       lang: { type: "string" },
       image: { type: "string" },
       last: { type: "string" },
@@ -560,6 +563,7 @@ async function main(): Promise<void> {
       noReverseViews: values["no-reverse-views"],
       noSetDressing: values["no-set-dressing"],
       noNarration: values["no-narration"],
+      copy: values.copy,
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
       retryUnknown: values["retry-unknown"],
