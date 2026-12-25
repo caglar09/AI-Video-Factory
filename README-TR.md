@@ -140,9 +140,9 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
   - **Karakter bankasından karakterler:** bir sunucu ve en çok beş oyuncu. Yalnız vektör modda.
 - **Dil ve ses:**
   - **Dil:** Türkçe, İngilizce, İspanyolca, Brezilya Portekizcesi, Almanca, Fransızca, Arapça, Hintçe, Japonca ya da Endonezce.
-  - **Anlatıcı sesi.** Sonradan video ekranındaki **Sesi değiştir** ile başka servis, model ve ses seçilir; uygulamadan önce kendi cümlenle örnek dinlenir. Çizimler ve çekimler durur, zamanlar yeni sese uyar; bitmiş video değişmez, kopyası açılır. Seçilen servis başka biriyle değiştirilmez. CLI `episode voice <kimlik> <servis|auto> [--voice <ad>]`.
+  - **Anlatıcı sesi.** Sonradan video ekranındaki **Sesi değiştir** ile başka servis, model ve ses seçilir; uygulamadan önce kendi cümlenle örnek dinlenir. Çizimler ve çekimler durur, zamanlar yeni sese uyar; bitmiş videoda ses aynı videoda değişir (önceki video ve ses saklanır, yeni video sen onaylayınca render edilir) ya da istersen yeni sesle ayrı bir kopya açarsın. Seçilen servis başka biriyle değiştirilmez. CLI `episode voice <kimlik> <servis|auto> [--voice <ad>]`.
   - **Düşen değişiklik önizlemeyi götürmez.** Yeni taslak hazır olana kadar Önizleme durağı son çalışan taslağı oynatır; **Yeniden dene** ya da **Vazgeç** (önceki taslağa ya da videoya dönülür; üretim başlamaz, harcanan ücret geri gelmez) sunar. CLI `episode discard-change <kimlik>`.
-  - **Önceki videolar saklanır.** Her render ve Short `.data/episodes/<kimlik>/renders/` altında kendi klasörüne yazılır; önceki taslaklar sürüm olarak kaydedilir (son 10). Video silinene dek diskte yer kaplar; sürüm ekranı henüz yok.
+  - **Önceki videolar saklanır.** Her render ve Short `.data/episodes/<kimlik>/renders/` altında kendi klasörüne yazılır; önceki taslaklar sürüm olarak kaydedilir (son 10, ayrıca en çok 3 sabitlenmiş sürüm ve her sesin en yeni sürümü). Video silinene dek diskte yer kaplar; sürüm ekranı henüz yok. CLI ve MCP ile bitmiş videonun sesi değiştirilirse yine kopya açılır.
 - **Süre:** 1, 3, 5 ya da 10 dakika, varsayılan 1; *Gelişmiş* altında 1–20 arası herhangi bir süre.
 - **Maliyet:**
   - **Kalite seviyesi:** ekonomi, standart ya da premium.

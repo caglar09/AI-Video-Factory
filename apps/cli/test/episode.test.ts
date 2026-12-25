@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { CharacterIdentityCard, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, trText } from "@ys/core";
 import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson } from "@ys/storage";
 import { putReadyCard } from "../../../packages/pipeline/test/card-fixtures.ts";
@@ -19,10 +19,15 @@ vi.mock("node:child_process", async (orig) => ({
   },
 }));
 // @ys/pipeline'ın ağır kısmı (Remotion, Agent SDK) yüklenmez; CLI'ın kullandığı saf yardımcılar gerçektir.
-vi.mock("@ys/pipeline", async () => ({
-  ...(await import("@ys/pipeline/light")),
-  ...(await import("../../../packages/pipeline/src/timing.ts")),
-}));
+vi.mock("@ys/pipeline", async () => {
+  // Hazır sese geçiş gerçeğiyle sınanır (ajan ve TTS çağırmaz); `vi.fn` yalnız bir testte günlüğünü taklit etmek için.
+  const actions = await import("../../../packages/pipeline/src/version-actions.ts");
+  return {
+    ...(await import("@ys/pipeline/light")),
+    ...(await import("../../../packages/pipeline/src/timing.ts")),
+    useVoice: vi.fn(actions.useVoice),
+  };
+});
 
 const { episodeCommand, positive, renderDemo } = await import("../src/episode.ts");
 
@@ -913,5 +918,46 @@ describe("episode discard-change", () => {
     const { pipeline } = fakePipeline();
     await expect(episodeCommand(pipeline, "discard-change", undefined, {})).rejects.toThrow("episode discard-change <id>");
     await expect(episodeCommand(pipeline, "discard-change", "e1", {})).rejects.toThrow("depo gerekli");
+  });
+});
+
+describe("episode use-voice", () => {
+  const voiced = (key: string, providerId: string) =>
+    base({ input: { ...base().input, motionMode: "motion", motion: { } }, done: { voice: "x", timeline: "x" }, voice: { s1: { key, durationMs: 1000, words: [], text: "merhaba" } }, voiceProviderId: providerId, script: { title: "t", scenes: [{ id: "s1", narration: "merhaba" }] }, motionFilm: { bpm: 120, scenes: [], sections: [] }, shots: [], timeline: { fps: 30, visuals: [], audio: [], captions: [] } } as unknown as Partial<EpisodeState>);
+
+  it("sürümün sesine geçer ve özetini yazar", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-voice-")));
+    const repo = new EpisodeRepo(store);
+    await store.put("assets/a.wav", new Uint8Array([1]));
+    await store.put("assets/b.wav", new Uint8Array([2]));
+    await repo.save(voiced("assets/a.wav", "tts:a"));
+    const second = voiced("assets/b.wav", "tts:b");
+    second.timeline = { ...second.timeline!, captions: [{ startMs: 0, endMs: 1, text: "b" }] } as never;
+    await repo.save(second);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await episodeCommand(fakePipeline().pipeline, "use-voice", "e1", { value: "1" }, store);
+    log.mockRestore();
+    expect((await repo.load("e1")).voiceProviderId).toBe("tts:a");
+  });
+
+  it("geçiş sırasındaki uyarılar iş günlüğüne yazılır", async () => {
+    const { useVoice } = await import("@ys/pipeline");
+    vi.mocked(useVoice).mockImplementationOnce(async ({ log }) => {
+      log!(msg("err.action.voiceNone"));
+      return base();
+    });
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+    await episodeCommand(fakePipeline().pipeline, "use-voice", "e1", { value: "1" }, new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-voice-"))));
+    log.mockRestore();
+    expect(lines[0]).toBe(trText(msg("err.action.voiceNone")));
+  });
+
+  it("kimlik, sürüm numarası ya da depo yoksa durur", async () => {
+    const { pipeline } = fakePipeline();
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-voice-")));
+    await expect(episodeCommand(pipeline, "use-voice", undefined, {})).rejects.toThrow("episode use-voice <id> <sürüm>");
+    await expect(episodeCommand(pipeline, "use-voice", "e1", {}, store)).rejects.toThrow("sürüm yok");
+    await expect(episodeCommand(pipeline, "use-voice", "e1", { value: "1" })).rejects.toThrow("depo gerekli");
   });
 });

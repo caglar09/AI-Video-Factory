@@ -140,9 +140,9 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
   - **Characters from the character bank:** a presenter and up to five cast members. Vector mode only.
 - **Language and voice:**
   - **Language:** Turkish, English, Spanish, Brazilian Portuguese, German, French, Arabic, Hindi, Japanese or Indonesian.
-  - **Narrator voice.** Later, **Change the voice** on the video screen picks another service, model and voice and plays a sample made from your own sentence before you apply it. Drawings and shots stay and the timings follow the new voice; a finished video is copied, never changed. A chosen service is never swapped for another one. CLI `episode voice <id> <service|auto> [--voice <name>]`.
+  - **Narrator voice.** Later, **Change the voice** on the video screen picks another service, model and voice and plays a sample made from your own sentence before you apply it. Drawings and shots stay and the timings follow the new voice; on a finished video it changes in place (the earlier video and voice are kept, and the new video is rendered only after you approve), or you can make a separate copy with the new voice. A chosen service is never swapped for another one. CLI `episode voice <id> <service|auto> [--voice <name>]`.
   - **A change that fails keeps your preview.** Until the new draft is ready, the Preview stop plays the last working one and offers **Retry** or **Give up** (back to the previous draft or video; nothing is produced, spent money does not come back). CLI `episode discard-change <id>`.
-  - **Earlier videos are kept.** Each render and Short goes to its own folder under `.data/episodes/<id>/renders/`, and earlier drafts are recorded as versions (the last 10). They take disk space until the video is deleted; there is no version screen yet.
+  - **Earlier videos are kept.** Each render and Short goes to its own folder under `.data/episodes/<id>/renders/`, and earlier drafts are recorded as versions (the last 10, plus up to 3 pinned ones and the latest version of every voice). They take disk space until the video is deleted; there is no version screen yet. Switching the CLI or MCP voice of a finished video still makes a copy.
 - **Length:** 1, 3, 5 or 10 minutes, 1 by default; any length from 1 to 20 under *Advanced*.
 - **Cost:**
   - **Quality tier:** economy, standard or premium.

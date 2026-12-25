@@ -1,4 +1,5 @@
-import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
+import { useVoice } from "@ys/pipeline";
+import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, versionNumber, withCliCancellation } from "@ys/pipeline/service";
 import { forgetUnknown } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
@@ -148,6 +149,13 @@ export async function episodeCommand(
       }, id, args.moving === undefined
         ? { type: "redraw", shotIds, note: args.note }
         : { type: "set-shot-motion", shotIds, moving: args.moving === "on" });
+      return;
+    }
+    case "use-voice": {
+      // Stüdyo'nun hazır ses işi: sürümün sesine geçer; TTS ve ajan çağrılmaz, render başlamaz.
+      if (!id) throw new Error("Kullanım: episode use-voice <id> <sürüm>");
+      if (!store) throw new Error("depo gerekli");
+      printSummary(await useVoice({ store, log: (text) => console.log(trText(text)) }, id, versionNumber(args.value)));
       return;
     }
     case "voice": {
@@ -404,7 +412,7 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|discard-change|select|voice|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|discard-change|select|voice|use-voice|audit|shorts");
   }
 }
 

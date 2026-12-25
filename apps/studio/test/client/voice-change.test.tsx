@@ -81,8 +81,8 @@ describe("Sesi değiştir: nerede görünür", () => {
     expect(offersVoice(state({}, { youtube: { url: "u" } } as never))).toBe(false);
     expect(offersVoice(state({}, { footage: { narration: false } } as never))).toBe(false);
     expect(offersVoice(state({}, { motion: { narration: false } } as never))).toBe(false);
-    expect(offersVoice(state({ done: { render: "t" } }, { footage: { narration: true } } as never))).toBe(false);
-    expect(offersVoice(state({ done: { render: "t" } }, { motion: { narration: true } } as never))).toBe(false);
+    expect(offersVoice(state({ done: { render: "t" } }, { footage: { narration: true } } as never))).toBe(true);
+    expect(offersVoice(state({ done: { render: "t" } }, { motion: { narration: true } } as never))).toBe(true);
     const { fetchMock } = api(() => view());
     const hidden = state({}, { youtube: { url: "u" } } as never);
     await show(hidden);
@@ -296,10 +296,10 @@ describe("Sesi değiştir: tutar, örnek, uygulama", () => {
     expect(posted).toEqual([]);
   });
 
-  it("bitmiş videoda kopya açar ve ona gider; hatayı gösterir", async () => {
+  it("bitmiş videoda ses yerinde de değişir; istenirse ayrı kopya açılır ve ona gidilir", async () => {
     let reply = json({ error: "olmaz" }, 409);
-    const { posted } = api(() => view({ impact: "copy" }), (body) => (body.type === "quote" ? json(QUOTE) : reply));
-    await show(state({ done: { render: "t", concept: "t" } }), { projectId: "p1" });
+    const { posted } = api(() => view(), (body) => (body.type === "quote" ? json(QUOTE) : reply));
+    const { send } = await show(state({ done: { render: "t", concept: "t" } }), { projectId: "p1" });
     await choose(box("video-stops.voice.service"), "baska");
     await priced();
     await press(button("video-stops.voice.copy"));
@@ -308,13 +308,25 @@ describe("Sesi değiştir: tutar, örnek, uygulama", () => {
     await press(button("video-stops.voice.copy"));
     expect(nav.push).toHaveBeenCalledWith("/videos/yeni");
     expect(posted.at(-1)).toEqual({ type: "copy-voice", providerId: "baska:tts", voiceId: "", projectId: "p1" });
+    await press(button("video-stops.voice.apply"));
+    expect(send).toHaveBeenCalledWith({ type: "set-voice", providerId: "baska:tts", voiceId: "" });
   });
 
   it("iş sürerken hiçbir şey seçilemez", async () => {
-    api(() => view({ impact: "copy-rebuild" }));
-    await show(state(), { busy: true });
+    api(() => view({ impact: "rebuild" }));
+    await show(state({ done: { render: "t", concept: "t" } }), { busy: true });
     expect(box("video-stops.voice.service").disabled).toBe(true);
     expect(button("video-stops.voice.copy").disabled).toBe(true);
-    expect(screen.getByText(tr("video-stops.voice.impact.copyRebuild"))).toBeTruthy();
+    expect(button("video-stops.voice.apply").disabled).toBe(true);
+    expect(screen.getByText(tr("video-stops.voice.impact.rebuild"))).toBeTruthy();
+    expect(screen.getByText(tr("video-stops.voice.kept"))).toBeTruthy();
+  });
+
+  it("bitmiş footage videosunda kopya önerilmez", async () => {
+    api(() => view({ impact: "local" }));
+    await show(state({ done: { render: "t", concept: "t" } }, { footage: { narration: true } } as never));
+    expect(screen.queryByRole("button", { name: tr("video-stops.voice.copy") })).toBeNull();
+    expect(screen.queryByText(tr("video-stops.voice.copyHint"))).toBeNull();
+    expect(screen.getByText(tr("video-stops.voice.kept"))).toBeTruthy();
   });
 });

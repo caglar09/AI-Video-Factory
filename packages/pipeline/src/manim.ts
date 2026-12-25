@@ -82,6 +82,9 @@ export function boardTiming(spec: MathSpec, sec: number): { runs: number[]; wait
   return { runs: runs.map((r) => +(r * k).toFixed(3)), wait: Math.max(0, +((available - base * k) / runs.length).toFixed(3)) };
 }
 
+/** Manim tahtası betiği değişince eski klipler yeniden üretilsin (kütüphane anahtarının parçası). */
+export const MATH_VERSION = "math1";
+
 /** Tariften Manim sahnesi (Python). Tahta 1040×560 piksel: çerçeve 8 birim yüksek, ~14,86 birim geniş. */
 export function boardScript(spec: MathSpec, sec: number, accent: string): string {
   const { runs, wait } = boardTiming(spec, sec);
