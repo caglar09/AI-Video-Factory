@@ -928,6 +928,45 @@ describe("apps/mcp server and jobs", () => {
     expect(runner.get("j1")?.log.at(-1)).toBe("Süreç başlatılamadı: ENOENT");
   });
 
+  it("jobs runner aynı bölüme eşzamanlı iki başlatmadan yalnız birini alır; hata hakkı bırakır", async () => {
+    const runner = createJobRunner({ rootDir, store, spawnImpl: spawnMock as unknown as SpawnFn });
+    const idle = { fileStatus: "idle" };
+    const both = await Promise.allSettled([runner.start("j2", "job.resume", ["a"], idle), runner.start("j2", "job.resume", ["b"], idle)]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect((both[1] as PromiseRejectedResult).reason.message).toBe("Önce çalışan iş bitmeli");
+    expect(children).toHaveLength(1);
+
+    spawnMock.mockImplementationOnce(() => {
+      throw new Error("spawn EACCES");
+    });
+    await expect(runner.start("j3", "job.resume", [])).rejects.toThrow("spawn EACCES");
+    await expect(runner.start("j3", "job.resume", [], undefined, async () => Promise.reject(new Error("seçim")))).rejects.toThrow("seçim");
+    expect((await runner.start("j3", "job.resume", [])).status).toBe("running");
+
+    // Ayrılmış bölüm meşgul görünür (arada silinmesin ya da değiştirilmesin).
+    let seen: boolean | undefined;
+    await runner.start("j4", "job.resume", [], idle, async () => {
+      seen = await runner.isBusy("j4", {}, "idle");
+    });
+    expect(seen).toBe(true);
+  });
+
+  it("episode_run eşzamanlı iki istekte tek süreç açar ve yalnız kazananın seçimini yazar", async () => {
+    await repo.save(makeState("ep-twice"));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const run = (model: string) => conn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-twice", agentModels: { director: model } } });
+      const results = await Promise.all([run("claude-haiku-5-5"), run("claude-sonnet-5-6")]);
+      expect(results.filter((r) => r.isError)).toHaveLength(1);
+      expect(results.find((r) => r.isError)?.structuredContent).toMatchObject({ code: "api.busy" });
+      expect(children).toHaveLength(1);
+      const winner = results[0]!.isError ? "claude-sonnet-5-6" : "claude-haiku-5-5";
+      expect((await repo.load("ep-twice")).input.agentModels).toEqual({ director: winner });
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("createDefaultMcpDeps uses cwd and process.env defaults when called without arguments", () => {
     const prevRoot = process.env.YS_ROOT;
     delete process.env.YS_ROOT;

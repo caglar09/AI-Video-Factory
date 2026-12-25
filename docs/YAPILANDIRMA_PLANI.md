@@ -70,7 +70,7 @@ Aşağıdaki envanter kod tabanında gerçekten okunan tüm değişkenleri ve do
 |---|---|---|---|---|
 | `YS_RENDER_GL` | `video/render.ts:76` | `angle` (`angle`, `swangle`, `egl`, `swiftshader`, `vulkan`, `angle-egl`) | Hayır | Sonraki render / iş |
 | `YS_BROWSER_EXECUTABLE` | `video/render.ts:86`, `doctor.ts:45` | Remotion `headless-shell` | Hayır | Sonraki render / iş |
-| `YS_RENDER_LOCK` | `video/render.ts:154` | `<tmpdir>/ys-render.lock` | Hayır | Süreç başlangıcı (`const RENDER_LOCK`) — yeni iş / yeniden başlatma |
+| `YS_RENDER_LOCK` | `video/render-lock.ts` | `<tmpdir>/ys-render.lock` | Hayır | Süreç başlangıcı (`const RENDER_LOCK`) — yeni iş / yeniden başlatma |
 | `YS_MANIM` | `pipeline/manim.ts:170`, `doctor.ts:59` | `.data/tools/manim-venv/...` | Hayır | Sonraki Manim board render |
 | `YS_LATEX_BIN` | `pipeline/manim.ts:177`, `doctor.ts:62` | Windows MiKTeX veya `PATH` | Hayır | Sonraki Manim board render |
 | `YS_YTDLP` | `pipeline/youtube-media.ts:21` | `yt-dlp` | Hayır | Sonraki YouTube indirme |

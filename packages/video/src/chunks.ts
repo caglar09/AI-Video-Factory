@@ -107,7 +107,8 @@ export async function chunkKeys(timeline: Timeline, ranges: ChunkRange[], public
           speech,
           pages: shown,
           ...(overlays.length ? { overlays } : {}),
-          ...(motion ? { motion } : {}),
+          // Film sahnesi parçada sözü olmasa da bunlara göre yerleşir: altyazı payı (safeBox) ve sayı biçimi (dil).
+          ...(motion ? { motion, captioned: timeline.captions.length > 0, lang: timeline.lang } : {}),
           // 3D sahne: anahtara yalnız açıkken girer (eski önbellekler geçerli kalır).
           ...(timeline.world ? { world: true } : {}),
         }),

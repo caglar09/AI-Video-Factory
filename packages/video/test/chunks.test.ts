@@ -135,6 +135,18 @@ describe("render parçaları: anahtarlar", () => {
     expect(await keysOf(empty)).toHaveLength(1);
   });
 
+  it("filmde altyazının açılması ve dil sessiz parçaları da yeniler; film olmayan bölümde dil anahtara girmez", async () => {
+    // Altyazı kelimeleri yalnız s3 parçasında: s1 ve s2 sessiz sahne.
+    const film = (captions: boolean, lang = "tr") =>
+      ({ ...base(), lang, motion: { images: [] }, captions: captions ? base().captions.slice(3) : [] }) as unknown as Timeline;
+    const a = await keysOf(film(false));
+    expect((await keysOf(film(true))).every((k, i) => k !== a[i])).toBe(true);
+    expect((await keysOf(film(false, "en"))).every((k, i) => k !== a[i])).toBe(true);
+    const plain = await keysOf({ ...base(), lang: "tr" });
+    expect(await keysOf({ ...base(), lang: "en" })).toEqual(plain);
+    expect(await keysOf(base())).toEqual(plain);
+  });
+
   it("ses anahtarı ses girdileri ve dosyalarıyla değişir", async () => {
     const t = base();
     const a = await audioKey(t, PUB, "c1");
