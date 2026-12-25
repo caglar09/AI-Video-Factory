@@ -86,7 +86,7 @@ export function StopStatus({ data, busy, act, detailsHref, onSeeShots }: { data:
         <Kart part="durak-durumu" tone="error">
           <HataSatiri failure={failure} busy={busy} onAction={(action) => { if (action === "other-model") router.push(MODELS_HREF); else void act({ type: "resume" }); }} />
           <div className="flex flex-wrap gap-2">
-            {voiceQuota(error) && !state.input.voiceChoice && <Dugme size={40} busy={busy} onClick={() => void act({ type: "change-voice", voiceId: "" })}>{t("video-stops.live.otherVoice")}</Dugme>}
+            {voiceQuota(error) && !state.input.voiceChoice && !state.input.dialogue && <Dugme size={40} busy={busy} onClick={() => void act({ type: "change-voice", voiceId: "" })}>{t("video-stops.live.otherVoice")}</Dugme>}
             <Dugme size={40} look="ghost" href={detailsHref}>{t("video-stops.live.why")}</Dugme>
           </div>
         </Kart>

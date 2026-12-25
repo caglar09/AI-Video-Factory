@@ -22,7 +22,7 @@ import { AFTER_SCRIPT, approved as isApproved, modeOf, type Act } from "../../ep
 import { VoiceAuditCard } from "../../episodes/[id]/voice-audit-card";
 import { OkunusSatiri, useReadings } from "./reads-as";
 import { DayanakKarti, sourceBadge, useResearch } from "./sources-card";
-import { useNarration } from "./use-narration";
+import { useLineEdits, useNarration } from "./use-narration";
 import { VoiceField } from "./voice-field";
 
 type State = EpisodeResponse["state"];
@@ -136,6 +136,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   // Dil değişimi ya da yeniden yazma yarıda: kayıttaki metin eski, yenisi yazılmadan ne onaylanır ne düzeltilir.
   const unwritten = Boolean(state.script) && !state.done.script;
   const narration = useNarration(state.id, act);
+  // Diyalog: metin replik replik düzenlenir; anlatım notu, dil ve tek ses seçimi yoktur.
+  const speakers = state.input.dialogue?.speakers;
+  const lineEdits = useLineEdits(act);
   // Baştan yazma başlayınca artar: satırlar boş taslakla yeniden kurulur, eski metin yeni senaryonun üstüne yazılmaz.
   const [round, setRound] = useState(0);
   const [approving, setApproving] = useState(false);
@@ -154,8 +157,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const hasExcerpt = Boolean(research.view?.sources.some((source) => source.excerpt));
   const draftOf = (scene: Scene) => narration.draftOf(scene.id, scene.narration);
   const dirty = scenes.filter((scene) => draftOf(scene).trim() !== scene.narration.trim());
+  const dirtyLines = scenes.flatMap((scene) => (scene.lines ?? []).filter((line) => lineEdits.draftOf(line.id, line.text).trim() !== line.text).map((line) => ({ scene, line })));
   const edits = savedEdits(state) + dirty.length;
-  useLeaveGuard(dirty.length > 0, t("video-stops.script.leave"));
+  useLeaveGuard(dirty.length + dirtyLines.length > 0, t("video-stops.script.leave"));
 
   // "Senaryoda göster" (Bitti, Önizleme) ilgili satıra odaklanır.
   const focused = useRef<string | undefined>(undefined);
@@ -183,6 +187,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
       // Onay ekranda okunan senaryoya verilir; kendi kayıtlarımız özeti ilerletir.
       let seen = data.gateDigests?.script;
       for (const scene of dirty) seen = await narration.save(scene.id, scene.narration, draftOf(scene).trim(), seen);
+      for (const { scene, line } of dirtyLines) seen = await lineEdits.save(scene.id, line.id, line.text, lineEdits.draftOf(line.id, line.text).trim(), seen);
       await act({ type: "approve-script", seen });
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -238,23 +243,51 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                   <li key={scene.id} id={`scene-${state.id}-${scene.id}`} onClick={() => setActive(scene.id)} onFocus={() => setActive(scene.id)} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
                     <Placeholder index={index} palette={state.style?.palette} />
                     <div className="min-w-0 flex-[1_1_280px]">
-                      <YerindeMetin
-                        key={round}
-                        id={`sahne${index}`}
-                        part={index === 0 ? "sahne-metni" : undefined}
-                        label={t("video-stops.script.scene", { n: index + 1 })}
-                        value={scene.narration}
-                        disabled={busy || unwritten}
-                        readOnly={locked}
-                        onSelection={(value) => setSelected({ sceneId: scene.id, text: value })}
-                        impact={impact}
-                        hint={t("video-stops.script.lineHint", { sec: Math.max(1, Math.round((words(text) * 60) / langWordsPerMinute(state.input.lang))), words: words(text) })}
-                        onTextChange={(value) => narration.setDraft(scene.id, scene.narration, value)}
-                        onSave={(value) => save(scene, value)}
-                        onUndo={edit && !busy && !locked && !unwritten ? () => void undo(edit) : undefined}
-                      />
+                      {scene.lines ? (
+                        <ul className="flex flex-col gap-2">
+                          {scene.lines.map((line, at) => {
+                            const speaker = speakers?.find((one) => one.id === line.speaker)?.name ?? line.speaker;
+                            const draft = lineEdits.draftOf(line.id, line.text);
+                            return (
+                              <li key={line.id} data-part="replik" className="flex flex-col">
+                                <span aria-hidden="true" className="text-kit-small font-semibold text-kit-soft">{speaker}</span>
+                                <YerindeMetin
+                                  // Sahnenin ilk repliği sahne kutusudur: "Senaryoda göster" ona odaklanır.
+                                  id={at === 0 ? `sahne${index}` : `replik-${line.id}`}
+                                  part={index === 0 && at === 0 ? "sahne-metni" : undefined}
+                                  label={t("video-stops.script.line", { n: index + 1, speaker })}
+                                  value={line.text}
+                                  disabled={busy || unwritten}
+                                  readOnly={locked}
+                                  onSelection={(value) => setSelected({ sceneId: scene.id, text: value })}
+                                  impact={at === 0 ? impact : undefined}
+                                  hint={t("video-stops.script.lineSec", { sec: Math.max(1, Math.round((words(draft) * 60) / langWordsPerMinute(state.input.lang))), words: words(draft) })}
+                                  onTextChange={(value) => lineEdits.setDraft(line.id, line.text, value)}
+                                  onSave={async (value) => { await lineEdits.save(scene.id, line.id, line.text, value); }}
+                                />
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <YerindeMetin
+                          key={round}
+                          id={`sahne${index}`}
+                          part={index === 0 ? "sahne-metni" : undefined}
+                          label={t("video-stops.script.scene", { n: index + 1 })}
+                          value={scene.narration}
+                          disabled={busy || unwritten}
+                          readOnly={locked}
+                          onSelection={(value) => setSelected({ sceneId: scene.id, text: value })}
+                          impact={impact}
+                          hint={t("video-stops.script.lineHint", { sec: Math.max(1, Math.round((words(text) * 60) / langWordsPerMinute(state.input.lang))), words: words(text) })}
+                          onTextChange={(value) => narration.setDraft(scene.id, scene.narration, value)}
+                          onSave={(value) => save(scene, value)}
+                          onUndo={edit && !busy && !locked && !unwritten ? () => void undo(edit) : undefined}
+                        />
+                      )}
                       <OkunusSatiri id={state.id} sceneId={scene.id} view={readings.view} selection={selection} busy={busy} reload={readings.reload} act={act} />
-                      {selection && research.view && <Dugme look="ghost" size={36} onClick={() => openSources(scene.id, "add")}>{t("video-stops.sources.add")}</Dugme>}
+                      {!speakers && selection && research.view && <Dugme look="ghost" size={36} onClick={() => openSources(scene.id, "add")}>{t("video-stops.sources.add")}</Dugme>}
                     </div>
                     <span className="ml-auto flex flex-none flex-col items-end gap-1 text-kit-soft">
                       <span>{t("video-stops.script.seconds", { n: sceneSeconds(state, scene) })}</span>
@@ -275,6 +308,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
             </ol>
           )}
           {dirty.length > 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.script.unsaved", { n: dirty.length })}</p>}
+          {dirtyLines.length > 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.script.unsavedLines", { n: dirtyLines.length })}</p>}
           {notice && <p role="alert" className="text-kit-small text-kit-red">{notice}</p>}
         </div>
 
@@ -299,26 +333,36 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 {t("video-stops.script.stats", { n: scenes.length, sec: total })}
               </OnayKarti>
             ))}
-          {state.script && !locked && (
+          {state.script && !locked && !speakers && (
             <NotAlani part="not-alani" label={t("video-stops.script.noteLabel")} placeholder={t("video-stops.script.notePlaceholder")} submitLabel={t("video-stops.script.rewrite")} disabled={busy} onSubmit={rewrite} />
           )}
-          {state.story && state.script && hasExcerpt && (
+          {state.story && state.script && hasExcerpt && !speakers && (
             <div className="flex flex-wrap items-center gap-x-2">
               <Dugme look="ghost" size={40} disabled={busy} onClick={() => void rewriteFromSources()}>{t("video-stops.sources.rewrite")}</Dugme>
               <span className="text-kit-small text-kit-soft">{t("common.cost.subscription")}</span>
             </div>
           )}
-          <Kart part="ses-ve-dil">
-            <VoiceField data={data} busy={busy} act={act} />
-            <div className="flex flex-col gap-2">
-              <SecimKutusu label={t("video-stops.lang.label")} value={state.input.lang} disabled={busy || settled} onChange={(value) => void changeLang(value)}>
-                {!(SCRIPT_LANGS as readonly string[]).includes(state.input.lang) && <option value={state.input.lang}>{languageName(state.input.lang, locale)}</option>}
-                {SCRIPT_LANGS.map((lang) => <option key={lang} value={lang}>{languageName(lang, locale)}</option>)}
-              </SecimKutusu>
-              {settled && <p className="text-kit-small text-kit-soft">{t(canReopen ? "video-stops.lang.reopenFirst" : "video-stops.lang.fixed")}</p>}
-            </div>
-          </Kart>
-          {activeIndex >= 0 && research.view && (
+          {speakers ? (
+            <Kart part="konusanlar">
+              <h2 className="text-[16px]/[23px] font-semibold">{t("video-stops.script.speakers")}</h2>
+              <ul className="flex flex-col gap-1">
+                {speakers.map((speaker) => <li key={speaker.id}>{speaker.name}</li>)}
+              </ul>
+              <p className="text-kit-small text-kit-soft">{t("video-stops.script.ownWords")}</p>
+            </Kart>
+          ) : (
+            <Kart part="ses-ve-dil">
+              <VoiceField data={data} busy={busy} act={act} />
+              <div className="flex flex-col gap-2">
+                <SecimKutusu label={t("video-stops.lang.label")} value={state.input.lang} disabled={busy || settled} onChange={(value) => void changeLang(value)}>
+                  {!(SCRIPT_LANGS as readonly string[]).includes(state.input.lang) && <option value={state.input.lang}>{languageName(state.input.lang, locale)}</option>}
+                  {SCRIPT_LANGS.map((lang) => <option key={lang} value={lang}>{languageName(lang, locale)}</option>)}
+                </SecimKutusu>
+                {settled && <p className="text-kit-small text-kit-soft">{t(canReopen ? "video-stops.lang.reopenFirst" : "video-stops.lang.fixed")}</p>}
+              </div>
+            </Kart>
+          )}
+          {!speakers && activeIndex >= 0 && research.view && (
             <DayanakKarti scene={scenes[activeIndex]!} index={activeIndex} sceneIds={scenes.map((scene) => scene.id)} selection={selectionOf(active!)} view={research.view} error={research.error} busy={busy} asked={asked} onAsked={() => setAsked(undefined)} save={research.save} onClose={() => setActive(undefined)} />
           )}
           {state.story && (

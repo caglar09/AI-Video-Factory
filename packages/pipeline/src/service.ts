@@ -1200,7 +1200,7 @@ export type EpisodeAction =
   /** `speaker`: diyalogda sesi değişen konuşanın kimliği. */
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown; speaker?: unknown }
   /** Diyalogda bir repliğin metni, açıklaması ya da konuşanı. */
-  | { type: "edit-line"; sceneId: unknown; lineId: unknown; text?: unknown; note?: unknown; speaker?: unknown; seen?: unknown }
+  | { type: "edit-line"; sceneId: unknown; lineId: unknown; text?: unknown; note?: unknown; speaker?: unknown; seen?: unknown; before?: unknown }
   | { type: "discard-change" }
   | { type: "use-voice"; version?: unknown }
   | { type: "restore-version"; version?: unknown }

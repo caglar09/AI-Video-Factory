@@ -422,6 +422,7 @@ export const PIPELINE_MESSAGES = {
     en: "In a dialogue video the lines are exactly yours: the script is not rewritten and the language does not change.",
   },
   "err.dialogue.speakerVoice": { tr: "Diyaloglu videoda ses konuşan başına seçilir: konuşanı ve sesi verin.", en: "In a dialogue video the voice is chosen per speaker: give the speaker and the voice." },
+  "err.dialogue.lineChanged": { tr: "Bu replik bu arada değişti; yeni metni okuyup yeniden deneyin.", en: "This line has changed in the meantime; read the new text and try again." },
   "err.dialogue.noLine": { tr: "Bölümde böyle bir replik yok: {id}", en: "The episode has no such line: {id}" },
   "err.dialogue.noSpeaker": { tr: "Bölümde böyle bir konuşan yok: {id}", en: "The episode has no such speaker: {id}" },
   "err.dialogue.voiceFailed": { tr: "{speaker}: {provider} ile seslendirme yapılamadı: {error}", en: "{speaker}: the voice-over with {provider} failed: {error}" },

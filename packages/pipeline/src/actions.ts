@@ -337,11 +337,13 @@ export function editNarration(state: EpisodeState, sceneId: string, narration: s
  * kurulur (tek yazar burasıdır), böylece onay parmak izi ve ses bu metne bağlı kalır. Yalnız açıklama değişirse ses
  * durur. Değişen replik dışındakiler yeniden üretilmez (ağ geçidi önbelleği).
  */
-export function editLine(state: EpisodeState, sceneId: unknown, lineId: unknown, patch: { text?: unknown; note?: unknown; speaker?: unknown }): void {
+export function editLine(state: EpisodeState, sceneId: unknown, lineId: unknown, patch: { text?: unknown; note?: unknown; speaker?: unknown; before?: unknown }): void {
   if (state.approvals?.script) throw new LocalizedError(msg("err.action.scriptApproved"));
   const scene = state.script?.scenes.find((s) => s.id === sceneId);
   const line = scene?.lines?.find((l) => l.id === lineId);
   if (!scene || !line) throw new LocalizedError(msg("err.dialogue.noLine", { id: String(lineId) }));
+  // Ekrandaki metin bayatsa (başka sekme, CLI, MCP) üstüne yazılmaz.
+  if (patch.before !== undefined && patch.before !== line.text) throw new LocalizedError(msg("err.dialogue.lineChanged"));
   const read = (value: unknown, max: number): string | undefined => {
     if (value === undefined) return undefined;
     if (typeof value !== "string" || value.trim().length > max) throw new LocalizedError(msg("err.edit.invalid"));
