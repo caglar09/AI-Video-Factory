@@ -25,6 +25,7 @@ export const AGENT_NAMES = [
   "identityChecker",
   "screenwriter",
   "sceneCritic",
+  "storyCritic",
   "stylePicker",
   "scriptDoctor",
   "storyArchitect",
@@ -70,11 +71,11 @@ export function mockAgents(orig: Record<string, unknown>): Record<string, unknow
 }
 
 /**
- * Kare denetçisinin kontrol listesi maddeleri (agents/src/review.ts REVIEW_CHECKS; kaynak içe aktarılamaz). Liste değişirse
+ * Görüntü denetçisinin kontrol listesi maddeleri (agents/src/review.ts IMAGE_CHECKS; kaynak içe aktarılamaz). Liste değişirse
  * pipeline'ın doğrulaması (checklistProblem) "eksik madde" diye yakalar, testler kırılır.
  */
 const MAJOR = ["off_story", "empty", "character_cut_off", "character_floating", "backdrop_box", "text_overlap", "text_on_subtitles"];
-const MINOR = ["cluttered", "repetitive", "wrong_scale", "unreadable_text", "no_action", "broken_anatomy", "other"];
+const MINOR = ["cluttered", "repetitive", "wrong_scale", "unreadable_text", "broken_anatomy", "other", "no_action"];
 
 /** Kontrol listeli sahte denetçi yanıtı: `fails` kalan maddeler (değer kanıttır), gerisi kanıtlı "pass". */
 export function checked(shotId: string, fails: Record<string, string> = {}) {
@@ -83,6 +84,14 @@ export function checked(shotId: string, fails: Record<string, string> = {}) {
     checks: Object.fromEntries(
       [...MAJOR, ...MINOR].map((id) => [id, id in fails ? { evidence: fails[id]!, verdict: "fail" } : { evidence: `looked at ${id} in the frame`, verdict: "pass" }]),
     ),
+  };
+}
+
+/** Anlatım denetçisinin yanıtı (STORY_CHECKS); `fails` kalanlar, gerisi kanıtlı "pass". */
+export function told(shotId: string, fails: Record<string, string> = {}) {
+  return {
+    shotId,
+    checks: Object.fromEntries(["off_story", "left_behind", "no_action"].map((id) => [id, id in fails ? { evidence: fails[id]!, verdict: "fail" } : { evidence: `looked at ${id} in the frame`, verdict: "pass" }])),
   };
 }
 
@@ -174,6 +183,8 @@ export function resetFakes(): void {
   handlers.set("pronouncer", () => ({ terms: [] }));
   // Set düzenleyici her kare aşamasında döşenmemiş mekânlara sorulur: varsayılan olarak eşya yok.
   handlers.set("setDresser", () => ({ locations: [] }));
+  // Anlatım denetçisi her görüntü denetimiyle birlikte sorulur: varsayılan olarak her kare anlatıma uyuyor.
+  handlers.set("storyCritic", (frames: { shotId: string }[]) => ({ shots: frames.map((f) => told(f.shotId)) }));
   // Footage kadraj denetçisi her kesimden sonra sorulur: varsayılan olarak her parça yerinde.
   handlers.set("footageInspector", (parts: { id: string }[]) => ({ parts: parts.map((p) => ({ id: p.id, evidence: "subject whole", verdict: "ok", focusX: 0.5, fit: "cover" })) }));
   agentCalls.length = 0;

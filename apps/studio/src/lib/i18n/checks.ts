@@ -2,6 +2,7 @@
 // tek düz cümle. Kimlikler sunucudaki `FixReason.code` ile aynıdır. Düzen: common.ts başı.
 export const checksTr = {
   "checks.off_story": "Görüntü anlatılanla uyuşmuyor",
+  "checks.left_behind": "Hikâye o yerden ayrıldı, sahne hâlâ orada",
   "checks.empty": "Sahne boş kalmış",
   "checks.character_cut_off": "Karakterin başı kadraj dışında",
   "checks.character_floating": "Karakter havada duruyor",
@@ -13,6 +14,7 @@ export const checksTr = {
   "checks.cluttered": "Kare çok kalabalık",
   "checks.repetitive": "Önceki çekimlere çok benziyor",
   "checks.no_action": "Anlatılan hareket görünmüyor",
+  "checks.planned_action": "Yönetmenin planladığı hareket görünmüyor",
   "checks.broken_anatomy": "Bir karakterin vücudu bozuk çizilmiş",
   "checks.other": "Başka bir kusur var",
   "checks.unreviewed": "Bu çekim henüz gözden geçirilmedi",
@@ -83,6 +85,7 @@ export const checksTr = {
 
 export const checksEn = {
   "checks.off_story": "The picture does not match the story",
+  "checks.left_behind": "The story has left that place, the scene is still there",
   "checks.empty": "The scene looks empty",
   "checks.character_cut_off": "The character's head is out of frame",
   "checks.character_floating": "The character is floating",
@@ -94,6 +97,7 @@ export const checksEn = {
   "checks.cluttered": "The picture is too crowded",
   "checks.repetitive": "It looks too much like the shots before it",
   "checks.no_action": "The action being told is not shown",
+  "checks.planned_action": "The action the director planned is not shown",
   "checks.broken_anatomy": "A character's body is drawn wrong",
   "checks.other": "There is another flaw",
   "checks.unreviewed": "This shot has not been looked at yet",

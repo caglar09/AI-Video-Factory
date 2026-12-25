@@ -43,7 +43,7 @@ function agents(o: { scores?: number[]; fidelity?: number | null; plan?: object 
       ? { svg: CHARACTER_SVG, realHeight: 1.7, grounded: true }
       : b.kind === "background"
         ? { svg: ROOM_SVG, realHeight: 3, grounded: true, floorY: 700 }
-        : { svg: PROP_SVG, realHeight: 1.6, grounded: true, surface: 0.5 },
+        : { svg: PROP_SVG, realHeight: 1.6, grounded: true, surface: 0.5, facing: "right" },
   );
   onAgent("assetGuess", () => ({ guess: "a thing", confidence: 7 }));
   onAgent("assetGate", () => ({ recognizable: scores.length > 1 ? scores.shift()! : scores[0]!, fidelity: o.fidelity ?? null, defects: ["arms too short"] }));
@@ -105,7 +105,7 @@ describe("designAsset: çizim ve kapı", () => {
     expect(h.logs.some((l) => l.includes("gerçeğe sadakat 8/10"))).toBe(true);
     // Hazır SVG de arandı (bulunamadı).
     expect(refs.vectors).toHaveBeenCalledWith("Mustang horse", expect.anything());
-    expect(h.store.json(`${ref.key}.json`)).toMatchObject({ realHeight: 1.6, grounded: true, surface: 0.5 });
+    expect(h.store.json(`${ref.key}.json`)).toMatchObject({ realHeight: 1.6, grounded: true, surface: 0.5, facing: "right" });
   });
 
   it("planlayıcı referansların özneyi göstermediğini söylerse önerdiği sorguyla yeniden aranır", async () => {
@@ -448,10 +448,10 @@ describe("designAsset: Commons'tan hazır SVG", () => {
   it("yüzeyli hazır nesnenin yüzey bilgisi korunur", async () => {
     const h = harness();
     agents();
-    onAgent("propPhysics", () => ({ realHeight: 0.75, grounded: true, surface: 0.95 }));
+    onAgent("propPhysics", () => ({ realHeight: 0.75, grounded: true, surface: 0.95, facing: "left" }));
     refs.vectors.mockResolvedValueOnce([{ svg: PROP_SVG, source: { title: "Desk", url: "u", license: "CC0" } }]);
     const ref = await design(h, vstate(), { kind: "prop", id: "p-desk", name: "p-desk", description: "wooden desk" });
-    expect(h.store.json(`${ref.key}.json`).surface).toBe(0.95);
+    expect(h.store.json(`${ref.key}.json`)).toMatchObject({ surface: 0.95, facing: "left" });
   });
 });
 

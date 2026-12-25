@@ -18,7 +18,7 @@ import { copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { cleanModelSettings, DRAFT_REVIEW, shotIntentText, type ModelSettings, type Timeline } from "@ys/core";
-import { checklistIssues, checklistProblem, checklistScore, models as defaultModels, sceneCritic, settleChecks, type CriticShot } from "@ys/agents";
+import { checklistIssues, checklistProblem, checklistScore, IMAGE_CHECKS, mergeChecks, models as defaultModels, sceneCritic, settleChecks, type CriticShot } from "@ys/agents";
 import { renderEpisode, renderStills } from "@ys/video/render";
 import { auditRenderedVideo } from "@ys/video/audit";
 import { stillMoment } from "@ys/video/moment";
@@ -216,9 +216,11 @@ async function critique(set: BenchSet, files: Record<string, string>, models: Mo
           console.log(`  tanınmayan çekim kimliği: ${s.shotId}`);
           continue;
         }
-        // Puan pipeline ile aynı yoldan: kontrol listesi doğrulanır, puanı kod hesaplar.
-        const checks = settleChecks(s.checks, item.subtitles);
-        const problem = checklistProblem(checks);
+        // Puan pipeline ile aynı yoldan: kontrol listesi doğrulanır, puanı kod hesaplar. Kıyas çizim kalitesi içindir:
+        // yalnız görüntü soruları sorulur (anlatım denetimi yok).
+        const image = settleChecks(s.checks, item.subtitles);
+        const problem = checklistProblem(image, IMAGE_CHECKS);
+        const checks = mergeChecks(image);
         if (problem) console.log(`  geçersiz kontrol listesi (${s.shotId}): ${problem}`);
         else shots[item.key] = { score: checklistScore(checks), issues: checklistIssues(checks) };
       }

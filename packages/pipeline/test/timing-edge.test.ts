@@ -76,6 +76,10 @@ describe("timeline: kenar durumlar", () => {
     expect(tl.visuals[1]!.motion).toMatchObject({ type: "ken_burns", zoomFrom: 1.15, zoomTo: 1 });
     expect(tl.audio.map((a) => a.assetUrl)).toEqual(["a/voice/s1.mp3"]);
     expect(tl.captions).toEqual([{ text: "merhaba", startMs: 0, endMs: 1000, sceneStart: true }]);
+    // Okunuşu yazılışından farklı kelime okunuşunu da taşır (ağız şekilleri onu izler).
+    const spoken = base();
+    spoken.voice!.s1!.words = [{ text: "C++", say: "si pılas pılas", startMs: 0, endMs: 1000 }];
+    expect(buildTimeline(spoken, (k) => `a/${k}`).captions).toEqual([{ text: "C++", say: "si pılas pılas", startMs: 0, endMs: 1000, sceneStart: true }]);
     expect(tl.palette).toEqual([]);
     expect(tl.vectorAssets).toEqual({});
   });

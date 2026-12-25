@@ -89,7 +89,22 @@ export function stageBefore(spec: VectorShot, assets: Record<string, VectorAsset
   const layers = spec.layers.map((l) => ({ ...l, anims: [...l.anims] }));
   const kind = (i: number) => (layers[i] ? assets[layers[i]!.asset]?.kind : undefined);
   const bases = new Set(layers.flatMap((l) => (l.on === undefined ? [] : [l.on])));
-  // Gösterilen, boşta asılı küçük nesne gösterenin eline geçer: işaret, eldekini sunmaya döner. Ele verilemeyen bildirilir.
+  // Yönü bilinen çizim (at, araba: meta.facing) gittiği yöne bakar; yönetmen çizimin hangi yöne baktığını bilmez. Yönü
+  // bilinmeyen (kayıtta facing yok) çizim tahmin edilmez, yönetmenin verdiği gibi kalır.
+  layers.forEach((l, i) => {
+    const facing = assets[l.asset]?.meta.facing;
+    if (!facing || kind(i) === "character") return;
+    const way = l.anims
+      .map((a) => {
+        if ((a.type === "walk" || a.type === "move") && a.toX !== undefined) return Math.sign(a.toX - l.x);
+        if (a.type === "slide_in") return a.from === "right" ? -1 : (a.from ?? "left") === "left" ? 1 : 0;
+        return 0;
+      })
+      .find((d) => d !== 0);
+    if (way) layers[i] = { ...l, flip: (way > 0 ? "right" : "left") !== facing };
+  });
+  // Gösterilen, boşta asılı küçük nesne gösterenin eline geçer: işaret düşer, nesne göğüs hizasında yanda tutulur
+  // ("show" baş üstüne kaldırıyor, kapağı eli örtüyordu; yönetmen istediyse o jest zaten planda). Ele verilemeyen bildirilir.
   layers.forEach((prop, j) => {
     const asset = assets[prop.asset];
     if (!floats(prop, asset)) return;
@@ -103,11 +118,7 @@ export function stageBefore(spec: VectorShot, assets: Record<string, VectorAsset
       return;
     }
     layers[j] = { ...prop, heldBy: taker };
-    layers[taker]!.anims = layers[taker]!.anims.map((a) => {
-      if (!points(a)) return a;
-      const { target: _target, ...rest } = a;
-      return { ...rest, type: "show" as const };
-    });
+    layers[taker]!.anims = layers[taker]!.anims.filter((a) => !points(a));
   });
   layers.forEach((l, i) => {
     if (kind(i) !== "character") return;

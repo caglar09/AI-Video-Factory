@@ -39,6 +39,10 @@ import {
   identityChecker,
   screenwriter,
   sceneCritic,
+  storyCritic,
+  mergeChecks,
+  IMAGE_CHECKS,
+  STORY_CHECKS,
   checklistIssues,
   checklistProblem,
   checklistScore,
@@ -46,7 +50,8 @@ import {
   filmCritic,
   REVIEW_CHECKS,
   settleChecks,
-  type ShotChecks,
+  type CheckAnswer,
+  type ImageChecks,
   stylePicker,
   scriptDoctor,
   storyArchitect,
@@ -274,6 +279,8 @@ function metaOf(out: VectorAssetOut, kind: AssetBrief["kind"]): VectorAssetMeta 
     floorY: kind === "background" ? out.floorY : undefined,
     // Üstüne yazılan pano (layout BOARD): yalnız nesnede anlamlı.
     writable: kind === "prop" ? out.writable : undefined,
+    // Hayvan/araç çizimi hangi yöne bakıyor: giderken aynalanır (staging).
+    facing: kind === "prop" ? out.facing : undefined,
   };
 }
 
@@ -956,7 +963,8 @@ export class EpisodePipeline {
 
   private brief(state: EpisodeState): EpisodeBrief {
     const { topic, lang, targetSec, styleHint } = state.input;
-    return { topic, lang, targetSec, styleHint };
+    // Çizim videosunda yazar motorun canlandırabildiğini bilir (staging-limits.ts).
+    return { topic, lang, targetSec, styleHint, ...(motionModeOf(state.input) === "vector" ? { stagingLimits: true } : {}) };
   }
 
   private async agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T> {
@@ -1632,6 +1640,7 @@ export class EpisodePipeline {
         grounded: physics.grounded,
         surface: physics.surface ?? undefined,
         writable: physics.writable,
+        facing: physics.facing ?? undefined,
         check,
       });
       (state.assetChecks ??= {})[key] = check;
@@ -2126,7 +2135,7 @@ export class EpisodePipeline {
     // Bölümün stili ve paleti: paketin bilerek seçtiği renkler (tek renkli, sepya) kusur sayılmasın.
     const style = state.style && { artStyle: state.style.artStyle, palette: state.style.palette, pack: state.style.pack, ...(state.style.craftPreset ? { craftPreset: state.style.craftPreset } : {}), ...(state.style.reviewRules ? { reviewRules: state.style.reviewRules } : {}) };
 
-    // O anda duyulan anlatım ve kodun yaptığı yerleşim düzeltmeleri, karenin değerlendirilmesi için.
+    // O anda duyulan anlatım, karenin değerlendirilmesi için.
     const spoken = (startMs: number, endMs: number) =>
       timeline.captions
         .filter((w) => w.startMs >= startMs && w.startMs < endMs)
@@ -2152,6 +2161,19 @@ export class EpisodePipeline {
       for (let i = 0; i < list.length; i += DRAFT_REVIEW.batch) batches.push(list.slice(i, i + DRAFT_REVIEW.batch));
       return mapLimit(batches, this.deps.concurrency ?? 3, critique);
     };
+    // Karenin çizili mekânı (geri açı aynı yerdir). Denetçi mekânın adını bilince hikâyenin ayrıldığı yeri tanıyor:
+    // aynı 8 karede rüya camisi ad verilmeden 3 denemenin 1'inde, adla 3'ünde yakalandı.
+    const drawnPlace = (s: PlannedShotState) => {
+      if (!s.vector?.background) return undefined;
+      const id = baseBackgroundId(s.vector.background);
+      return state.cast?.locations.find((l) => l.id === id)?.name ?? state.vectorProps?.[id]?.description;
+    };
+    // Karenin anlatımdaki yeri kelime zamanlarından: öncesi, karede duyulan, henüz anlatılmayan.
+    const narrationAt = (shotId: string) => {
+      const s = shots.find((x) => x.id === shotId)!;
+      const place = drawnPlace(s);
+      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}) };
+    };
     const critique = async (batch: typeof shots) => {
       const items = await Promise.all(
         batch
@@ -2163,18 +2185,36 @@ export class EpisodePipeline {
           })),
       );
       if (!items.length) return;
+      // Anlatım ayrı bir çağrıda sorulur (yönetmen tarifi verilmeden). Arşiv görseli ve hazır resim anlatımı canlandırmaz.
+      const frames = look ? [] : items.flatMap(({ shotId, image }) => (state.archives?.[shotId] || state.shotImages?.[shotId] ? [] : [{ shotId, image, ...narrationAt(shotId) }]));
       try {
-        const out = look
-          ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
-          : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true));
+        // İkisi de biter, sonra hata atılır: biri düşerse ötekinin maliyeti yine yazılır.
+        const [seen, heard] = await Promise.allSettled([
+          look
+            ? this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
+            : this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true)),
+          frames.length ? this.agent(state, stage, storyCritic(frames, this.agentDepsFor(state))) : Promise.resolve({ shots: [] }),
+        ]);
+        if (seen.status === "rejected") throw seen.reason;
+        if (heard.status === "rejected") throw heard.reason;
+        const out = seen.value;
         const asked = new Set(items.map((i) => i.shotId));
         for (const s of out.shots) {
           if (!asked.has(s.shotId)) continue;
-          // Altyazısız videoda "altyazı alanında" kusuru olamaz (denetçi yine de derse sayılmaz); filmin listesinde bu madde yok.
-          const checks = look ? s.checks : settleChecks(s.checks as ShotChecks, subtitles);
-          // Gerçekten bakılmamış kare (eksik madde, kanıtsız karar, her karede bakılacak maddeye "uygulanmaz") denetlenmemiş
-          // sayılır: kaydı yazılmaz, bir kez daha istenir; yine olmazsa sahnesi barajı geçemez.
-          const problem = checklistProblem(checks, list);
+          // Gerçekten bakılmamış kare (eksik madde, kanıtsız karar, her karede bakılacak maddeye "uygulanmaz", iki
+          // yanıttan birinde eksik) denetlenmemiş sayılır: kaydı yazılmaz, bir kez daha istenir; yine olmazsa sahnesi
+          // barajı geçemez.
+          let checks: Record<string, CheckAnswer> = s.checks;
+          let problem: string | undefined;
+          if (look) problem = checklistProblem(checks, list);
+          else {
+            // Altyazısız videoda "altyazı alanında" kusuru olamaz (denetçi yine de derse sayılmaz).
+            const image = settleChecks(s.checks as ImageChecks, subtitles);
+            const story = heard.value.shots.find((x) => x.shotId === s.shotId)?.checks;
+            const narrated = frames.some((f) => f.shotId === s.shotId);
+            problem = checklistProblem(image, IMAGE_CHECKS) ?? (narrated ? checklistProblem(story, STORY_CHECKS) : undefined);
+            if (!problem) checks = mergeChecks(image, narrated ? story : undefined);
+          }
           if (problem) {
             this.log(msg("log.review.invalid", { shot: s.shotId, reason: problem }));
             continue;

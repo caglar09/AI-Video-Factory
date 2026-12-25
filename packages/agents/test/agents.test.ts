@@ -17,7 +17,14 @@ import {
   planBlock,
   propPhysics,
   REVIEW_CHECKS,
+  ShotIssueType,
   sceneCritic,
+  storyCritic,
+  mergeChecks,
+  IMAGE_CHECKS,
+  STORY_CHECKS,
+  type ImageChecks,
+  type StoryChecks,
   WORLD_REVIEW,
   WORLD_CAMERA_RULE,
   SceneCriticOut,
@@ -42,6 +49,8 @@ import {
   type ScriptOut,
   type StoryOut,
   type StyleBibleOut,
+  STAGING_LIMITS,
+  STAND_INS,
 } from "../src/index.ts";
 
 interface Captured {
@@ -288,7 +297,7 @@ describe("görsel denetçiler", () => {
     expect(a.images).toEqual(["Aw==", "BA=="]);
     expect(a.prompt).toBe("Image 1 = sh1: atlı\nImage 2 = sh2: çöl\nAnswer all 14 checks for each of the 2 image(s).");
     // Kontrol listesi (12 Kas): her madde komutta, önce kanıt sonra karar; puanı denetçi değil kod verir.
-    for (const c of REVIEW_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
+    for (const c of IMAGE_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
     expect(a.system).toContain("vertical frame");
     expect(a.system).toContain("- off_story: Does the frame show what the shot is about");
     expect(a.system).toContain("pass when nothing. (never na)");
@@ -317,6 +326,72 @@ describe("görsel denetçiler", () => {
     expect(w.system).toContain(WORLD_REVIEW);
     expect(WORLD_REVIEW).toContain("intended look");
     expect(WORLD_REVIEW).toContain("own flat drawings");
+  });
+
+  it("görüntü denetimi main'deki sorularla kalır: hikâye istemi yok, on dört madde; sarık ve başlık da yazı kusurudur", async () => {
+    const a = await capture((d) => sceneCritic([{ shotId: "s2-sh1", image: img(3), intent: 'plan | narration: "b"' }], [], d));
+    expect(a.prompt).toBe('Image 1 = s2-sh1: plan | narration: "b"\nAnswer all 14 checks for each of the 1 image(s).');
+    expect(a.system).toContain("- off_story: Does the frame show what the shot is about");
+    expect(a.system).toContain("- no_action: When the intent or narration says a person does something");
+    expect(a.system).not.toContain("left_behind");
+    expect(a.system).not.toContain("planned_action");
+    expect(a.system).toContain("a face, a head or what is worn on it (hat, turban, helmet)");
+    expect(IMAGE_CHECKS.find((c) => c.id === "no_action")!.severity).toBe("minor");
+  });
+
+  it("hikâye denetimi ayrı çağrıdır: kare başına anlatılan, duyulan ve henüz anlatılmayan ayrı yazılır", async () => {
+    const frames = [
+      { shotId: "s2-sh1", image: img(3), before: "Camide uyandım.", during: "Sonra yazdım.", after: "Kitap oldu.", place: "Ahi Çelebi Camii" },
+      { shotId: "s3-sh1", image: img(4), before: "", during: "", after: "" },
+    ];
+    const a = await capture((d) => storyCritic(frames, d));
+    expect(a.prompt).toBe(
+      'Image 1 = s2-sh1\n  Told before this frame: "Camide uyandım."\n  Heard during this frame: "Sonra yazdım."\n  NOT told yet: "Kitap oldu."\n  Drawn background: "Ahi Çelebi Camii"\nImage 2 = s3-sh1\n  Told before this frame: nothing, the video starts here\n  Heard during this frame: nothing\n  NOT told yet: nothing, the video ends here\nAnswer all 3 checks for each of the 2 image(s).',
+    );
+    expect(a.system).toContain("- off_story: Does the frame show what the narration is telling");
+    expect(a.system).toContain("only in the 'not told yet' part");
+    // Yalnız anılan kişi (kutsal kişi hiç çizilmez) eksik sayılmaz: yoksa düzeltme turu onu çizdirmeye çalışırdı.
+    expect(a.system).toContain("A person the story only speaks of need not be drawn, and sacred figures never are");
+    // Geride kalan mekân ayrı bir maddedir: tek "off_story" sorusunda denetçi öndeki nesneye bakıp arka planı geçiyordu.
+    expect(a.system).toContain("- left_behind: Look only at the background");
+    expect(a.system).toContain("Speaking, saying, seeing, looking, smiling, thinking, deciding, feeling");
+    expect(STORY_CHECKS.map((c) => [c.id, c.severity])).toEqual([["off_story", "major"], ["left_behind", "major"], ["no_action", "major"]]);
+    const ask = STORY_CHECKS[2].ask;
+    for (const i of STAND_INS) expect(ask.includes(i.instead)).toBe(i.uses.length > 0);
+    expect(a.system).not.toContain(STAGING_LIMITS);
+  });
+
+  it("uzun videoda anlatım kısaltılır: öncesinin başı ve sonu, sonrasının başı kalır", async () => {
+    const before = `KURULUM ${"a ".repeat(1000)}ORTA ${"b ".repeat(700)}YAKIN`;
+    const after = `HEMEN ${"c ".repeat(400)}UZAK`;
+    const a = await capture((d) => storyCritic([{ shotId: "s5-sh1", image: img(3), before, during: "x", after }], d));
+    for (const kept of ["KURULUM", "YAKIN", "HEMEN", " … "]) expect(a.prompt).toContain(kept);
+    for (const cut of ["ORTA", "UZAK"]) expect(a.prompt).not.toContain(cut);
+  });
+
+  it("iki yanıt tek listede birleşir: görüntü denetiminin \"kaldı\" dediği hiçbir şey düşmez", () => {
+    const pass = (id: string) => ({ evidence: `looked at ${id} closely`, verdict: "pass" as const });
+    const fail = (why: string) => ({ evidence: why, verdict: "fail" as const });
+    const image = () => Object.fromEntries(IMAGE_CHECKS.map((c) => [c.id, pass(c.id)])) as ImageChecks;
+    const story = () => Object.fromEntries(STORY_CHECKS.map((c) => [c.id, pass(c.id)])) as StoryChecks;
+    const clean = mergeChecks(image(), story());
+    expect(Object.keys(clean).sort()).toEqual(REVIEW_CHECKS.map((c) => c.id).sort());
+    expect(checklistScore(clean)).toBe(10);
+    // Görüntü "off_story" derse hikâye geçirse de kalır; hikâye de derse onun kanıtı yazılır.
+    expect(mergeChecks({ ...image(), off_story: fail("the named person is missing") }, story()).off_story).toEqual(fail("the named person is missing"));
+    expect(mergeChecks({ ...image(), off_story: fail("plan evidence") }, { ...story(), off_story: fail("story evidence") }).off_story).toEqual(fail("story evidence"));
+    expect(mergeChecks(image(), { ...story(), off_story: fail("story evidence") }).off_story).toEqual(fail("story evidence"));
+    // Yalnız planda olan hareket main'deki gibi hafif; anlatılan hareket ağır ve bir kez sayılır.
+    const planned = mergeChecks({ ...image(), no_action: fail("the planned point is missing") }, story());
+    expect([planned.no_action.verdict, planned.planned_action.verdict, checklistScore(planned)]).toEqual(["pass", "fail", 9]);
+    const both = mergeChecks({ ...image(), no_action: fail("arms hang") }, { ...story(), no_action: fail("nobody writes") });
+    expect([both.no_action.verdict, both.planned_action.verdict, checklistScore(both)]).toEqual(["fail", "na", 7]);
+    expect(checklistIssues(both)).toEqual([{ type: "no_action", detail: "nobody writes" }]);
+    expect(ShotIssueType.options).toEqual(expect.arrayContaining(REVIEW_CHECKS.map((c) => c.id)));
+    // Hazır resim / arşiv karesinde anlatım sorulmaz: görüntü yanıtı main'deki puanıyla kalır.
+    const insert = mergeChecks({ ...image(), no_action: fail("no action in the photo") });
+    expect([insert.off_story, insert.left_behind.verdict, insert.no_action.verdict, insert.planned_action.verdict]).toEqual([pass("off_story"), "na", "na", "fail"]);
+    expect(checklistScore(insert)).toBe(9);
   });
 
   it("kontrol listesi: her madde şemada zorunlu, kanıt karardan önce; puanı ve bulguları kod çıkarır", () => {

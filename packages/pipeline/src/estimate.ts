@@ -90,9 +90,10 @@ const withReality = (drawUsd: number) => GATE.planUsd + drawUsd * (1 + GATE.extr
 
 /**
  * Kare denetimi. 13 Kas ölçümü: kontrol listeli denetçi (Haiku 5.5) kare başına ~$0.0015 (30 kare $0.044–0.046; her kare
- * için 13 madde kanıtıyla), grup en çok 4 kare (DRAFT_REVIEW.batch).
+ * için 13 madde kanıtıyla), grup en çok 4 kare (DRAFT_REVIEW.batch). 25 Ara: grup başına iki çağrı (görüntü soruları ve
+ * anlatım soruları); aynı karelerde 4'er koşuda grup başına $0.0038 → $0.0065 ölçüldü.
  */
-const REVIEW = { perBatch: DRAFT_REVIEW.batch, batchUsd: 0.006, batchSec: 14, stillSec: 0.8 };
+const REVIEW = { perBatch: DRAFT_REVIEW.batch, batchUsd: 0.01, batchSec: 14, stillSec: 0.8 };
 /** Yayın paketi: tek yazım çağrısı (başlık, açıklama, bölümler, etiketler) + yerel küçük resim karesi. */
 const PACKAGE = { usd: 0.03, sec: 25 };
 

@@ -159,8 +159,8 @@ export const COSTS_MESSAGES = {
   },
   "cost.basis.render": { tr: "ölçüm (29 Eki): ~1,1× video süresi", en: "measured (Oct 29): ~1.1× video length" },
   "cost.basis.review": {
-    tr: "tahmin: {n} kare/çağrı, ~${usd}/çağrı; dersler sonraki bölümlere aktarılır",
-    en: "estimate: {n} frames/call, ~${usd}/call; lessons carry over to later episodes",
+    tr: "tahmin: {n} karelik grup başına 2 çağrı, ~${usd}/grup; dersler sonraki bölümlere aktarılır",
+    en: "estimate: 2 calls per group of {n} frames, ~${usd}/group; lessons carry over to later episodes",
   },
   // Model sütunundaki açıklama: "claude (SVG)", "yerel (Remotion)"…
   "cost.via.svg": { tr: "SVG", en: "SVG" },

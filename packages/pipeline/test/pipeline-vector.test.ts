@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssetRejectedError, draftBelow, isApproved, type EpisodeState, type PlannedShotState } from "../src/index.ts";
 import { ICONIC_PROP } from "../src/pipeline.ts";
-import { callsOf, checked, geo, onAgent, refs, render, resetFakes, scored } from "./pipeline-fakes.ts";
+import { callsOf, checked, geo, onAgent, refs, render, resetFakes, scored, told } from "./pipeline-fakes.ts";
 import { CAST, CHARACTER_SVG, harness, makeState, PROP_SVG, ROOM_SVG, SCRIPT, STYLE, voiceOf, vshot, type Harness } from "./pipeline-harness.ts";
 
 vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
@@ -1316,4 +1316,52 @@ it("passes custom material and visible checks into the production critic", async
  onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 9)), lessons: [] }));
  await h.pipeline.run(id, { only: "keyframes" });
  expect(callsOf("sceneCritic")[0]!.args[4]).toMatchObject({ craftPreset: "paper-cutout", reviewRules: style.reviewRules });
+});
+
+it("the story critic gets each frame's place in the narration; the image critic is asked as before", async () => {
+ const h = harness(); agents();
+ const id = await keyframeReady(h, {});
+ // Geri açı ("~rev") aynı mekândır.
+ const before = await h.load(id);
+ before.shots![0]!.vector!.background = "l1~rev";
+ await h.pipeline.save(before);
+ onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 9)), lessons: [] }));
+ const state = await h.pipeline.run(id, { only: "keyframes" });
+ const items = callsOf("sceneCritic")[0]!.args[0] as { shotId: string; intent: string }[];
+ expect(callsOf("sceneCritic")[0]!.args).toHaveLength(6);
+ expect(items[0]!.intent).toMatch(/^desc s1-sh1 \| narration: "/);
+ expect(Object.keys(items[0]!).sort()).toEqual(["image", "intent", "shotId"]);
+ const frames = callsOf("storyCritic").flatMap((c) => c.args[0] as { shotId: string; before: string; during: string; after: string; place?: string }[]);
+ const of = (shot: string) => frames.find((f) => f.shotId === shot)!;
+ expect(of("s1-sh1").place).toBe("Station");
+ expect(of("s1-sh2").place).toBe("empty office");
+ // Her kare bütün anlatımı üçe böler: öncesi, karede duyulan, henüz anlatılmayan (2. sahne dahil).
+ expect(frames.map((f) => [f.before, f.during, f.after])).toEqual([["", "bir iki", "üç bir iki üç"], ["bir iki", "üç", "bir iki üç"]]);
+});
+
+it("if either call fails the frames count as unreviewed, never as passed", async () => {
+ for (const broken of ["sceneCritic", "storyCritic"] as const) {
+  resetFakes();
+  const h = harness(); agents();
+  const id = await keyframeReady(h, {}, { vectorProps: {} });
+  onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
+  onAgent(broken, () => { throw new Error("usage limit"); });
+  const state = await h.pipeline.run(id, { only: "keyframes" });
+  expect(state.draftReview!.shots).toEqual({});
+  expect(draftBelow(state).length).toBeGreaterThan(0);
+ }
+});
+
+it("a supplied picture is not asked about the narration", async () => {
+ const h = harness(); agents();
+ const id = await keyframeReady(h, {}, { vectorProps: {} });
+ const before = await h.load(id);
+ before.shotImages = { "s1-sh1": { key: "lib/done.svg", mimeType: "image/png" } } as never;
+ await h.pipeline.save(before);
+ onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
+ const state = await h.pipeline.run(id, { only: "keyframes" });
+ const asked = callsOf("storyCritic").flatMap((c) => c.args[0] as { shotId: string }[]).map((f) => f.shotId);
+ expect(asked).not.toContain("s1-sh1");
+ expect(asked.length).toBeGreaterThan(0);
+ expect(state.draftReview!.shots["s1-sh1"]).toMatchObject({ score: 10 });
 });
