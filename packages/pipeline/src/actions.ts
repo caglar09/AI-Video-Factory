@@ -685,7 +685,7 @@ export function setVoice(state: EpisodeState, next: VoiceSelection): boolean {
 
 /** Diyalogda konuşanın sesini yazar; servis verilmelidir ("Otomatik" yoktur). Aynı sesse false. */
 function writeSpeakerVoice(input: EpisodeInput, speaker: unknown, { providerId, voiceId }: VoiceSelection): boolean {
-  if (!providerId) throw new LocalizedError(msg("err.dialogue.speakerVoice"));
+  if (!providerId || speaker === undefined) throw new LocalizedError(msg("err.dialogue.speakerVoice"));
   const found = input.dialogue?.speakers.find((s) => s.id === speaker);
   if (!found) throw new LocalizedError(msg("err.dialogue.noSpeaker", { id: String(speaker) }));
   if (found.voice.providerId === providerId && found.voice.voiceId === voiceId) return false;

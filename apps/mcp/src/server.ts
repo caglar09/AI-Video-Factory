@@ -326,6 +326,27 @@ function buildActionDeps(deps: McpServerDeps): EpisodeActionDeps {
   };
 }
 
+const DIALOGUE_LINE = z.object({
+  speaker: z.string().optional().describe("Speaker id or name; may be omitted when there is one speaker"),
+  text: z.string(),
+  note: z.string().optional().describe("For the producer only: meaning, why it is funny, slang warning"),
+});
+const DIALOGUE = z.object({
+  speakers: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().optional(),
+        character: z.string().optional().describe("Character bank id (bank_list); omit for an off-screen narrator"),
+        voice: z.object({ providerId: z.string(), voiceId: z.string().optional() }).optional().describe("Omit to use the character's default voice for the video's language"),
+      }),
+    )
+    .min(1)
+    .max(4),
+  scenes: z.array(z.object({ location: z.string().optional(), lines: z.array(DIALOGUE_LINE) })).optional(),
+  lines: z.array(DIALOGUE_LINE).optional(),
+});
+
 function buildCreateDeps(deps: McpServerDeps) {
   return {
     store: deps.store,
@@ -715,6 +736,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         providerId: z.string().optional(),
         agentModels: z.record(z.string(), z.string()).optional(),
         projectId: z.string().optional(),
+        dialogue: DIALOGUE.optional().describe("A ready dialogue, used word for word (no agent rewrites it): a vector video with 1-4 speakers, each with their own voice. Give scenes, or lines for a single scene; minutes is not read"),
         startRun: z.boolean().optional(),
         wait: z.number().optional(),
       },
@@ -1191,6 +1213,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         episodeId: z.string(),
         providerId: z.string().optional(),
         voiceId: z.string().optional().describe("voice name or id of that service; omit for the service's default voice"),
+        speaker: z.string().optional().describe("Dialogue videos only, and required there: the speaker id whose voice changes"),
         copy: z.boolean().optional().describe("create a separate episode instead"),
         wait: z.number().optional(),
       },
@@ -1203,6 +1226,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           // Servis verilmemesi "Otomatik" demektir; boş istek sayılmasın.
           providerId: args.providerId ?? "",
           voiceId: args.voiceId,
+          speaker: args.speaker,
         });
         const episodeId = result.ids?.[0] ?? args.episodeId;
         const job = deps.jobs.get(episodeId);
@@ -1229,22 +1253,26 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_edit_narration",
     {
-      description: "Edit a scene's narration before script approval via dispatchEpisodeAction.",
+      description: "Edit a scene's narration before script approval via dispatchEpisodeAction. In a dialogue video pass lineId: narration is then that line's new text (speaker and note can change too).",
       inputSchema: {
         episodeId: z.string(),
         sceneId: z.string(),
-        narration: z.string(),
+        narration: z.string().optional(),
+        lineId: z.string().optional().describe("Dialogue videos: the line to edit"),
+        speaker: z.string().optional().describe("With lineId: the speaker id who says the line"),
+        note: z.string().optional().describe("With lineId: the producer's meaning note; empty removes it. Never spoken or shown in the video"),
         fingerprint: z.string().optional(),
       },
     },
     (args) =>
       runTool(async () => {
-        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
-          type: "edit-narration",
-          sceneId: args.sceneId,
-          narration: args.narration,
-          fingerprint: args.fingerprint,
-        });
+        await dispatchEpisodeAction(
+          buildActionDeps(deps),
+          args.episodeId,
+          args.lineId === undefined
+            ? { type: "edit-narration", sceneId: args.sceneId, narration: args.narration ?? "", fingerprint: args.fingerprint }
+            : { type: "edit-line", sceneId: args.sceneId, lineId: args.lineId, text: args.narration, speaker: args.speaker, note: args.note },
+        );
         return { ok: true, episodeId: args.episodeId, sceneId: args.sceneId };
       }),
   );

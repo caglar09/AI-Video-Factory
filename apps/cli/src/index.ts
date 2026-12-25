@@ -125,6 +125,10 @@ Komutlar:
   episode new --youtube <adres> [--count 6] [--min 20] [--max 60] [--lang tr] [--no-transcribe]
                                     YouTube videosunu indirir (yt-dlp), sahne sahne analiz eder; kesilecek yerler ve
                                     Short adayları (episode run <id> ile çalışır; model: Stüdyo → Ayarlar → Görev modelleri, ACP de olur)
+  episode new --dialogue diyalog.json [--topic ".."] [--lang tr] [--vertical] [--budget 10] [--manual]
+                                    hazır diyalog: {"speakers":[{"name":"..","character":"<banka kimliği>",
+                                    "voice":{"providerId":"..","voiceId":".."}}],"lines":[{"speaker":"..","text":"..","note":".."}]}
+                                    (1-4 konuşan; replikler aynen kullanılır; voice yoksa karakterin o dildeki varsayılan sesi)
   episode new --film --topic "brif" [--sec 30] [--vertical] [--color "#ff4f1f"]... [--asset logo.png]... [--narration]
               [--voice id] [--lang tr] [--no-qa: kare denetimi kapalı]
                                     Hareketli grafik filmi (10–180 sn): insan figürü ve çizim yok; kinetik yazı, veri,
@@ -136,7 +140,7 @@ Komutlar:
               aşamalar: style story script voice shots keyframes clips timeline render
                                     [--provider <klip servisi>] [--models <rol→model JSON>]: bölüme yazılır, sonra sürer
   episode show <id>
-  episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--copy]
+  episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--speaker <konuşan>: diyalogda] [--copy]
                                     videonun sesini değiştirir (servisler: ys providers): çekim planı ve çizimler durur,
                                     zamanlar yeni sese uyar; video yerinde değişir, --copy ayrı kopya açar
   episode redraw <id> --shots s1-sh1,s2-sh1 [--note "..." | --moving on|off]
@@ -343,6 +347,8 @@ async function main(): Promise<void> {
       review: { type: "boolean", default: false },
       "no-music": { type: "boolean", default: false },
       film: { type: "boolean", default: false },
+      dialogue: { type: "string" },
+      speaker: { type: "string" },
       color: { type: "string", multiple: true },
       asset: { type: "string", multiple: true },
       narration: { type: "boolean", default: false },

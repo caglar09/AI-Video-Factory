@@ -58,11 +58,14 @@ import {
   revoiceScene,
   setShort,
   setVoice,
+  setSpeakerVoice,
+  editLine,
   voiceCopy,
   copyStills,
   setWorld,
   type EpisodeRepo, gateDigests, requireSeen } from "./actions.ts";
 import { readVoiceChoice } from "./voice-choice.ts";
+import { dialogueSeconds, readDialogue } from "./dialogue.ts";
 import { importArchiveImage } from "./archive.ts";
 import { characterDrawCount, MAIN_CANDIDATES } from "./character-work.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
@@ -102,6 +105,7 @@ import {
   motionModeOf,
   STAGES,
   type EpisodeInput,
+  type DialogueInput,
   type EpisodeState,
   type Gate,
   type MotionMode,
@@ -203,6 +207,8 @@ export interface CreateEpisodeBody {
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
   youtube?: { url?: unknown; count?: unknown; minSec?: unknown; maxSec?: unknown; transcribe?: unknown; rights?: unknown };
   motion?: { uploads?: unknown; sec?: unknown; vertical?: unknown; colors?: unknown; narration?: unknown };
+  /** Hazır diyalog `{speakers, scenes|lines}` (`readDialogue`); yalnız çizgi videoda. */
+  dialogue?: unknown;
 }
 
 export interface CreateEpisodeDeps {
@@ -461,13 +467,33 @@ async function inheritedDefaults(deps: Pick<CreateEpisodeDeps, "store" | "repo">
   };
 }
 
+/** Diyaloglu video çizgi videodur ve oyuncuları konuşanlardır: isteğin buna uymayan alanları reddedilir. */
+function dialogueBody(body: CreateEpisodeBody, dialogue: DialogueInput): CreateEpisodeBody {
+  const set = (v: unknown) => v !== undefined && v !== null && v !== "";
+  const cards = Array.isArray(body.cardCharacters) && body.cardCharacters.length > 0;
+  if ((set(body.motionMode) && body.motionMode !== "vector") || (set(body.look) && body.look !== "drawing") || cards) {
+    throw new LocalizedError(msg("err.dialogue.vectorOnly"));
+  }
+  if (set(body.presenter)) throw new LocalizedError(msg("err.dialogue.invalid", { what: "presenter" }));
+  const speakers = dialogue.speakers.flatMap((s) => (s.characterId ? [s.characterId] : []));
+  const extra = Array.isArray(body.bankCast) ? body.bankCast : [];
+  return { ...body, motionMode: "vector", look: "drawing", bankCast: [...new Set([...speakers, ...extra])] };
+}
+
 export async function createNormalEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  options: { startRun?: boolean; maxBudgetUsd?: number } = {},
+  /** `autoApprove` yalnız CLI verir (kapıda beklemeyen koşu). */
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoApprove?: boolean } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
   const defaults = await inheritedDefaults(deps, projectId, body.series);
+  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
+  const dialogue =
+    body.dialogue === undefined
+      ? undefined
+      : await readDialogue(body.dialogue, { store: deps.store, lang, providers: typeof deps.providers === "function" ? deps.providers() : deps.providers });
+  if (dialogue) body = dialogueBody(body, dialogue);
   const askedLook = VideoLook.optional().safeParse(body.look);
   if (!askedLook.success) throw new LocalizedError(msg("api.video.look"));
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
@@ -493,7 +519,8 @@ export async function createNormalEpisode(
   const captions = body.captions !== undefined ? body.captions !== false : presetSettings?.captions ?? true;
   const short = body.short !== undefined ? body.short !== false : presetSettings?.short ?? true;
   if (typeof body.topic !== "string" || !body.topic.trim()) throw new LocalizedError(msg("api.topic"));
-  const minutes = Number(body.minutes ?? 3);
+  // Diyaloğun süresi metninden gelir: `minutes` okunmaz.
+  const minutes = dialogue ? 1 : Number(body.minutes ?? 3);
   const budget = optionalBudget(body.budgetUsd);
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
   enforceMaxBudget(budget, options.maxBudgetUsd);
@@ -513,7 +540,6 @@ export async function createNormalEpisode(
   const lookInput = look ? inputForLook(look, { motionMode: mode, stylePack: selectedStyle, qa: body.qa !== false }) : undefined;
   const motionMode = lookInput?.motionMode ?? explicitMode ?? "animated";
   const motionBrief = readMotionBrief(body.motionBrief, motionMode !== "vector");
-  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
   if (customStyleId !== undefined) {
     if (typeof customStyleId !== "string" || !await loadCustomStyle(deps.store, customStyleId)) {
       throw new LocalizedError(msg("api.style.missing"));
@@ -535,7 +561,8 @@ export async function createNormalEpisode(
   let input: EpisodeInput = {
     topic: body.topic.trim(),
     lang,
-    targetSec: Math.round(minutes * 60),
+    targetSec: dialogue ? dialogueSeconds(dialogue) : Math.round(minutes * 60),
+    ...(dialogue ? { dialogue } : {}),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
     aiClipRatio: readClipRatio(body.aiClipRatio),
@@ -545,10 +572,11 @@ export async function createNormalEpisode(
     ...(providerId ? { providerId } : {}),
     ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
     ...(agentModels ? { agentModels } : {}),
-    voiceId: typeof body.voiceId === "string" ? body.voiceId || undefined : defaults.voiceId || undefined,
+    // Diyalogda ses konuşan başınadır.
+    voiceId: dialogue ? undefined : typeof body.voiceId === "string" ? body.voiceId || undefined : defaults.voiceId || undefined,
     customStyleId: typeof customStyleId === "string" ? customStyleId : undefined,
     styleHint: typeof body.styleHint === "string" ? body.styleHint.trim().slice(0, 300) || undefined : undefined,
-    autoApprove: false,
+    autoApprove: options.autoApprove === true,
     qa: lookInput?.qa ?? body.qa !== false,
     realism: body.realism !== false,
     sideViews: body.sideViews === true,
@@ -596,6 +624,9 @@ export async function createEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
+  if (body.dialogue !== undefined && (body.footage !== undefined || body.youtube !== undefined || body.motion !== undefined)) {
+    throw new LocalizedError(msg("err.dialogue.invalid", { what: "dialogue" }));
+  }
   // Hareket notu ve sahne resimleri yalnız konudan yazılan videoda çekim planına gider.
   if (body.footage || body.youtube || body.motion) {
     readMotionBrief(body.motionBrief, false);
@@ -1166,13 +1197,16 @@ export type EpisodeAction =
   | { type: "revoice"; sceneId: string }
   | { type: "approve-cost"; usd?: unknown; question?: unknown }
   | { type: "change-voice"; voiceId: string }
-  | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
+  /** `speaker`: diyalogda sesi değişen konuşanın kimliği. */
+  | { type: "set-voice"; providerId?: unknown; voiceId?: unknown; speaker?: unknown }
+  /** Diyalogda bir repliğin metni, açıklaması ya da konuşanı. */
+  | { type: "edit-line"; sceneId: unknown; lineId: unknown; text?: unknown; note?: unknown; speaker?: unknown; seen?: unknown }
   | { type: "discard-change" }
   | { type: "use-voice"; version?: unknown }
   | { type: "restore-version"; version?: unknown }
   | { type: "pin-version"; version?: unknown }
   | { type: "unpin-version"; version?: unknown }
-  | { type: "copy-voice"; providerId?: unknown; voiceId?: unknown; projectId?: string }
+  | { type: "copy-voice"; providerId?: unknown; voiceId?: unknown; speaker?: unknown; projectId?: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
   | { type: "resume"; providerId?: unknown; agentModels?: unknown }
@@ -1286,6 +1320,16 @@ export async function dispatchEpisodeAction(
       const seen = await saveNarrationEdit({ id, store: deps.store, repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint, seen: action.seen });
       return { ok: true, ...(seen ? { seen } : {}) };
     }
+    case "edit-line": {
+      let seen: string | undefined;
+      await episodes.update(id, (s) => {
+        // Kaydetmeden önce görülen senaryo güncelse yeni özet döner ("kaydet ve onayla" kendi düzeltmesine takılmaz).
+        const matched = action.seen !== undefined && action.seen === gateDigests(s).script;
+        editLine(s, action.sceneId, action.lineId, action);
+        seen = matched ? gateDigests(s).script : undefined;
+      });
+      return { ok: true, ...(seen ? { seen } : {}) };
+    }
     case "undo-narration-edit":
       await undoNarrationEdit({ id, store: deps.store, repo: episodes, editId: action.editId, fingerprint: action.fingerprint });
       break;
@@ -1375,12 +1419,12 @@ export async function dispatchEpisodeAction(
       const choice = readVoiceChoice(action, providers);
       if (action.type === "set-voice") {
         let started = false;
-        await episodes.update(id, (s) => { started = setVoice(s, choice); });
+        await episodes.update(id, (s) => { started = action.speaker === undefined ? setVoice(s, choice) : setSpeakerVoice(s, action.speaker, choice); });
         if (started) await deps.startJob(id, "job.produce", ["episode", "run", id]);
         break;
       }
       const source = await episodes.load(id);
-      const copy = voiceCopy(source, choice);
+      const copy = voiceCopy(source, choice, action.speaker);
       // Yalnız plan kopyaya geçtiyse (retime): yoksa resim aşaması kareleri kendisi çıkarır.
       if (copy.retime !== undefined) await copyStills(deps.store, source, copy);
       const projectId = await resolveProjectId(deps.store, action.projectId);

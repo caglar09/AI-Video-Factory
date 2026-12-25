@@ -96,6 +96,13 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
   return { speakers, scenes };
 }
 
+/** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */
+export function dialogueSeconds(dialogue: DialogueInput): number {
+  const lines = dialogue.scenes.flatMap((s) => s.lines);
+  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0);
+  return Math.min(1800, Math.max(5, Math.round(words / 2.5 + lines.length * 0.22)));
+}
+
 /** Senaryo kodla kurulur: sahneler ve replikler verildiği gibi, `narration` repliklerin birleşimi. */
 export function dialogueScript(dialogue: DialogueInput): EpisodeScript {
   let n = 0;
