@@ -7,7 +7,8 @@ import { ROOT } from "./server";
 /** Bilinen yazı tipi dosyaları: zaman çizelgesindeki yol (`typography/<ad>.woff`) → @fontsource paketi. */
 const FILES = new Map(
   Object.values(TYPOGRAPHY_PAIRS)
-    .flatMap((pair) => [pair.heading, pair.body])
+    // Kalın altyazı görünümü varsayılan gövde yüzünün 700 ağırlığını ister.
+    .flatMap((pair) => [pair.heading, pair.body, { ...pair.body, weight: 700 }])
     .flatMap((face) => (["latin", "latin-ext"] as const).map((subset) => [fontAsset(face, subset), face.id] as const)),
 );
 

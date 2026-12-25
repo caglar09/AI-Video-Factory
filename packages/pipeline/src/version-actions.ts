@@ -62,7 +62,11 @@ export async function useVoice({ store, log = () => {} }: VersionDeps, id: strin
     takeVoice(next, source);
     const at = new Date().toISOString();
     if (plansShots(state.input)) await rebuild({ store, log }, next);
-    else take(next, source, ["shots", "timeline", "stills", "footageCuts", "footageAssets", "footageCheck", "motionTimed", "motionLint"]);
+    else {
+      take(next, source, ["shots", "timeline", "stills", "footageCuts", "footageAssets", "footageCheck", "motionTimed", "motionLint"]);
+      // Zaman çizelgesi sürümden gelir; yazı tipi sesle değil videoyla ilgilidir, şimdiki seçim kalır.
+      if (next.timeline && next.fonts) next.timeline.fonts = structuredClone(next.fonts);
+    }
     Object.assign(next.done, { voice: at, shots: at, timeline: at });
     for (const stage of ["render", "package", "short", "review"] as const) delete next.done[stage];
     for (const key of ["lastError", "costRequest", "trialApproval", "retime", "pronunciationPlan", "stoppedAt", "renderPct", "waitingFor"] as const) delete next[key];

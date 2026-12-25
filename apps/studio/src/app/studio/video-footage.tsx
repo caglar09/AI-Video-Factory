@@ -6,7 +6,7 @@ import type { RefItem } from "../../ui/kit/reference-drop";
 import { Anahtar } from "../../ui/kit/switch";
 import { useI18n } from "../locale-provider";
 import { DosyaAlani } from "./upload-field";
-import { DilSecimi, SaniyeSecimi, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, type FieldProps } from "./video-fields";
+import { DilSecimi, SaniyeSecimi, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, YaziTipiSecimi, type FieldProps } from "./video-fields";
 import { FOOTAGE_FILES_MAX } from "./video-values";
 
 /** Kaynak "Kendi çekimlerim": dosyalar, kısa tarif ve süre önde; kalanı Gelişmiş'te (§5.2). */
@@ -36,6 +36,7 @@ export function CekimAlanlari({ values, set, project, incoming, onIncomingTaken,
       />
       <YaziAlani rows={3} label={t("video-panel.footage.topic")} value={values.topic} maxLength={300} placeholder={t("video-panel.footage.placeholder")} onChange={(topic) => set({ topic })} part="konu" />
       <SaniyeSecimi values={values} set={set} />
+      <YaziTipiSecimi values={values} set={set} />
       <GelismisBolum part="gelismis">
         <DilSecimi values={values} set={set} />
         <SesSecimi values={values} set={set} />

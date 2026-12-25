@@ -29,6 +29,7 @@ import { doneEn, doneTr } from "./i18n/done.ts";
 import { checksEn, checksTr } from "./i18n/checks.ts";
 import { otherStopsEn, otherStopsTr } from "./i18n/other-stops.ts";
 import { castEn, castTr } from "./i18n/cast.ts";
+import { fontsEn, fontsTr } from "./i18n/fonts.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -36,6 +37,7 @@ export const LOCALE_COOKIE = "ys-lang";
 
 const tr = {
   ...routingTr,
+  ...fontsTr,
   ...commonTr,
   ...jobFailureTr,
   ...jobsTr,
@@ -813,6 +815,7 @@ export type MessageKey = keyof typeof tr;
 
 const en: Record<MessageKey, string> = {
   ...routingEn,
+  ...fontsEn,
   ...commonEn,
   ...jobFailureEn,
   ...jobsEn,

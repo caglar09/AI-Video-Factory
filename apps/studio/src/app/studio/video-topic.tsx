@@ -24,7 +24,7 @@ import { Anahtar } from "../../ui/kit/switch";
 import { useI18n } from "../locale-provider";
 import type { StudioCharacter, StudioProject, VideoChoices, VideoValues } from "./types";
 import { clipEstimates, lacksClipService, type VideoEstimates } from "./video-estimate";
-import { BicimSecimi, DilSecimi, Satir, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, type FieldProps } from "./video-fields";
+import { BicimSecimi, DilSecimi, Satir, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, YaziTipiSecimi, type FieldProps } from "./video-fields";
 import { castOf, charactersFor, checksLocked, motionOf, planRole, presetValues, sameName, SCENE_NOTE_MAX, SCENE_REFS_MAX, seriesValues, videoDefaults } from "./video-values";
 import { isProjectStyle } from "./panel-common";
 
@@ -120,6 +120,7 @@ export function KonuAlanlari({ values, set, project, characters, choices, estima
         onCreated={() => router.refresh()}
         hint={styleHint}
       />
+      <YaziTipiSecimi values={values} set={set} />
       <GelismisBolum summary={values.model ? t("video-panel.summary.model", { name: values.model }) : t("video-panel.summary.auto")} part="gelismis">
         <BicimSecimi values={values} set={set} square={values.aspect === "1:1" || project?.aspect === "1:1"} />
         <DilSecimi values={values} set={set} />

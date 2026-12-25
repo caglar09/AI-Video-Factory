@@ -164,6 +164,7 @@ Komutlar:
     episode audit-voice <id>          mevcut konuşma kayıtlarını müzikten bağımsız denetle
   episode compare-style <id>        mevcut videoyu kaydedilmiş referansla karşılaştır
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
+              [--heading-font <ad> --caption-font <ad> --caption-look plain|bold]  yazı tipleri (Google Fonts kataloğundan; verilmezse planlayıcı seçer; --footage ve --film ile de)
               [--series "Seri adı"] [--style-pack auto|custom|<stil>]  (stiller: pnpm ys styles)
               [--look animation|drawing|realistic]  hareket, stil ve kare denetiminin varsayılanı (Animasyon: önemli anlar, Çizgi: vektör, Gerçekçi: her çekim hareketli); --motion verilirse o kazanır
               [--motion-brief "yalnız yolculuk sahneleri hareketli olsun"]  en çok 300 karakter, vektörde yok; ücretli klipten önce tutar ayrıca sorulur
@@ -296,6 +297,9 @@ async function main(): Promise<void> {
       remove: { type: "boolean", default: false },
       curate: { type: "boolean", default: false },
       line: { type: "string" },
+      "heading-font": { type: "string" },
+      "caption-font": { type: "string" },
+      "caption-look": { type: "string" },
       "style-pack": { type: "string" },
       "custom-style-id": { type: "string" },
       "photo-look": { type: "string" },
@@ -567,6 +571,9 @@ async function main(): Promise<void> {
       copy: values.copy,
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
+      headingFont: values["heading-font"],
+      captionFont: values["caption-font"],
+      captionLook: values["caption-look"],
       retryUnknown: values["retry-unknown"],
       seen: values.seen,
       stylePack: values["style-pack"],

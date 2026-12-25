@@ -5,7 +5,7 @@ import { GelismisBolum } from "../../ui/kit/advanced";
 import { Anahtar } from "../../ui/kit/switch";
 import { useI18n } from "../locale-provider";
 import { DosyaAlani } from "./upload-field";
-import { BicimSecimi, DilSecimi, SaniyeSecimi, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, type FieldProps } from "./video-fields";
+import { BicimSecimi, DilSecimi, SaniyeSecimi, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, YaziTipiSecimi, type FieldProps } from "./video-fields";
 import { colorsOf, FILM_FILES_MAX } from "./video-values";
 
 /** Kaynak "Yazı ve grafik": tarif, süre, biçim, renkler ve logo önde; anlatım, dil ve ses Gelişmiş'te. */
@@ -35,6 +35,7 @@ export function FilmAlanlari({ values, set, project, onBusy }: FieldProps & { pr
         library
         part="dosyalar"
       />
+      <YaziTipiSecimi values={values} set={set} />
       <GelismisBolum part="gelismis">
         <DilSecimi values={values} set={set} />
         <Anahtar checked={values.filmNarration} label={t("video-panel.narration")} hint={t("video-panel.narration.film")} onChange={(filmNarration) => set({ filmNarration })} />

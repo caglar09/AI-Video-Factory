@@ -31,6 +31,11 @@ describe("bundled font staging", () => {
     await expect(stageTypography(undefined, join(dir, "unused"))).resolves.toBeUndefined();
     await expect(readFile(join(dir, "unused"))).rejects.toThrow();
   });
+  it("stages the heavy bundled fallback and leaves pinned files to the asset store", async () => {
+    const face = { id: "test", family: "Test", version: "5.3.1", weight: 700, generic: "sans-serif" as const, em: 0.5, files: { latin: "library/fonts/test/5.3.1/700/latin.woff", "latin-ext": "library/fonts/test/5.3.1/700/latin-ext.woff" } };
+    await stageTypography({ pair: "clear", resolved: { heading: face, reason: { heading: "H", body: "B" }, captionLook: "bold" } }, dir);
+    await expect(readFile(join(dir, "typography/ibm-plex-sans-latin-700-normal.woff"))).resolves.toBeDefined();
+  });
   it("rejects an unknown persisted typography pair", async () => {
     await expect(stageTypography({ pair: "removed-pair" } as never, dir)).rejects.toThrow("Unknown typography pair");
   });

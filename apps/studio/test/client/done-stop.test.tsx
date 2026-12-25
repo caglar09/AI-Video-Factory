@@ -446,6 +446,37 @@ describe("DoneStop: küçük değişiklik", () => {
     ]);
   });
 
+  it("yazı tipi değişikliği de toplanır: önce yazı tipi gider, sonra anahtarlar ve tek devam", async () => {
+    fetchMock.mockImplementation(async (url: string) => url === "/api/fonts" ? Response.json({ fonts: [] }) : new Response(null, { status: 206 }));
+    const face = { id: "lora", family: "Lora", version: "5.0.0", weight: 700, generic: "serif" as const, em: 0.5, files: { latin: "a", "latin-ext": "b" } };
+    const fonts = { heading: face, reason: { heading: "Konuya uyuyor.", body: "Varsayılan." }, captionLook: "plain" as const };
+    const refused = vi.fn(async () => false);
+    const { act: actions } = await show(makeData(state({ fonts })));
+    const row = () => document.querySelector("[data-part=yazi-satiri]")!.textContent;
+    expect(row()).toContain("Başlık: Lora");
+    expect(row()).toContain("Neden: Konuya uyuyor.");
+    const pickBold = async () => {
+      await click(button(tr("fonts.change.label")));
+      await click(screen.getByRole("radio", { name: tr("fonts.look.bold") }));
+      await click(button(tr("fonts.use")));
+    };
+    await pickBold();
+    expect(row()).toContain(tr("fonts.boldHint"));
+    await click(screen.getByRole("switch", { name: tr("done.captions") }));
+    await click(button(tr("done.apply")));
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([
+      { type: "set-fonts", fontChoice: { heading: "lora", captionLook: "bold" } },
+      { type: "set-captions", enabled: false },
+      { type: "resume" },
+    ]);
+    cleanup();
+    // İnmeyen yazı tipinde hiçbir ayar gönderilmez.
+    await show(makeData(state({ fonts })), { act: refused });
+    await pickBold();
+    await click(button(tr("done.apply")));
+    expect(refused).toHaveBeenCalledExactlyOnceWith({ type: "set-fonts", fontChoice: { heading: "lora", captionLook: "bold" } });
+  });
+
   it("3D sahne açıklamasını yazar; eski değerine dönen anahtar değişiklik sayılmaz", async () => {
     await show(makeData(state({}, { motionMode: "vector", world: true })));
     expect(toggle("world").getAttribute("aria-checked")).toBe("true");

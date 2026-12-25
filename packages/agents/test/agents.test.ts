@@ -130,6 +130,9 @@ describe("senaryo ajanları", () => {
     expect(c.prompt).toBe("Topic: Pony Express\nAudience: general\nStyle hint: none");
     const e = await capture((d) => stylePicker({ ...brief, audience: "adults", styleHint: "noir" }, packs, d));
     expect(e.prompt).toBe("Topic: Pony Express\nAudience: adults\nStyle hint: noir");
+    const f = await capture((d) => stylePicker(brief, packs, d, [{ id: "inter", family: "Inter", category: "sans-serif" }]));
+    expect(f.system).toContain("- inter: Inter (sans-serif)");
+    expect(f.system).toContain("one short reason in tr");
   });
 
   it("hikâye mimarı bölüm dilini ve süreyi verir", async () => {

@@ -262,6 +262,7 @@ export function buildTimeline(
     vectorAssets,
     palette: state.style?.palette ?? [],
     typography: typographyForStyle(state.style, state.input.lang),
+    ...(state.fonts ? { fonts: state.fonts } : {}),
     lineStyle: lineStyleOf(state),
     texture: state.style?.texture ?? stylePackOf(state.style?.pack ?? "")?.texture ?? "none",
     ...(state.input.world ? { world: true } : {}),

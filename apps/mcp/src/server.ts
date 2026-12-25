@@ -98,6 +98,12 @@ import {
 import { registerPhase3ToolsAndResources } from "./tools-phase3.ts";
 import { registerPhase4Tools } from "./tools-phase4.ts";
 
+/** Yazı tipi seçimi: katalog adı ya da kimliği; boş ad "stilin varsayılanı". */
+const FONT_CHOICE = z
+  .object({ heading: z.string().optional(), body: z.string().optional(), captionLook: z.enum(["plain", "bold"]).optional() })
+  .optional()
+  .describe("Fonts from the Google Fonts catalogue (name or id): heading, body (captions) and captionLook. Omit to let the planner choose");
+
 export { DEFAULT_MAX_WAIT_SEC, type McpServerDeps };
 
 /** MCP ajan mesajları için dil seçimi: varsayılan İngilizce, `YS_MCP_LOCALE=tr` ile Türkçe. */
@@ -694,6 +700,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         sfx: z.boolean().optional(),
         music: z.boolean().optional(),
         short: z.boolean().optional(),
+        fontChoice: FONT_CHOICE,
         presenter: z.string().optional(),
         bankCast: z.array(z.string()).optional(),
         cardCharacters: z.array(z.string()).optional(),
@@ -756,6 +763,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         captions: z.boolean().optional(),
         sfx: z.boolean().optional(),
         music: z.boolean().optional(),
+        fontChoice: FONT_CHOICE,
         projectId: z.string().optional(),
         startRun: z.boolean().optional(),
         wait: z.number().optional(),
@@ -782,6 +790,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             captions: args.captions,
             sfx: args.sfx,
             music: args.music,
+            fontChoice: args.fontChoice,
             projectId: args.projectId,
             footage: {
               uploads: uploads.map((u) => ({ key: u.key, name: u.name })),
@@ -828,6 +837,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         captions: z.boolean().optional(),
         sfx: z.boolean().optional(),
         music: z.boolean().optional(),
+        fontChoice: FONT_CHOICE,
         projectId: z.string().optional(),
         startRun: z.boolean().optional(),
         wait: z.number().optional(),
@@ -857,6 +867,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             captions: args.captions,
             sfx: args.sfx,
             music: args.music,
+            fontChoice: args.fontChoice,
             projectId: args.projectId,
             motion: {
               uploads: uploads.map((u) => ({ key: u.key, name: u.name })),
@@ -1279,7 +1290,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_set_options",
     {
-      description: "Toggle episode options (captions, sfx, music, short, world) via dispatchEpisodeAction.",
+      description: "Toggle episode options (captions, sfx, music, short, world) and change fonts via dispatchEpisodeAction. fontChoice keeps what it omits; an empty name returns that role to the style default.",
       inputSchema: {
         episodeId: z.string(),
         captions: z.boolean().optional(),
@@ -1287,11 +1298,18 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         music: z.boolean().optional(),
         short: z.boolean().optional(),
         world: z.boolean().optional(),
+        fontChoice: FONT_CHOICE,
       },
     },
     (args) =>
       runTool(async () => {
         const updates: EpisodeAction[] = [];
+        // Yazı tipi önce: indirilemiyorsa hiçbir ayar değişmeden durulur. Verilmeyen rol şimdiki yüzünde kalır.
+        if (args.fontChoice) {
+          const { fonts } = await deps.repo.load(args.episodeId);
+          const merged = { heading: fonts?.heading?.id, body: fonts?.body?.id, ...args.fontChoice };
+          updates.push({ type: "set-fonts", fontChoice: { ...(merged.heading ? { heading: merged.heading } : {}), ...(merged.body ? { body: merged.body } : {}), ...(merged.captionLook ? { captionLook: merged.captionLook } : {}) } });
+        }
         if (args.captions !== undefined) updates.push({ type: "set-captions", enabled: args.captions });
         if (args.sfx !== undefined) updates.push({ type: "set-sfx", enabled: args.sfx });
         if (args.music !== undefined) updates.push({ type: "set-music", enabled: args.music });
@@ -1312,6 +1330,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             music: state.input.music !== false,
             short: state.input.short !== false,
             world: state.input.world === true,
+            fonts: state.fonts ? { heading: state.fonts.heading?.family ?? null, body: state.fonts.body?.family ?? null, captionLook: state.fonts.captionLook } : null,
           },
         };
       }),

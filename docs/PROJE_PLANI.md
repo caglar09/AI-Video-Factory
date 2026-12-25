@@ -870,3 +870,13 @@ Faz 0, mevcut video hattını değiştirmeden kalıcı proje/iş türü kayıtla
 ## Gerçekçi karakterli videolar (kimlik kartı)
 
 Raster modlarda (`still`, `mixed`, `animated`) kimlik kartı hazır (ya da en az ön görünüşü olan taslak) karakterler bölüme seçilir; kadroya yeniden çizilmeden girer ve her karenin referansları karttan gelir (`card-refs.ts`). Referans sayısı ilk yönlendirilen görsel modelin `maxRefs` sınırıdır (OpenAI uyumlu bağlantıda `capabilities.i2iMaxRefs`, varsayılan 3; 1 olan sunucuda karakter sayfası tek görselde birleştirilir). QA açıkken `identity-checker` kareyi ve klibin son karesini karta göre puanlar; zayıf kare en çok 2 kez yeniden çizilir, sapan klip atılıp çekim resim bırakılır. Karakterin kayıtlı sanat stili kare stilini kilitler; "Gerçekçi sinematik" stil paketi hazırdır. Model seçimi yine Görev yönlendirme'den yapılır; önerilen sıra yalnız varsayılandır.
+
+## Yazı tipleri (planlayıcı seçer, kullanıcı değiştirir)
+
+- **Katalog:** `core/src/font-catalogue.json` (`scripts/generate-font-catalogue.ts` üretir): latin ve latin-ext alt kümesi olan Google Fonts aileleri, sürümü sabitlenmiş. Ajan ve istemci yalnız bu katalogdan ad verebilir; adres veremez.
+- **Seçim:** ayrı bir ajan çağrısı yok. Stil seçici, hikâye mimarı, kurgu editörü ve film yönetmeni mevcut yanıtlarına bir öneri (asıl, yedek, gerekçe) ekler. Öncelik: kullanıcı > seri > öneri > stilin varsayılan çifti.
+- **İndirme:** yalnız planlama ve kullanıcının değişikliği sırasında, sabit sunucudan (cdn.jsdelivr.net), boyut, süre, imza ve glif denetimiyle; dosya `library/fonts/` altında bir kez saklanır. Başarısızlıkta yedek, sonra varsayılan; üretim durmaz. Kullanıcının elle yaptığı değişiklik inemezse hiçbir şey değişmez.
+- **Sabitleme:** çözülen yüzler `state.fonts` ve `timeline.fonts` alanlarında durur; video, kapak, film ve Short aynısını kullanır. Alanı olmayan eski bölüm eskisi gibi görünür.
+- **Değiştirme** (`set-fonts`): bölüm kilidi altında; ses ve çizimler durur, render ve Short yeniden açılır (altyazı anahtarıyla aynı onay kuralı). Paket aşaması açılmadığı için kapak görseli eski yazı tipinde kalır.
+- **Kapsam dışı:** konuşma balonları, harita adları, ekran içi yazılar; YouTube'dan çıkarılan Short'lar (planlayıcı çağrısı yok); latin dışı yazılar (Arapça, Devanagari, Japonca) varsayılan yazı tipinde kalır.
+

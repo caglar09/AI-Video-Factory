@@ -39,6 +39,7 @@ Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, 
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (panel default 1, CLI default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
+| Fonts | The planner picks a heading and a caption font (Google Fonts catalogue; a series keeps them). To choose: Studio *Change* on the *Font* row, CLI `--heading-font`, `--caption-font`, `--caption-look plain\|bold`, MCP `fontChoice`; only catalogue names are accepted |
 | Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
 | Budget cap ($) | Paid image/voice/video only. Production stops at the cap |
 | Vertical (9:16) | 1080×1920 canvas |
@@ -84,7 +85,7 @@ pnpm ys episode run <id>                     # resumes; --from <stage> regenerat
 
 `--look animation|drawing|realistic` fills motion, style and frame check in one step (animation = `mixed`, drawing = `vector`, realistic = `animated` with the photoreal style and the frame check on); an explicit `--motion` wins, realistic refuses a style pack that is not photoreal, and animation with a photoreal pack becomes realistic (every shot moves unless `--motion` says otherwise). `--motion-brief "only the journey scenes move, slow"` (up to 300 characters, not for `vector`) lets the director choose the moving shots; it cannot turn motion on in `still`. With a note and no `--budget`, the run stops once more before the first paid clip, with the real number of moving shots (`episode show` prints it, `approve-cost` continues). A clip service that reports no price is asked the same way; the question says the price is not reported.
 
-Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
+Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--heading-font`, `--caption-font`, `--caption-look`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
 
 ## Good practice
 

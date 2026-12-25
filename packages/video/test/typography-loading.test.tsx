@@ -15,6 +15,19 @@ afterEach(() => {
 });
 
 describe("font readiness", () => {
+  it("uses pinned local faces and renders Turkish bold captions without changing the source text", async () => {
+    const sources: string[] = [];
+    Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn() } });
+    vi.stubGlobal("FontFace", class { constructor(_family: string, source: string) { sources.push(source); } async load() { return this; } });
+    const face = { id: "ibm-plex-sans", family: "IBM Plex Sans", version: "5.3.1", weight: 700, generic: "sans-serif", em: 0.5, files: { latin: "library/fonts/ibm-plex-sans/5.3.1/700/latin.woff", "latin-ext": "library/fonts/ibm-plex-sans/5.3.1/700/latin-ext.woff" } };
+    const timeline = Timeline.parse({ episodeId: "bold", lang: "tr", durationInFrames: 300, visuals: [], audio: [], typography: { pair: "clear" }, fonts: { heading: face, body: face, reason: { heading: "A", body: "B" }, captionLook: "bold" }, captions: [{ text: "iyi", startMs: 0, endMs: 1000 }] });
+    render(<Episode timeline={timeline} />);
+    await waitFor(() => expect(media.resume).toHaveBeenCalled());
+    expect(screen.getByText("İYİ").style.color).toBe("#FFD84D");
+    expect(screen.getByText("İYİ").parentElement?.getAttribute("style")).toContain("stroke");
+    expect(timeline.captions[0]?.text).toBe("iyi");
+    expect(sources.every((source) => source.includes("http://localhost/library/fonts/"))).toBe(true);
+  });
   it("uses the selected body face in captions and heading face in the thumbnail", async () => {
     Object.defineProperty(document, "fonts", { configurable: true, value: { add: vi.fn() } });
     vi.stubGlobal("FontFace", class { async load() { return this; } });

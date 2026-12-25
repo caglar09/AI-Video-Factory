@@ -1,4 +1,5 @@
 import { stageTypography } from "./typography-assets.ts";
+import { renderTypography } from "@ys/core/typography";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
@@ -159,7 +160,7 @@ export async function renderEpisode(opts: RenderOptions): Promise<string> {
   if (opts.frameRange && (opts.frameRange.some((f) => !Number.isSafeInteger(f)) || opts.frameRange[0] < 0 || opts.frameRange[1] < opts.frameRange[0] || opts.frameRange[1] >= opts.timeline.durationInFrames)) throw new Error("Invalid render frame range");
   const tempDir = join(dirname(resolve(opts.outputPath)), ".render-tmp");
   return withRenderLock(async () => {
-    await stageTypography(opts.timeline.typography, opts.publicDir);
+    await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
     let gl = renderGl();
     let concurrency = opts.concurrency;
     for (let attempt = 0; ; attempt++) {
@@ -437,7 +438,7 @@ export function renderStills(opts: StillsOptions): Promise<Record<string, string
 }
 
 async function stillsOnce(opts: StillsOptions): Promise<Record<string, string>> {
-  await stageTypography(opts.timeline.typography, opts.publicDir);
+  await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
   const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
   const inputProps = { timeline: opts.timeline };
   // Tek tarayıcı bütün kareler için: önceden her kare ayrı Chrome açıyordu (30+ açılış); yükte biri zaman aşımına düşünce
@@ -484,7 +485,7 @@ export interface ThumbnailOptions {
 /** Bölümün küçük resmi (1280×720 JPEG): "Thumbnail" kompozisyonundan tek kare, render kilidinin içinde. */
 export function renderThumbnail(opts: ThumbnailOptions): Promise<string> {
   return withRenderLock(async () => {
-    await stageTypography(opts.timeline.typography, opts.publicDir);
+    await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
     const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
     const inputProps = { timeline: opts.timeline, shotId: opts.shotId, side: opts.side, title: opts.title };
     const chromiumOptions = { gl: renderGl() };

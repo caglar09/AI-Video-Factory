@@ -12,6 +12,7 @@ import type { FootageAssets, FootageCut, FootageInput, FootagePlan, FootageScan 
 import type { YoutubeInput, YoutubeState } from "./youtube.ts";
 import type { MotionInput } from "./motion.ts";
 import type { FilmIssue } from "@ys/video/film";
+import type { FontChoice, ResolvedTypography } from "@ys/core/typography";
 
 export type { MotionMode };
 
@@ -80,6 +81,7 @@ export interface VoiceChoice {
 }
 
 export interface EpisodeInput {
+  fontChoice?: FontChoice;
   topic: string;
   lang: string;
   targetSec: number;
@@ -341,6 +343,7 @@ export interface EpisodeError {
 }
 
 export interface EpisodeState {
+  fonts?: ResolvedTypography;
   id: string;
   createdAt: string;
   input: EpisodeInput;

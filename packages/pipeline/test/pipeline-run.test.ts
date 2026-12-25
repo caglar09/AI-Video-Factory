@@ -446,6 +446,59 @@ describe("run düzeni", () => {
 });
 
 describe("stil aşaması", () => {
+  it("font adayları indirilemezse stili sürdürür ve yerel varsayılana döner", async () => {
+    const fontFetch = vi.fn(async () => new Response(null, { status: 503 }));
+    const h = harness({ fontFetch: fontFetch as typeof fetch });
+    onAgent("stylePicker", () => ({ packId: "chibi", reason: "uygun", fonts: {
+      heading: { primary: "unknown", alternative: "ibm-plex-sans", reason: "Belirgin." },
+      body: { primary: "ibm-plex-sans", alternative: "unknown", reason: "Okunaklı." },
+    } }));
+    const id = await h.seed(makeState({ lang: "tr" }));
+    const state = await h.pipeline.run(id, { until: "style" });
+    expect(state.style?.pack).toBe("chibi");
+    expect(state.fonts).toMatchObject({ captionLook: "plain", reason: { heading: "Stilin varsayılan yazı tipi kullanılıyor.", body: "Stilin varsayılan yazı tipi kullanılıyor." } });
+    expect(h.logs.some((line) => line.includes("yazı tipleri") && line.includes("stilin varsayılanı"))).toBe(true);
+    expect(fontFetch).toHaveBeenCalled();
+  });
+  it("stili elle seçilen videoda yazı tipini hikâye planı seçer; seri ve tam kullanıcı seçimi listeyi kaldırır", async () => {
+    const fontFetch = vi.fn(async () => new Response(null, { status: 503 }));
+    const h = harness({ fontFetch: fontFetch as typeof fetch });
+    const seen: string[][] = [];
+    onAgent("storyArchitect", (_brief, _deps, list: { id: string }[]) => {
+      seen.push(list.map((f) => f.id));
+      return { ...story, fonts: { heading: { primary: "inter", alternative: "lato", reason: "Net." }, body: { primary: "lato", alternative: "inter", reason: "Okunur." } } };
+    });
+    const first = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    const state = await h.pipeline.run(first, { until: "story" });
+    expect(seen[0]).toContain("inter");
+    expect(state.story).not.toHaveProperty("fonts");
+    expect(state.fonts?.captionLook).toBe("plain");
+    expect(fontFetch).toHaveBeenCalled();
+
+    const next = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "yazı" }));
+    await h.pipeline.run(next, { until: "story" });
+    expect(seen[1]).toEqual([]);
+
+    const chosen = await h.seed(makeState({ lang: "tr", stylePack: "chibi", fontChoice: { heading: "inter", body: "lato" } }));
+    await h.pipeline.run(chosen, { until: "story" });
+    expect(seen[2]).toEqual([]);
+
+    const broken = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    const list = vi.spyOn(h.store, "list").mockRejectedValue(new Error("depo"));
+    const failed = await h.pipeline.run(broken, { until: "story" });
+    expect(seen[3]).toContain("inter");
+    expect(failed.done.story).toBeDefined();
+    list.mockRestore();
+
+    // Serinin birden çok bölümü yazı tipi taşıyorsa en yenisi alınır; kendi yazı tipi olan bölümünki durur.
+    const third = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    expect((await h.pipeline.run(third, { until: "story" })).fonts).toBeDefined();
+    expect(seen[4]).toEqual([]);
+    const own = { reason: { heading: "h", body: "b" }, captionLook: "bold" as const };
+    const held = await h.seed(makeState({ lang: "tr", stylePack: "chibi" }, { fonts: own }));
+    expect((await h.pipeline.run(held, { until: "story" })).fonts).toEqual(own);
+  });
+
   it("özel stil sanat yönetmeninden gelir", async () => {
     const h = harness();
     onAgent("artDirector", () => ({ ...STYLE, artStyle: "Özel çizim" }));
@@ -1434,6 +1487,22 @@ describe("timeline, render ve inceleme", () => {
     const state = await h.pipeline.run(id, { only: "timeline" });
     expect(state.timeline!.visuals).toHaveLength(7);
     expect(state.timeline!.vectorAssets).toEqual({});
+  });
+
+  it("sabit fontları timeline ve render klasörüne taşır", async () => {
+    const h = harness();
+    const id = await ready(h);
+    const state = await h.load(id);
+    const face = { id: "test", family: "Test", version: "5.3.1", weight: 700, generic: "sans-serif" as const, em: 0.5, files: { latin: "library/fonts/test/5.3.1/700/latin.woff", "latin-ext": "library/fonts/test/5.3.1/700/latin-ext.woff" } };
+    state.fonts = { heading: face, body: face, reason: { heading: "H", body: "B" }, captionLook: "bold" };
+    await h.store.put(face.files.latin, new TextEncoder().encode("latin"));
+    await h.store.put(face.files["latin-ext"], new TextEncoder().encode("extended"));
+    await h.pipeline.save(state);
+    expect((await h.pipeline.run(id, { only: "timeline" })).timeline?.fonts).toEqual(state.fonts);
+    await h.pipeline.run(id, { only: "render" });
+    const opts = render.episode.mock.calls.at(-1)![0];
+    expect(readFileSync(`${opts.publicDir}/${face.files.latin}`, "utf8")).toBe("latin");
+    expect(opts.timeline.fonts).toEqual(state.fonts);
   });
 
   it("render: varlıklar indirilir, klipler normalize edilir; ilerleme, bekleme ve yeniden deneme günlüğe yazılır", async () => {

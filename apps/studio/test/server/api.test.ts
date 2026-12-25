@@ -2489,6 +2489,13 @@ describe("POST /api/episodes/[id]/action", () => {
     expect((await load("a5")).input.series).toBeUndefined();
     await ok("a5", { type: "set-realism", enabled: false });
     expect((await load("a5")).input.realism).toBe(false);
+    // Yazı tipi: yüz istemeyen değişiklik (kalın altyazı) ağ sormaz; aynısı yeniden gelirse kayıt değişmez.
+    await fail("a5", { type: "set-fonts", fontChoice: { heading: "yok-boyle-yuz" } }, "Katalogda böyle bir yazı tipi yok");
+    await ok("a5", { type: "set-fonts", fontChoice: { captionLook: "bold" } });
+    expect((await load("a5"))).toMatchObject({ input: { fontChoice: { captionLook: "bold" } }, fonts: { captionLook: "bold" } });
+    const stamped = (await load("a5")).fonts;
+    await ok("a5", { type: "set-fonts", fontChoice: { captionLook: "bold" } });
+    expect((await load("a5")).fonts).toEqual(stamped);
     await ok("a5", { type: "set-captions", enabled: false });
     expect((await load("a5")).input.captions).toBe(false);
     await ok("a5", { type: "set-captions", enabled: "evet" });

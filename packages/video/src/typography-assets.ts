@@ -1,16 +1,17 @@
 import { createRequire } from "node:module";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fontAsset, TYPOGRAPHY_PAIRS, TURKISH_FONT_SAMPLE, type Typography } from "@ys/core";
+import { fontAsset, typographyPair, TYPOGRAPHY_PAIRS, TURKISH_FONT_SAMPLE, type Typography } from "@ys/core";
 import { missingWoffGlyphs } from "./woff-glyphs.ts";
 
 const require = createRequire(import.meta.url);
 /** Stage only selected fonts into the same local public directory as the scene's assets. */
 export async function stageTypography(selection: Typography | undefined, publicDir: string): Promise<void> {
   if (!selection) return;
-  const pair = TYPOGRAPHY_PAIRS[selection.pair];
-  if (!pair) throw new Error("Unknown typography pair.");
+  if (!TYPOGRAPHY_PAIRS[selection.pair]) throw new Error("Unknown typography pair.");
+  const pair = typographyPair(selection);
   for (const face of [pair.heading, pair.body]) {
+    if (face.files) continue;
     const parts = await Promise.all((["latin", "latin-ext"] as const).map(async (subset) => {
       const file = fontAsset(face, subset);
       const source = require.resolve(`@fontsource/${face.id}/files/${file.slice("typography/".length)}`);

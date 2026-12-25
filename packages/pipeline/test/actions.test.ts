@@ -22,6 +22,7 @@ import {
   revokeApproval,
   selectCandidate,
   setCaptions,
+  setFonts,
   setMusic,
   setSfx,
   setWorld,
@@ -216,6 +217,32 @@ describe("önizleme onayı (render öncesi kapı)", () => {
     const e = baseState();
     setCaptions(e, false);
     expect(e.approvals?.preview).toBeUndefined();
+  });
+});
+
+describe("setFonts", () => {
+  const fonts = { reason: { heading: "h", body: "b" }, captionLook: "bold" as const };
+
+  it("seçimi ve yüzleri yazar; ses ve zaman damgaları durur, renderlı videoda yalnız render ve Short açılır", () => {
+    const timeline = { fps: 30 } as unknown as NonNullable<EpisodeState["timeline"]>;
+    const s: EpisodeState = { ...baseState(), timeline, render: { path: "v.mp4", at: "t" }, done: { ...baseState().done, voice: "t", keyframes: "t", timeline: "t", render: "t", short: "t" } };
+    setFonts(s, { captionLook: "bold" }, fonts);
+    expect(s.input.fontChoice).toEqual({ captionLook: "bold" });
+    expect(s.fonts).toEqual(fonts);
+    expect(s.timeline!.fonts).toEqual(fonts);
+    expect(s.done).toMatchObject({ voice: "t", keyframes: "t", timeline: "t" });
+    expect(s.done.render ?? s.done.short).toBeUndefined();
+    expect(s.approvals?.preview).toBeDefined();
+  });
+
+  it("zaman çizelgesi yoksa yalnız kayıt; otomatik seçim isteği silinir, onay gelmez", () => {
+    const s = baseState();
+    s.input = { ...s.input, fontChoice: { heading: "lora" } };
+    setFonts(s, undefined, fonts);
+    expect("fontChoice" in s.input).toBe(false);
+    expect(s.fonts).toEqual(fonts);
+    expect(s.timeline).toBeUndefined();
+    expect(s.approvals?.preview).toBeUndefined();
   });
 });
 

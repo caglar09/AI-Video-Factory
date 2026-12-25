@@ -3,6 +3,7 @@ import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, listVersions, ver
 import { withUnknownRetry } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
+import { readFontChoice } from "@ys/pipeline/fonts";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -99,6 +100,9 @@ export interface EpisodeArgs {
   candidates?: string;
   review?: boolean;
   noMusic?: boolean;
+  headingFont?: string;
+  captionFont?: string;
+  captionLook?: string;
   retryUnknown?: boolean;
   /** approve: görülen içeriğin özeti (`show` yazar); içerik değiştiyse onay reddedilir. */
   seen?: string;
@@ -252,6 +256,11 @@ export async function episodeCommand(
       return;
     }
     case "new": {
+      const picked = { heading: args.headingFont?.trim() || undefined, body: args.captionFont?.trim() || undefined, captionLook: args.captionLook };
+      // Yalnız katalog adları geçer; yanlış ad bölüm yaratılmadan reddedilir.
+      const fontChoice = picked.heading || picked.body || picked.captionLook ? readFontChoice(picked) : undefined;
+      const fonts = fontChoice ? { fontChoice } : {};
+      if (fontChoice && args.youtube) throw new Error("--youtube ile yazı tipi seçilemez");
       // Hareket notu ve sahne resimleri çekim planına gider; bu üç türde plan yoktur.
       if (args.youtube || args.film || args.footage?.length) {
         readMotionBrief(args.motionBrief, false);
@@ -297,6 +306,7 @@ export async function episodeCommand(
             captions: !args.noCaptions,
             qa: !args.noQa,
             motion: { colors: (args.color ?? []).map((c) => c.trim()).filter(Boolean), images: [], narration: args.narration === true },
+            ...fonts,
             width: args.vertical ? 1080 : 1920,
             height: args.vertical ? 1920 : 1080,
             fps: 30,
@@ -320,6 +330,7 @@ export async function episodeCommand(
             autoApprove: !args.manual,
             captions: !args.noCaptions,
             qa: !args.noQa,
+            ...fonts,
             footage: { sources: [], narration: !args.noNarration, transcribe: !args.noTranscribe, texts: (args.overlay ?? []).map((t) => t.trim()).filter(Boolean) },
             width: 1080,
             height: 1920,
@@ -358,6 +369,7 @@ export async function episodeCommand(
         cardCharacters: args.card ? args.card.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         ...(sceneImages ? { sceneImages } : {}),
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
+        ...fonts,
         series: args.series?.trim() || undefined,
         width: args.vertical ? 1080 : 1920,
         height: args.vertical ? 1920 : 1080,

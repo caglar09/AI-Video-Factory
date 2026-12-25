@@ -1,4 +1,5 @@
 import { attemptsKey, openAttempts } from "./attempts.ts";
+import { resolvedFontFiles } from "@ys/core/typography";
 import { observeAttempts } from "./attempt-events.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
@@ -163,7 +164,8 @@ import { loadCustomStyle } from "./custom-styles.ts";
 import { lineStyleOf, onScreen, shotInsert, withFilmCaptions, type ShotImage } from "./state.ts";
 import { loadSceneImages, pictureBriefs, placeSceneImages, type SceneImage } from "./scene-images.ts";
 import { figureFinishOf, NOT_HUMAN } from "./world-mode.ts";
-import { seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
+import { sameSeries, seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
+import { planFonts, PLANNER_FONTS } from "./font-planning.ts";
 import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
@@ -430,6 +432,7 @@ export interface PipelineDeps {
   analyzeVoice?: VoiceMeasure;
   /** Klibin son karesini çıkarır (kimlik denetimi); testlerde ffmpeg yerine sahte verilir. */
   clipFrame?: typeof clipLastFrame;
+  fontFetch?: typeof fetch;
 }
 
 export interface RunEpisodeOptions {
@@ -2280,7 +2283,7 @@ export class EpisodePipeline {
     await mkdir(outDir, { recursive: true });
     // Manim tahtaları, hazır görseller ve film görselleri render klasöründe yoksa (taslak) kare çıkarmadan önce yazılır.
     const inserts = timeline.visuals.flatMap((v) => (shotInsert(state, v.shotId) ? [v.assetUrl] : []));
-    for (const key of [...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...inserts, ...(timeline.motion?.images ?? [])]) {
+    for (const key of [...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...inserts, ...(timeline.motion?.images ?? []), ...resolvedFontFiles(timeline.fonts)]) {
       const target = join(dir, "public", ...key.split("/"));
       if (existsSync(target)) continue;
       await mkdir(dirname(target), { recursive: true });
@@ -3346,6 +3349,8 @@ export class EpisodePipeline {
       save: (state) => this.save(state),
       agent: (state, stage, call) => this.agent(state, stage, call),
       agentDeps: () => this.agentDeps,
+      fontList: (state) => this.fontList(state),
+      resolveFonts: (state, suggested) => this.selectFonts(state, suggested),
       runOptions: (state, stage, signal, refId) => this.runOptions(state, stage, signal, refId),
       music: (state, timeline) => music(this.buildContext(), state, timeline),
       soundEffects: (state, timeline) => soundEffects(this.buildContext(), state, timeline),
@@ -3395,6 +3400,32 @@ export class EpisodePipeline {
     }
   }
 
+  /** Bölümün zaten sahip olduğu ya da serisinden devraldığı yazı tipleri. */
+  private async inheritedFonts(state: EpisodeState): Promise<EpisodeState["fonts"]> {
+    return state.fonts ?? (seriesOf(state) ? (await new EpisodeRepo(this.deps.store).list())
+      .filter((s) => s.id !== state.id && sameSeries(seriesOf(s), seriesOf(state)) && s.fonts)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.fonts : undefined);
+  }
+
+  /** Planlayıcıya gösterilecek katalog: seçim zaten belliyse boş (istem büyümez). Ek ajan çağrısı yapılmaz. */
+  private async fontList(state: EpisodeState): Promise<typeof PLANNER_FONTS> {
+    const choice = state.input.fontChoice;
+    if (choice?.heading && choice.body) return [];
+    return (await this.inheritedFonts(state).catch(() => undefined)) ? [] : PLANNER_FONTS;
+  }
+
+  private async selectFonts(state: EpisodeState, suggested?: import("@ys/agents").FontPicks): Promise<void> {
+    try {
+      const previous = await this.inheritedFonts(state);
+      const fonts = await planFonts(this.deps.store, state.input.lang, state.input.fontChoice, previous, suggested, this.deps.fontFetch);
+      if (!fonts) return;
+      state.fonts = fonts;
+      this.log(msg("log.fonts.chosen", { heading: fonts.heading?.family ?? msg("log.fonts.default"), body: fonts.body?.family ?? msg("log.fonts.default") }));
+    } catch {
+      this.log(msg("log.fonts.failed"));
+    }
+  }
+
   private readonly stages: Record<Stage, (state: EpisodeState, opts: RunEpisodeOptions) => Promise<void>> = {
     style: async (state) => {
       if (state.input.customStyleId) {
@@ -3424,16 +3455,20 @@ export class EpisodePipeline {
       } else {
         // "auto": çizgi videoda yeni fotoğraf stilleri seçilmez; eski gerçekçi paket korunur.
         const packs = stylePacksFor(state.input.look).filter((p) => state.input.motionMode !== "vector" || p.realistic || p.character.fit !== "photo");
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state)));
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state), await this.fontList(state)));
         pack = packs.find((p) => p.id === pick.packId) ?? packs[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
+        await this.selectFonts(state, pick.fonts);
       }
       state.style = styleFromPack(pack);
     },
 
     story: async (state) => {
       const research = researchContext(await loadResearch(this.deps.store, state.id));
-      state.story = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state)));
+      const { fonts, ...story } = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state), await this.fontList(state)));
+      state.story = story;
+      // Stili elle seçilen videoda yazı tipini hikâye planı seçer (ek ajan çağrısı yok).
+      if (!state.fonts) await this.selectFonts(state, fonts);
       this.log(msg("log.story.done", { title: state.story.title, beats: state.story.beats.length }));
     },
 
@@ -3947,7 +3982,7 @@ export class EpisodePipeline {
       const files = timeline.visuals.filter((v) => v.assetUrl);
       // Footage parçaları kesilirken render biçimine getirildi (footage-media.ts cutVideo); yeniden kodlanmaz.
       const clipKeys = new Set(files.filter((v) => v.kind !== "still_motion" && v.kind !== "footage").map((v) => v.assetUrl));
-      const keys = new Set([...files.map((v) => v.assetUrl), ...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...timeline.audio.map((a) => a.assetUrl), ...(timeline.motion?.images ?? [])]);
+      const keys = new Set([...files.map((v) => v.assetUrl), ...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...timeline.audio.map((a) => a.assetUrl), ...(timeline.motion?.images ?? []), ...resolvedFontFiles(timeline.fonts)]);
       for (const key of keys) {
         const target = join(publicDir, ...key.split("/"));
         await mkdir(dirname(target), { recursive: true });
@@ -4103,11 +4138,11 @@ export class EpisodePipeline {
         if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await soundEffects(this.buildContext(), state, short);
         if (state.input.music !== false) await music(this.buildContext(), state, short);
         // Bölümün varlıkları render aşamasında indirildi; kısa için üretilen ses izleri henüz render klasöründe yok.
-        for (const a of short.audio) {
-          const target = join(publicDir, ...a.assetUrl.split("/"));
+        for (const key of [...short.audio.map((a) => a.assetUrl), ...resolvedFontFiles(short.fonts)]) {
+          const target = join(publicDir, ...key.split("/"));
           if (existsSync(target)) continue;
           await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, await this.bytes(a.assetUrl));
+          await writeFile(target, await this.bytes(key));
         }
         const exportId = randomUUID();
         const outDir = join(dir, "renders", exportId);

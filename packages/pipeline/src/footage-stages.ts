@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
-import { footageEditor, footageInspector, type AgentResult, type FootageCheckOut, type FootageCheckPart } from "@ys/agents";
+import { footageEditor, footageInspector, type AgentResult, type FontOption, type FontPicks, type FootageCheckOut, type FootageCheckPart } from "@ys/agents";
 import { errorText, LocalizedError, msg, type Text, type Timeline, type WordTiming } from "@ys/core";
 import { CostApprovalRequiredError, type MediaGateway, type RunOptions } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -22,6 +22,8 @@ export interface FootageContext {
   save(state: EpisodeState): Promise<void>;
   agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T>;
   agentDeps(): Parameters<typeof footageEditor>[1];
+  fontList(state: EpisodeState): Promise<readonly FontOption[]>;
+  resolveFonts(state: EpisodeState, suggested?: FontPicks): Promise<void>;
   runOptions(state: EpisodeState, stage: Stage, signal?: AbortSignal, refId?: string): RunOptions;
   /** Bölümün timeline aşamasıyla aynı müzik ve efekt izleri. */
   music(state: EpisodeState, timeline: Timeline): Promise<void>;
@@ -282,11 +284,13 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
           ...(scans[s.id]?.words ? { words: scans[s.id]!.words } : {}),
         })),
       );
+      const fonts = await ctx.fontList(state);
       const out = await ctx.agent(
         state,
         "script",
-        footageEditor({ brief: state.input.topic, lang: state.input.lang, targetSec: state.input.targetSec, narration: footage.narration, texts: footage.texts, sources }, ctx.agentDeps()),
+        footageEditor({ brief: state.input.topic, lang: state.input.lang, targetSec: state.input.targetSec, narration: footage.narration, texts: footage.texts, sources }, ctx.agentDeps(), fonts),
       );
+      if (!state.fonts) await ctx.resolveFonts(state, out.fonts);
       const plan = normalizePlan(out, footage);
       state.footagePlan = plan;
       state.story = { title: plan.title || state.input.topic, logline: state.input.topic, premise: "", hook: plan.beats[0]!.narration, beats: [] };
@@ -346,6 +350,7 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
         voice: state.voice ?? {},
         scans: state.footageScan ?? {},
       });
+      if (state.fonts) timeline.fonts = state.fonts;
       if (state.input.sfx !== false) await ctx.soundEffects(state, timeline);
       if (state.input.music !== false) await ctx.music(state, timeline);
       state.timeline = timeline;
