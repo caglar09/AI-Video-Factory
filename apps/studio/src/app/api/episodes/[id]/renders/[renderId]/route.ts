@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { msg } from "@ys/core/messages";
 import { exportIdentity } from "@ys/pipeline/light";
 import { listVersions } from "@ys/pipeline/service";
@@ -34,13 +34,22 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string; ren
     const matches = (await listVersions(store(), state)).renders.filter((entry) => exportIdentity(entry) === renderId);
     if (matches.length !== 1) return textResponse(req, msg("api.noVideoFile"), 404);
     const output = matches[0]!;
-    // Gerçek yolları karşılaştır: bölüm, render klasörü ve dosyadaki sembolik bağlar dışarı çıkamaz.
-    const [episodes, episode, folder, path] = await Promise.all([
-      realpath(join(ROOT, ".data", "episodes")), realpath(workDirOf(id)),
-      realpath(join(workDirOf(id), "renders")), realpath(resolve(ROOT, output.path)),
+    // Hem kayıtlı hem gerçek yol aynı sınırda kalmalı; render'dan bölüm köküne sembolik bağ da geçemez.
+    const requested = resolve(ROOT, output.path);
+    const [episodes, episode, path] = await Promise.all([
+      realpath(join(ROOT, ".data", "episodes")), realpath(workDirOf(id)), realpath(requested),
     ]).catch(() => []);
-    if (!episodes || !episode || !folder || !path || relative(episodes, episode) !== id || folder !== join(episode, "renders") || !inside(folder, path)) {
+    if (!episodes || !episode || !path || relative(episodes, episode) !== id) {
       return textResponse(req, msg("api.noVideoFile"), 404);
+    }
+    const legacy = [resolve(workDirOf(id)), episode].includes(dirname(requested)) && dirname(path) === episode
+      && extname(requested).toLowerCase() === ".mp4" && extname(path).toLowerCase() === ".mp4";
+    if (!legacy) {
+      const folder = await realpath(join(workDirOf(id), "renders")).catch(() => undefined);
+      if (!folder || folder !== join(episode, "renders") || !inside(folder, path)
+        || ![join(workDirOf(id), "renders"), join(episode, "renders")].some((parent) => inside(parent, requested))) {
+        return textResponse(req, msg("api.noVideoFile"), 404);
+      }
     }
     const info = await stat(path).catch(() => undefined);
     if (!info?.isFile()) return textResponse(req, msg("api.noVideoFile"), 404);
