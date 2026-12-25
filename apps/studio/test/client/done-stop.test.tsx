@@ -461,15 +461,9 @@ describe("DoneStop: küçük değişiklik", () => {
     expect(actions).not.toHaveBeenCalled();
   });
 
-  it("kadrosu hazır videoda ve anlatımlı filmde ses bölümü vardır; sessiz filmde yoktur", async () => {
+  it("sürüm panelini gösterir", async () => {
     await show(makeData(state({ done: { ...done, concept: "t" } } as never)));
-    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
-    cleanup();
-    await show(makeData(state({ done: { ...done, concept: "t" } } as never, { motion: { colors: [], images: [], narration: true } } as never)));
-    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
-    cleanup();
-    await show(makeData(state({ done: { ...done, concept: "t" } } as never, { motion: { colors: [], images: [], narration: false } } as never)));
-    expect(document.querySelector("[data-voice-change]")).toBeNull();
+    expect(document.querySelector("[data-version-panel]")).toBeTruthy();
   });
 });
 

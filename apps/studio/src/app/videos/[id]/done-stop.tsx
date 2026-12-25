@@ -16,7 +16,6 @@ import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { clock, DonePlayer } from "./done-player";
 import { FinalCheck } from "./final-check";
 import { AltyaziKelimeleri } from "./subtitle-words";
-import { offersVoice, VoiceChange } from "./voice-change";
 import { OldRenderPlayer, VersionPanel } from "./version-panel";
 
 const TimelinePlayer = dynamic(() => import("../../episodes/[id]/timeline-player"), { ssr: false });
@@ -63,6 +62,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
   const [output, setOutput] = useState<Output>(initialOutput ?? "main");
   const [oldRender, setOldRender] = useState<string>();
   const [savedVersion, setSavedVersion] = useState<number>();
+  const [listening, setListening] = useState(false);
   const [time, setTime] = useState(0);
   const [length, setLength] = useState<number>();
   const [size, setSize] = useState<number>();
@@ -143,7 +143,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
     <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
         <div data-part="oynatici" className="relative">
-          {oldRender ? <OldRenderPlayer key={oldRender} episodeId={state.id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : savedVersion !== undefined ? <div className="flex flex-col gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p>{t("history.viewingVersion", { n: savedVersion })}</p><Dugme size={40} onClick={() => setSavedVersion(undefined)}>{t("history.current")}</Dugme></div><TimelinePlayer id={state.id} savedVersion={savedVersion} /></div> : <DonePlayer videoRef={video} src={playing} poster={shown === "main" && render.thumbnail ? `${src}&thumb` : undefined} onReady={ready} onTime={setTime} />}
+          {oldRender ? <OldRenderPlayer key={oldRender} episodeId={state.id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : savedVersion !== undefined ? <div className="flex flex-col gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p>{t(listening ? "history.listening" : "history.viewingVersion", { n: savedVersion })}</p><Dugme size={40} onClick={() => setSavedVersion(undefined)}>{t("history.current")}</Dugme></div><TimelinePlayer id={state.id} savedVersion={savedVersion} {...(listening ? { seconds: 0, play: true } : {})} /></div> : <DonePlayer videoRef={video} src={playing} poster={shown === "main" && render.thumbnail ? `${src}&thumb` : undefined} onReady={ready} onTime={setTime} />}
           {!oldRender && savedVersion === undefined && short && (
             <div role="group" aria-label={t("done.outputs")} className="absolute top-3 right-3 flex overflow-hidden rounded-xl border border-kit-line bg-[rgba(14,14,16,.82)] text-kit-small">
               {(["main", "short"] as const).map((id) => (
@@ -178,10 +178,10 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
       </div>
 
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
-        <VersionPanel data={data} busy={busy} act={act} onWatch={(render) => { setSavedVersion(undefined); setOldRender(render); }} onWatchVersion={(n) => { setOldRender(undefined); setSavedVersion(n); }} onRestored={() => { setSavedVersion(undefined); setOldRender(undefined); }} />
+        <VersionPanel data={data} busy={busy} act={act} projectId={projectId} onWatch={(render) => { setSavedVersion(undefined); setOldRender(render); }} onWatchVersion={(n) => { setListening(false); setOldRender(undefined); setSavedVersion(n); }} onListenVoice={(n) => { setListening(true); setOldRender(undefined); setSavedVersion(n); }} onRestored={() => { setSavedVersion(undefined); setOldRender(undefined); }} />
         <Downloads data={data} busy={busy} act={act} base={base} src={src} hasSubtitles={hasSubtitles}
           meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: size < 104_858 ? `${fmt.number(Math.ceil(size / 1024))} KB` : `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
-        <Changes data={data} busy={busy} act={act} projectId={projectId} />
+        <Changes data={data} busy={busy} act={act} />
         <Next data={data} busy={busy} act={act} projectId={projectId} onGrab={openGrab} />
       </aside>
     </div>
@@ -295,7 +295,7 @@ function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: E
 }
 
 /** Küçük değişiklik: anahtarlar yerelde toplanır, tek düğmeyle gönderilip bir kez yeniden çıkarılır. */
-function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: boolean; act: Act; projectId?: string }) {
+function Changes({ data, busy, act }: { data: EpisodeResponse; busy: boolean; act: Act }) {
   const { t } = useI18n();
   const { state } = data;
   const { input } = state;
@@ -338,11 +338,6 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
         <Dugme look="primary" full busy={applying} disabled={busy} onClick={() => void apply()}>
           {minutes ? t("done.applyTime", { n: minutes }) : t("done.apply")}
         </Dugme>
-      )}
-      {offersVoice(state) && state.done.concept && (
-        <div className="border-t border-kit-line pt-3">
-          <VoiceChange data={data} busy={busy} act={act} projectId={projectId} defaultOpen={false} />
-        </div>
       )}
     </Kart>
   );

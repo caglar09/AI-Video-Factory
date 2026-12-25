@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OldRenderPlayer, VersionPanel } from "../../src/app/videos/[id]/version-panel.tsx";
 import { json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
 
-const props = () => ({ data: makeData(makeState()), busy: false, act: okAct(), onWatch: vi.fn(), onWatchVersion: vi.fn(), onRestored: vi.fn() });
+const props = () => ({ data: makeData(makeState()), busy: false, act: okAct(), onWatch: vi.fn(), onWatchVersion: vi.fn(), onListenVoice: vi.fn(), onRestored: vi.fn() });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -61,5 +61,26 @@ describe("video history", () => {
     await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: tr("history.restore") })); });
     expect(p.act).toHaveBeenCalledWith({ type: "restore-version", version: 2 });
     expect(p.onRestored).toHaveBeenCalledOnce();
+  });
+
+  it("listens and switches ready voices, explains stale voices and reuses the voice form", async () => {
+    const voices = [
+      { version: 1, at: "a", voiceId: "current", current: true },
+      { version: 2, at: "b", providerId: "tts:fake", voiceId: "new", current: false },
+      ...(["text", "pronunciation", "plan"] as const).map((stale, i) => ({ version: i + 3, at: "c", voiceId: stale, current: false, stale })),
+    ];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ versions: [], voices, renders: [] })));
+    const p = props();
+    renderIn(<VersionPanel {...p} />);
+    await act(async () => {});
+    expect(screen.getByText(tr("history.voiceCurrent"))).toBeTruthy();
+    for (const reason of ["text", "pronunciation", "plan"] as const) expect(screen.getByText(tr(`history.stale.${reason}`))).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: tr("history.useVoice") }).filter((b) => (b as HTMLButtonElement).disabled)).toHaveLength(3);
+    fireEvent.click(screen.getAllByRole("button", { name: tr("history.listen") })[1]!);
+    expect(p.onListenVoice).toHaveBeenCalledWith(2);
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: tr("history.useVoice") })[0]!); });
+    expect(p.act).toHaveBeenCalledWith({ type: "use-voice", version: 2 });
+    expect(p.onRestored).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: tr("video-stops.voice.title") })).toBeTruthy();
   });
 });

@@ -7,14 +7,16 @@ import { Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
 import { useI18n } from "../../locale-provider";
+import { offersVoice, VoiceChange } from "./voice-change";
 
 type Render = { id: string; kind: "main" | "short"; at: string; version?: number; voice?: { providerId?: string; voiceId?: string }; sec?: number };
 type Version = { n: number; at: string; current: boolean; pinned: boolean; rendered: boolean; voice?: { providerId?: string; voiceId?: string } };
-type View = { renders: Render[]; versions: Version[]; voices: unknown[] };
+type Voice = { version: number; at: string; current: boolean; providerId?: string; voiceId?: string; stale?: "text" | "pronunciation" | "plan" };
+type View = { renders: Render[]; versions: Version[]; voices: Voice[] };
 const TABS = ["voices", "versions", "videos"] as const;
 type Tab = typeof TABS[number];
 
-export function VersionPanel({ data, busy, act, onWatch, onWatchVersion, onRestored }: { data: EpisodeResponse; busy: boolean; act: Act; onWatch: (id: string) => void; onWatchVersion: (n: number) => void; onRestored: () => void }) {
+export function VersionPanel({ data, busy, act, projectId, onWatch, onWatchVersion, onListenVoice, onRestored }: { data: EpisodeResponse; busy: boolean; act: Act; projectId?: string; onWatch: (id: string) => void; onWatchVersion: (n: number) => void; onListenVoice: (n: number) => void; onRestored: () => void }) {
   const { t } = useI18n();
   const [tab, setTab] = useState<Tab>("voices");
   const [view, setView] = useState<View>();
@@ -40,12 +42,12 @@ export function VersionPanel({ data, busy, act, onWatch, onWatchVersion, onResto
     if (next < 0) return;
     event.preventDefault(); setTab(TABS[next]!); buttons.current[next]?.focus();
   };
-  const change = async (type: "restore-version" | "pin-version" | "unpin-version", version: number) => {
+  const change = async (type: "restore-version" | "pin-version" | "unpin-version" | "use-voice", version: number) => {
     setWorking(true);
     try {
       if (await act({ type, version })) {
         setAttempt((n) => n + 1);
-        if (type === "restore-version") { setConfirm(undefined); onRestored(); }
+        if (type === "restore-version" || type === "use-voice") { setConfirm(undefined); onRestored(); }
       }
     } finally { setWorking(false); }
   };
@@ -69,7 +71,15 @@ export function VersionPanel({ data, busy, act, onWatch, onWatchVersion, onResto
             {version.current ? <span>{t("history.isCurrent")}</span> : <><Dugme size={40} onClick={() => onWatchVersion(version.n)}>{t("history.look")}</Dugme><Dugme size={40} disabled={busy || working} onClick={() => setConfirm(version.n)}>{t("history.restore")}</Dugme></>}
             <button type="button" aria-label={t(version.pinned ? "history.unpinLabel" : "history.pinLabel", { n: version.n })} aria-pressed={version.pinned} disabled={busy || working || (!version.pinned && pinned >= 3)} onClick={() => void change(version.pinned ? "unpin-version" : "pin-version", version.n)} className="kit-focus min-h-10 min-w-10 cursor-pointer rounded-lg border border-kit-line disabled:opacity-40">{version.pinned ? "★" : "☆"}</button>
           </li>)}</ul><p className="mt-2 text-kit-small text-kit-soft">{t("history.pinHint")}</p>
-        </> : <p>{t("history.noVoices")}</p>}
+        </> : <div className="flex flex-col gap-3">
+          {!view.voices.length ? <p>{t("history.noVoices")}</p> : <ul className="flex flex-col gap-3">{view.voices.map((voice) => <li key={voice.version} className="flex flex-wrap items-center gap-2 border-b border-kit-line pb-3">
+            <div className="min-w-0 flex-1"><p className="font-semibold break-words">{voice.voiceId || voice.providerId || t("history.automatic")}</p><p className="text-kit-small text-kit-soft">{[voice.providerId, t("history.version", { n: voice.version }), voice.at].filter(Boolean).join(" · ")}</p>{voice.stale && <p className="text-kit-small text-kit-red">{t(`history.stale.${voice.stale}`)}</p>}</div>
+            <Dugme size={40} onClick={() => onListenVoice(voice.version)}>{t("history.listen")}</Dugme>
+            {voice.current ? <span>{t("history.voiceCurrent")}</span> : <Dugme size={40} disabled={busy || working || Boolean(voice.stale)} onClick={() => void change("use-voice", voice.version)}>{t("history.useVoice")}</Dugme>}
+          </li>)}</ul>}
+          <p className="text-kit-small text-kit-soft">{t("history.voiceFree")}</p>
+          {offersVoice(data.state) && <VoiceChange data={data} busy={busy || working} act={act} projectId={projectId} defaultOpen={data.state.lastError?.stage === "voice"} />}
+        </div>}
     </div>
     {confirm !== undefined && <Pencere open title={t("history.restoreTitle", { n: confirm })} onClose={() => setConfirm(undefined)}>
       <p>{t("history.restoreDetails")}</p><div className="flex flex-wrap justify-end gap-2"><Dugme onClick={() => setConfirm(undefined)}>{t("common.cancel")}</Dugme><Dugme look="primary" disabled={busy || working} onClick={() => void change("restore-version", confirm)}>{t("history.restore")}</Dugme></div>
