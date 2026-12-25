@@ -47,6 +47,16 @@ export function readVoiceChoice(raw: { providerId?: unknown; voiceId?: unknown }
 type Book = Awaited<ReturnType<typeof loadPronunciationBook>>;
 
 /**
+ * Sahnenin elindeki ses eskidi mi: yok ya da metni ("text"), okunuşu ("pronunciation") sonradan değişti. Ses aşaması
+ * bunları yeniden okur; hazır seslerde "eskidi" diye gösterilir.
+ */
+export function outdatedVoice(narration: string, previous: SceneVoice | undefined, terms: Parameters<typeof sayPlan>[1], language: Parameters<typeof sayPlan>[2]): "text" | "pronunciation" | undefined {
+  if (!previous || previous.text !== undefined && previous.text !== narration) return "text";
+  const spoken = previous.spoken ?? previous.text;
+  return spoken !== undefined && spoken !== sayPlan(narration, terms, language).spoken ? "pronunciation" : undefined;
+}
+
+/**
  * Çekim planı yeni sese yerleşir mi: kelime sayısı yalnız metinden ve okunuş kurallarından gelir, sesten değil. Kurallar
  * ilk seslendirmeden sonra değiştiyse sayı tutmayabilir; o zaman çekimler yeniden planlanır.
  */
@@ -70,16 +80,15 @@ function retimable(state: EpisodeState, book: Book): boolean {
  * - `rebuild`: ses ve çekim planı yeniden yapılır.
  * - `voice`: henüz çekim planı yok; ses ve sonrası üretilir.
  * - `local`: footage ve film; kurgu süreleri yeni sese göre bilgisayarda yeniden hesaplanır.
- * - `copy` / `copy-rebuild`: çıktısı hazır video; yeni sesli kopya (çizimler durur / çekimler yeniden planlanır).
+ *
+ * Videosu çıkmış bölümde de aynı: ses yerinde değişir, eski MP4 kalır (ayrı kopya `voiceCopy`).
  */
-export type VoiceImpact = "none" | "save" | "retime" | "rebuild" | "voice" | "local" | "copy" | "copy-rebuild";
+export type VoiceImpact = "none" | "save" | "retime" | "rebuild" | "voice" | "local";
 
 export function voiceImpact(state: EpisodeState, book: Book): VoiceImpact {
   if (!voiceChangeable(state.input)) return "none";
-  const kept = () => keepsPlan(state) && retimable(state, book);
-  if (state.done.render) return plansShots(state.input) ? (kept() ? "copy" : "copy-rebuild") : "none";
   if (state.voice === undefined) return "save";
   if (!plansShots(state.input)) return "local";
   if (!state.shots?.length) return "voice";
-  return kept() ? "retime" : "rebuild";
+  return keepsPlan(state) && retimable(state, book) ? "retime" : "rebuild";
 }

@@ -24,8 +24,8 @@ export interface VoiceView {
 }
 
 /** Sunucudaki `voiceImpact` "none" ile aynı koşul: değiştirilecek ses yoksa bölüm hiç çizilmez. */
-export const offersVoice = ({ input, done }: Pick<EpisodeResponse["state"], "input" | "done">): boolean =>
-  !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false && !(done.render && (input.footage || input.motion));
+export const offersVoice = ({ input }: Pick<EpisodeResponse["state"], "input">): boolean =>
+  !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false;
 
 const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   save: "video-stops.voice.impact.save",
@@ -33,8 +33,6 @@ const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   retime: "video-stops.voice.impact.retime",
   rebuild: "video-stops.voice.impact.rebuild",
   local: "video-stops.voice.impact.local",
-  copy: "video-stops.voice.impact.copy",
-  "copy-rebuild": "video-stops.voice.impact.copyRebuild",
 };
 
 const BUILT_IN = ["omniroute", "gemini", "fal", "elevenlabs", "say", "comfy"] as const;
@@ -104,12 +102,15 @@ function VoiceForm({ data, busy, act, projectId }: Omit<Props, "defaultOpen">) {
   }
   if (!view) return <p role="status" className="text-kit-small text-kit-soft">{t("video-stops.voice.loading")}</p>;
   if (view.impact === "none") return null;
-  return <VoicePick id={state.id} view={view} impact={view.impact} busy={busy} act={act} projectId={projectId} />;
+  const finished = Boolean(state.done.render);
+  // Ayrı kopya yalnız konudan yazılan videoda (`voiceCopy`).
+  const copyable = finished && Boolean(state.done.concept) && !state.input.footage && !state.input.motion;
+  return <VoicePick id={state.id} view={view} impact={view.impact} finished={finished} copyable={copyable} busy={busy} act={act} projectId={projectId} />;
 }
 
 interface Selection { providerId: string; voiceId: string; own?: boolean }
 
-function VoicePick({ id, view, impact, busy, act, projectId }: { id: string; view: VoiceView; impact: Exclude<VoiceImpact, "none">; busy: boolean; act: Act; projectId?: string }) {
+function VoicePick({ id, view, impact, finished, copyable, busy, act, projectId }: { id: string; view: VoiceView; impact: Exclude<VoiceImpact, "none">; finished: boolean; copyable: boolean; busy: boolean; act: Act; projectId?: string }) {
   const { t, locale, fmt } = useI18n();
   const router = useRouter();
   const { services, sentence } = view;
@@ -124,11 +125,10 @@ function VoicePick({ id, view, impact, busy, act, projectId }: { id: string; vie
   const key = JSON.stringify(body);
   const needsId = Boolean(current?.needsVoiceId) && !body.voiceId;
   const changed = body.providerId !== saved.providerId || body.voiceId !== saved.voiceId;
-  const copy = impact === "copy" || impact === "copy-rebuild";
 
   const [quoted, setQuoted] = useState<{ key: string; quote?: VoiceQuote; error?: string }>();
   const [sound, setSound] = useState<{ key: string; src: string; n: number }>();
-  const [working, setWorking] = useState<"sample" | "apply">();
+  const [working, setWorking] = useState<"sample" | "apply" | "copy">();
   const [error, setError] = useState("");
   const [applied, setApplied] = useState(false);
   const quote = quoted?.key === key ? quoted.quote : undefined;
@@ -172,8 +172,8 @@ function VoicePick({ id, view, impact, busy, act, projectId }: { id: string; vie
       setWorking(undefined);
     }
   };
-  const apply = async () => {
-    setWorking("apply");
+  const apply = async (copy: boolean) => {
+    setWorking(copy ? "copy" : "apply");
     setError("");
     try {
       if (copy) router.push(videoHref(await copyVideo(id, body, projectId)));
@@ -230,12 +230,19 @@ function VoicePick({ id, view, impact, busy, act, projectId }: { id: string; vie
       {quoteError && <p role="alert" className="text-kit-small break-words text-kit-red">{quoteError}</p>}
 
       <p className="text-kit-small text-kit-soft">{t(IMPACT[impact])}</p>
+      {finished && <p className="text-kit-small text-kit-soft">{t("video-stops.voice.kept")}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {sentence && <Dugme size={40} busy={working === "sample"} disabled={locked || !quote} onClick={() => void sample()}>{t("video-stops.voice.sample")}</Dugme>}
-        <Dugme size={40} look="primary" busy={working === "apply"} disabled={locked || !changed || needsId || (Boolean(sentence) && !quote)} onClick={() => void apply()}>
-          {t(copy ? "video-stops.voice.copy" : "video-stops.voice.apply")}
+        <Dugme size={40} look="primary" busy={working === "apply"} disabled={locked || !changed || needsId || (Boolean(sentence) && !quote)} onClick={() => void apply(false)}>
+          {t("video-stops.voice.apply")}
         </Dugme>
+        {copyable && (
+          <Dugme size={40} busy={working === "copy"} disabled={locked || !changed || needsId || (Boolean(sentence) && !quote)} onClick={() => void apply(true)}>
+            {t("video-stops.voice.copy")}
+          </Dugme>
+        )}
       </div>
+      {copyable && <p className="text-kit-small text-kit-soft">{t("video-stops.voice.copyHint")}</p>}
       {sound?.key === key && <audio key={sound.n} controls autoPlay src={sound.src} aria-label={t("video-stops.voice.player")} className="w-full" />}
       {applied && !changed && <p role="status" className="text-kit-small text-kit-soft">{t("video-stops.voice.saved")}</p>}
       {error && <p role="alert" className="text-kit-small break-words text-kit-red">{error}</p>}

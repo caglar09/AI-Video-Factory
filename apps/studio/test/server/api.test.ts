@@ -34,6 +34,7 @@ const episode = await import("../../src/app/api/episodes/[id]/route.ts");
 const action = await import("../../src/app/api/episodes/[id]/action/route.ts");
 const video = await import("../../src/app/api/episodes/[id]/video/route.ts");
 const timelineRoute = await import("../../src/app/api/episodes/[id]/timeline/route.ts");
+const versionsRoute = await import("../../src/app/api/episodes/[id]/versions/route.ts");
 const renderAudit = await import("../../src/app/api/episodes/[id]/audit/route.ts");
 const sources = await import("../../src/app/api/episodes/[id]/sources/route.ts");
 const edits = await import("../../src/app/api/episodes/[id]/edits/route.ts");
@@ -1061,6 +1062,26 @@ describe("GET /api/episodes/[id]/timeline", () => {
     expect((await act({ type: "set-voice", providerId: "", voiceId: "nova" })).status).toBe(200);
     expect((await get("kept-route")).status).toBe(404);
     expect(await (await kept()).json()).toEqual(timeline);
+  });
+
+  it("sürümler ucu sürümleri ve hazır sesleri verir; ?version o sürümün çizelgesini oynatır, use-voice ona geçer", async () => {
+    const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", timeline: "t" };
+    const script = { title: "t", scenes: [{ id: "s1", narration: "merhaba" }] };
+    await saveEpisode("surum-route", { script, done, voice: {}, timeline } as never);
+    const act = (body: unknown) => action.POST(post(body), params({ id: "surum-route" }));
+    expect((await act({ type: "set-voice", providerId: "", voiceId: "nova" })).status).toBe(200);
+    const versions = (id: string) => versionsRoute.GET(new Request("http://x", { headers: TR }), params({ id }));
+    const res = await versions("surum-route");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toMatchObject({ versions: [{ n: 1, current: false }], voices: [], renders: [] });
+    const at = (version: string) => timelineRoute.GET(new Request(`http://x?version=${version}`, { headers: TR }), params({ id: "surum-route" }));
+    expect(await (await at("1")).json()).toEqual(timeline);
+    for (const bad of ["9", "a"]) expect((await at(bad)).status).toBe(404);
+    expect((await act({ type: "use-voice", version: 1 })).status).toBe(400);
+    expect((await versions("../x")).status).toBe(400);
+    expect((await versions("yok")).status).toBe(404);
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk okunamadı"));
+    expect((await versions("surum-route")).status).toBe(500);
   });
 
   it("geçersiz kimlik 400, olmayan bölüm 404, zaman çizelgesi yoksa 404, başka hata 500", async () => {

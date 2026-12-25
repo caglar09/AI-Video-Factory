@@ -130,8 +130,10 @@ describe("sesi değiştirmek", () => {
     expect([footage.retime, footage.done]).toEqual([undefined, DONE]);
   });
 
-  it("çıktısı hazır videoda ve anlatımsız videoda reddedilir", () => {
-    expect(() => setVoice(planned({}, { done: { render: "x" } }), {})).toThrow("render");
+  it("çıktısı hazır videoda da değişir (video yeniden alınır); anlatımsız videoda reddedilir", () => {
+    const finished = planned({}, { done: { ...DONE, voice: "x", shots: "x", keyframes: "x", clips: "x", timeline: "x", render: "x" }, approvals: { preview: "t" }, render: { path: "v.mp4", at: "t" } });
+    expect(setVoice(finished, { providerId: "a:tts" })).toBe(true);
+    expect([finished.done.render, finished.done.keyframes, finished.approvals?.preview, finished.render?.path]).toEqual([undefined, "x", undefined, "v.mp4"]);
     for (const input of [{ footage: { narration: false } }, { motion: { narration: false } }, { youtube: {} }]) {
       expect(() => setVoice(planned(input as never), {})).toThrow("seslendirme yok");
     }
@@ -170,13 +172,14 @@ describe("uygulamadan önce ne olacağı", () => {
     expect(await impact(planned({}, { shots: undefined }))).toBe("voice");
     expect(await impact(planned({}, { done: DONE }))).toBe("rebuild");
     expect(await impact(planned({ footage: { narration: true } as never }))).toBe("local");
-    expect(await impact(planned({}, { done: rendered }))).toBe("copy");
-    expect(await impact(planned({ motion: { narration: true } as never }, { done: rendered }))).toBe("none");
+    // Videosu çıkmış bölümde de ses yerinde değişir.
+    expect(await impact(planned({}, { done: rendered }))).toBe("retime");
+    expect(await impact(planned({ motion: { narration: true } as never }, { done: rendered }))).toBe("local");
     // Plan yeni kelimelere yerleşmiyorsa (çekim listesi tutmuyor) çekimler yeniden planlanır.
     const broken = planned({}, { script: { ...SCRIPT, scenes: [...SCRIPT.scenes, { ...SCRIPT.scenes[0]!, id: "s3", narration: "  " }] } });
     broken.shots!.pop();
     expect(await impact(broken)).toBe("rebuild");
-    expect(await impact({ ...broken, done: rendered })).toBe("copy-rebuild");
+    expect(await impact({ ...broken, done: rendered })).toBe("rebuild");
   });
 });
 

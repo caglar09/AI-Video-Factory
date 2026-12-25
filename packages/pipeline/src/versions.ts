@@ -10,7 +10,7 @@ import type { EpisodeState } from "./state.ts";
  * bıraktığı anda diskteki son hâli `versions/<dosya>.json`'a yazılır (bütün yazanlar `EpisodeRepo.save`'den geçer).
  * Üretilen her MP4 kendi klasöründe kalır ve `renders` listesinde durur; sürüm düşse de MP4 silinmez.
  */
-export const VERSIONS = { auto: 10 } as const;
+export const VERSIONS = { auto: 10, pinned: 3 } as const;
 
 const versionsPrefix = (id: string) => `episodes/${id}/versions/`;
 export const versionIndexKey = (id: string) => `${versionsPrefix(id)}index.json`;
@@ -27,6 +27,8 @@ export interface VersionEntry {
   /** Anlık görüntü videosu olan bir durum. */
   rendered?: boolean;
   pinned?: boolean;
+  /** Sürümün sesi (`voiceIdOf`); ses yoksa "". Eski dizinlerde yoktur, anlık görüntüden tamamlanır. */
+  voice?: string;
 }
 
 export interface RenderRecord {
@@ -59,6 +61,13 @@ export const playable = (state: EpisodeState): boolean => Boolean(state.timeline
 export const contentOf = (state: EpisodeState): string =>
   playable(state) ? createHash("sha256").update(JSON.stringify([state.timeline, state.input.captions !== false])).digest("hex") : "";
 
+/** Videoyu seslendiren ses: servis (model kimliğin içindedir), ses adı ve servis ayarı. Ses yoksa "". */
+export function voiceIdOf(state: EpisodeState): string {
+  if (!state.voice || !Object.keys(state.voice).length) return "";
+  const choice = state.input.voiceChoice;
+  return JSON.stringify([state.voiceProviderId ?? choice?.providerId ?? "", choice?.voiceId ?? state.input.voiceId ?? "", state.voiceSalt ?? ""]);
+}
+
 function parseIndex(raw: Uint8Array | null): VersionIndex | undefined {
   if (!raw) return { schema: 1, next: 1, versions: [], renders: [] };
   try {
@@ -75,7 +84,7 @@ export async function readVersions(store: AssetStore, id: string): Promise<Versi
 }
 
 /** Dizini koşullu yazar: araya başka yazar girerse yeniden okunup değişiklik yeniden uygulanır. */
-async function update(store: AssetStore, id: string, change: (index: VersionIndex) => Promise<boolean>): Promise<VersionIndex | undefined> {
+export async function updateVersions(store: AssetStore, id: string, change: (index: VersionIndex) => Promise<boolean>): Promise<VersionIndex | undefined> {
   const key = versionIndexKey(id);
   for (let attempt = 0; attempt < 4; attempt++) {
     const raw = await store.get(key);
@@ -97,7 +106,7 @@ const previousState = (store: AssetStore, id: string) => getJson<EpisodeState>(s
 async function capture(store: AssetStore, index: VersionIndex, previous: EpisodeState, fp: string): Promise<string> {
   let entry = index.versions.findLast((e) => e.fp === fp);
   if (!entry) {
-    entry = { n: index.next++, file: randomUUID(), at: new Date().toISOString(), fp };
+    entry = { n: index.next++, file: randomUUID(), at: new Date().toISOString(), fp, voice: voiceIdOf(previous) };
     index.versions.push(entry);
   }
   // Videolu görüntünün üstüne videosuz (ör. yeniden render bekleyen) aynı içerik yazılmaz: video bağı kaybolmasın.
@@ -129,7 +138,7 @@ export interface TrackedVersion {
 export async function trackVersion(store: AssetStore, state: EpisodeState): Promise<TrackedVersion> {
   const fp = contentOf(state), rendered = Boolean(state.done.render);
   const result: TrackedVersion = {};
-  const index = await update(store, state.id, async (index) => {
+  const index = await updateVersions(store, state.id, async (index) => {
     delete result.file;
     delete result.added;
     delete result.head;
@@ -142,9 +151,14 @@ export async function trackVersion(store: AssetStore, state: EpisodeState): Prom
     if (lost) {
       const before = contentOf(lost);
       if (before !== fp || (lost.done.render && !rendered)) result.file = await capture(store, index, lost, before);
+      // Video geçerliliğini yitiriyor: sürümlerden önce üretilmiş olsa da listede kalsın.
+      if (lost.done.render && !rendered) {
+        if (lost.render) addRender(index, "main", lost.render);
+        if (lost.short) addRender(index, "short", lost.short);
+      }
     }
     if (fp && index.versions.at(-1)?.fp !== fp) {
-      index.versions.push({ n: index.next++, file: randomUUID(), at: new Date().toISOString(), fp });
+      index.versions.push({ n: index.next++, file: randomUUID(), at: new Date().toISOString(), fp, voice: voiceIdOf(state) });
       result.added = true;
     }
     // Görüntüsü hiç yazılamamış (önceki durum okunamadı) ve artık güncel olmayan sürümün gösterecek bir şeyi yok.
@@ -160,7 +174,7 @@ export async function trackVersion(store: AssetStore, state: EpisodeState): Prom
 /** Durum diske yazıldıktan sonra: dizin artık diskteki içeriği biliyor. */
 export async function commitVersion(store: AssetStore, id: string, { head }: TrackedVersion): Promise<void> {
   if (!head) return;
-  await update(store, id, async (index) => {
+  await updateVersions(store, id, async (index) => {
     index.head = head;
     return true;
   });
@@ -197,11 +211,21 @@ async function references(store: AssetStore, key: string, prefixes: string[], in
 export async function pruneVersions(store: AssetStore, state: EpisodeState): Promise<void> {
   const prefixes = prunable(state.id);
   let files: string[] = [];
-  const index = await update(store, state.id, async (index) => {
+  const index = await updateVersions(store, state.id, async (index) => {
     files = [];
     const current = [index.versions.at(-1)?.file, state.keptDraft?.file];
-    const drop = index.versions.filter((e) => !e.pinned).slice(0, -VERSIONS.auto).filter((e) => !current.includes(e.file));
-    if (!drop.length) return false;
+    const old = index.versions.filter((e) => !e.pinned).slice(0, -VERSIONS.auto).filter((e) => !current.includes(e.file));
+    if (!old.length) return false;
+    // Her sesin son sürümü hazır ses olarak kalır.
+    for (const entry of index.versions.filter((e) => e.saved && e.voice === undefined)) {
+      const snapshot = await getJson<EpisodeState>(store, versionKey(state.id, entry.file)).catch(() => null);
+      if (!snapshot) return false;
+      entry.voice = voiceIdOf(snapshot);
+    }
+    const latest = new Map(index.versions.flatMap((e) => (e.voice ? [[e.voice, e] as const] : [])));
+    const voiced = new Set(latest.values());
+    const drop = old.filter((e) => !voiced.has(e));
+    if (!drop.length) return true;
     const dropped = new Set(drop.map((e) => versionKey(state.id, e.file)));
     const kept = new Set<string>(), candidates = new Set<string>();
     collect(state, prefixes, kept);
@@ -219,23 +243,28 @@ export async function pruneVersions(store: AssetStore, state: EpisodeState): Pro
   if (index) for (const key of files) await store.delete(key);
 }
 
+/** Videoyu listeye ekler; zaten varsa false. */
+function addRender(index: VersionIndex, kind: RenderRecord["kind"], output: { path: string; at: string; exportId?: string }, extra: Partial<RenderRecord> = {}): boolean {
+  const same = (r: RenderRecord) => (output.exportId ? r.exportId === output.exportId && r.kind === kind : r.path === output.path && r.at === output.at);
+  if (index.renders.some(same)) return false;
+  index.renders.push({ kind, path: output.path, at: output.at, ...(output.exportId ? { exportId: output.exportId } : {}), ...extra });
+  return true;
+}
+
 /** Üretilen videoyu listeye ekler. `current`: bu durumun içeriğinden az önce üretildi (sürümü, sesi ve süresi bilinir). */
 export async function recordRender(store: AssetStore, state: EpisodeState, kind: RenderRecord["kind"], output: { path: string; at: string; exportId?: string }, current?: { sec?: number }): Promise<void> {
-  await update(store, state.id, async (index) => {
-    const same = (r: RenderRecord) => (output.exportId ? r.exportId === output.exportId : r.path === output.path && r.at === output.at);
-    if (index.renders.some(same)) return false;
-    const record: RenderRecord = { kind, path: output.path, at: output.at, ...(output.exportId ? { exportId: output.exportId } : {}) };
+  await updateVersions(store, state.id, async (index) => {
+    const extra: Partial<RenderRecord> = {};
     if (current) {
       const fp = contentOf(state);
       const version = index.versions.findLast((e) => e.fp === fp)?.n;
       const voiceId = state.input.voiceChoice?.voiceId ?? state.input.voiceId;
-      Object.assign(record, {
+      Object.assign(extra, {
         ...(version ? { version } : {}),
         voice: { ...(state.voiceProviderId ? { providerId: state.voiceProviderId } : {}), ...(voiceId ? { voiceId } : {}) },
         ...(current.sec ? { sec: current.sec } : {}),
       });
     }
-    index.renders.push(record);
-    return true;
+    return addRender(index, kind, output, extra);
   });
 }

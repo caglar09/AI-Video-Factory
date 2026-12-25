@@ -415,6 +415,7 @@ const tr = {
   "shots.play.loading": "Zaman çizelgesi yükleniyor…",
   "shots.play.error": "Oynatıcı yüklenemedi.",
   "job.render": "Render alınıyor",
+  "job.useVoice": "Hazır sese geçiliyor",
   "live.allLog": "Tüm günlük",
 
   "ago.now": "az önce",
@@ -1191,6 +1192,7 @@ const en: Record<MessageKey, string> = {
   "shots.play.loading": "Loading the timeline…",
   "shots.play.error": "The player could not be loaded.",
   "job.render": "Rendering",
+  "job.useVoice": "Switching to the ready voice",
   "live.allLog": "Full activity",
 
   "ago.now": "just now",

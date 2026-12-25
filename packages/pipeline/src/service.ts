@@ -124,6 +124,7 @@ export * from "./gallery-upload.ts";
 export * from "./service-paths.ts";
 export * from "./service-studio.ts";
 export { EpisodeRepo } from "./actions.ts";
+export { listVersions, loadVersion } from "./version-read.ts";
 export { episodeSpendLimits, spendLimits } from "./cost-approval.ts";
 
 export const EPISODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,120}$/;
@@ -647,6 +648,7 @@ export async function makeYoutubeShorts(
 // actions.ts'deki newEpisodeState'i doğrudan dışa aktarmak yerine dahili alias kullanıyoruz (barrel çakışmasını önler).
 import { newEpisodeState as createNewEpisodeState } from "./actions.ts";
 import { discardChange } from "./draft.ts";
+import { checkVoiceSwitch, restoreVersion, setVersionPinned } from "./version-read.ts";
 
 export interface EstimateRequestBody {
   kind?: string;
@@ -1147,6 +1149,10 @@ export type EpisodeAction =
   | { type: "change-voice"; voiceId: string }
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
   | { type: "discard-change" }
+  | { type: "use-voice"; version?: unknown }
+  | { type: "restore-version"; version?: unknown }
+  | { type: "pin-version"; version?: unknown }
+  | { type: "unpin-version"; version?: unknown }
   | { type: "copy-voice"; providerId?: unknown; voiceId?: unknown; projectId?: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
@@ -1218,6 +1224,13 @@ async function castCard(store: AssetStore, characterId: string): Promise<CastCar
   const { id, name, description, distinctive, images } = await loadCardCharacter(store, characterId);
   const front = images[0]!;
   return { id, name, description, distinctive, front: { key: front.key, mimeType: front.mimeType } };
+}
+
+/** İstemciden gelen sürüm numarası; geçersizse "böyle bir sürüm yok". */
+export function versionNumber(value: unknown): number {
+  const n = typeof value === "string" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1) throw new LocalizedError(msg("err.version.missing", { n: String(value) }));
+  return n;
 }
 
 /** Stüdyo ve diğer istemcilerden gelen bölüm kararlarını ve iş başlatmalarını tek yerden yürütür. */
@@ -1318,6 +1331,20 @@ export async function dispatchEpisodeAction(
       break;
     case "discard-change":
       await discardChange(deps.store, id);
+      break;
+    case "use-voice": {
+      // Taslağı kurmak çizim kodu ister; Stüdyo sunucusu onu yükleyemez. Denetim burada, geçiş CLI işinde.
+      const n = versionNumber(action.version);
+      await checkVoiceSwitch(deps.store, await episodes.load(id), n);
+      await deps.startJob(id, "job.useVoice", ["episode", "use-voice", id, String(n)]);
+      break;
+    }
+    case "restore-version":
+      await restoreVersion({ store: deps.store }, id, versionNumber(action.version));
+      break;
+    case "pin-version":
+    case "unpin-version":
+      await setVersionPinned({ store: deps.store }, id, versionNumber(action.version), action.type === "pin-version");
       break;
     case "set-voice":
     case "copy-voice": {

@@ -606,10 +606,10 @@ export const keepsPlan = (state: EpisodeState): boolean =>
  * Videonun sesini seçilen servis, model ve sese çevirir (F: "Sesi değiştir"). Ses aşaması hiç başlamadıysa yalnız
  * seçim kaydedilir ve false döner. Başladıysa bütün sahneler yeniden seslendirilir: çekim planı güncelse kareler ve
  * klipler durur, yalnız zamanlar yeni sese uyar (`retimeShots`); footage ve filmde süreler bilgisayarda yeniden
- * hesaplanır. Önizleme onayı düşer. Video çıktıktan sonra yapılmaz (`voiceCopy`).
+ * hesaplanır. Önizleme onayı düşer. Videosu çıkmış bölümde de yerinde değişir: eski MP4 ve sürümü kalır, yeni video
+ * onayla alınır. Ayrı bir kopya isteniyorsa `voiceCopy`.
  */
 export function setVoice(state: EpisodeState, next: VoiceSelection): boolean {
-  if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
   if (!voiceChangeable(state.input)) throw new LocalizedError(msg("err.action.voiceNone"));
   if (sameVoice(state.input, next)) return false;
   writeVoice(state.input, next);

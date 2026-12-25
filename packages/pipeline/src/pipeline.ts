@@ -166,7 +166,7 @@ import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
-import { voiceFields, voicePolicy } from "./voice-choice.ts";
+import { outdatedVoice, voiceFields, voicePolicy } from "./voice-choice.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository, leftOutMascots } from "./characters.ts";
@@ -175,15 +175,11 @@ import { drawingKey, readDrawing, recordRejectedDrawing } from "./drawings.ts";
 import { generateFlag, generateMap } from "./geo.ts";
 import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
-import { boardAccent, cleanMath, renderBoard } from "./manim.ts";
 import { lintShot } from "@ys/video/lint";
 import { isFurniture } from "@ys/video/callout";
 import { stillMoment } from "@ys/video/moment";
 import { withSets } from "./set-dressing.ts";
 import { restoreWords, sayPlan } from "./pronounce.ts";
-import { MUSIC_RATE, musicTrack } from "@ys/video/music";
-import { scoreTrack } from "@ys/video/score";
-import { mixSfx, sfxEvents, wavFile } from "@ys/video/sfx";
 import { findReferences, findVectorSources, rasterizeSvg, searchQuery, type References } from "./reference.ts";
 import { frameRank, judgeFrame, QA_MAX_BYTES, redrawPrompt } from "./qa.ts";
 import {
@@ -213,7 +209,8 @@ import { posterMs } from "./footage.ts";
 import { posterFrame } from "./footage-media.ts";
 import { briefedScene, briefedScript } from "./narration-intent.ts";
 import { buildTimeline, clipSeconds, resolveShotTimes, retimeShots, sceneOffsets, toSrt } from "./timing.ts";
-import { assignReverseViews, reverseCandidates, varyShotSizes } from "./variety.ts";
+import { reverseCandidates, varyShotSizes } from "./variety.ts";
+import { backgroundKeyOf, composeTimeline, mathBoards, music, readVectorAssets, readyViews, reverseKeyOf, reverseShots, sideKeyOf, soundEffects, type BuildContext } from "./timeline-build.ts";
 import { withKey } from "./key-prop.ts";
 import { nameTags } from "./name-tags.ts";
 import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated-action.ts";
@@ -253,8 +250,6 @@ export const identityOf = (images?: { key: string }[]): string | undefined => im
 type AssetBrief = VectorAssetBrief & { reference?: string; referenceIdentity?: string; referenceImages?: AgentImage[]; /** Örnek görsellerin kimliği: önbellek ve plan anahtarını ayırır. */ exampleIdentity?: string; resume?: DrawingResume; /** Kadro ya da nesne kimliği. */ id?: string; /** Kadro durağında yazılan not; önbellek anahtarına girmez. */ humanNote?: string };
 
 /** Harita/bayrak üreticisinin sürümü (kütüphane anahtarının parçası). */
-/** Manim tahtası betiği değişince eski klipler yeniden üretilsin. */
-const MATH_VERSION = "math1";
 // geo2: küre haritası 3D doku ve izdüşüm bilgisiyle (three.js küresi). geo3: odak ülkenin denizaşırı parçaları kadrajı
 // açmaz (homeParts; ABD haritası Alaska yüzünden dünya ölçeğindeydi).
 const GEO_VERSION = "geo3";
@@ -287,9 +282,6 @@ function metaOf(out: VectorAssetOut, kind: AssetBrief["kind"]): VectorAssetMeta 
 }
 
 /** Karakterin yan görünüşünün kütüphane anahtarı: ön çiziminden türer (aynı ön çizim → aynı yan çizim). */
-const sideKeyOf = (frontKey: string) => frontKey.replace(/\.svg$/, ".side.svg");
-/** Arka planın ters açısının kütüphane anahtarı: asıl çiziminden türer (aynı oda → aynı ters açı). */
-const reverseKeyOf = (key: string) => key.replace(/\.svg$/, ".reverse.svg");
 
 /** Onaylı bir çizimden türeyen görünüş (designDerivedView): karakterin yan görünüşü, arka planın ters açısı. */
 interface DerivedView {
@@ -2970,38 +2962,14 @@ export class EpisodePipeline {
     if (state.input.reverseViews === false) return;
     const views = (state.backgroundViews ??= {});
     const todo = reverseCandidates(state.shots ?? []).flatMap((id) => {
-      const key = this.backgroundKeyOf(state, id);
+      const key = backgroundKeyOf(state, id);
       return key && views[id]?.key !== reverseKeyOf(key) ? [{ id, key }] : [];
     });
     await mapLimit(todo, this.deps.concurrency ?? 3, async ({ id, key }) => {
       views[id] = { key: reverseKeyOf(key), ok: await this.designReverseView(state, id, key) };
       await this.save(state);
     });
-    this.reverseShots(state);
-  }
-
-  /** Aynı odada art arda gelen çekimlere ters açıyı atar (hazır olanlarla); değişen çekim sayısı günlüğe. */
-  private reverseShots(state: EpisodeState): void {
-    const n = assignReverseViews(state.shots ?? [], this.readyViews(state));
-    if (n) this.log(msg("log.shots.reversed", { n }));
-  }
-
-  /** Arka planın asıl çizimi: kadrodaki mekânın seçimi ya da yönetmenin istediği ek arka plan (harita/bayrak değil). */
-  private backgroundKeyOf(state: EpisodeState, id: string): string | undefined {
-    const selected = state.concept?.selected[id]?.key;
-    if (selected) return selected;
-    const p = state.vectorProps?.[id];
-    return p?.kind === "background" && !p.map && !p.flag ? p.key : undefined;
-  }
-
-  /** Ters açısı kullanılabilir arka planlar: kapıdan geçmiş (ya da insanın kabul ettiği) ve asıl çizimi değişmemiş. */
-  private readyViews(state: EpisodeState): Set<string> {
-    return new Set(
-      Object.entries(state.backgroundViews ?? {}).flatMap(([id, v]) => {
-        const key = this.backgroundKeyOf(state, id);
-        return v.ok && key && v.key === reverseKeyOf(key) ? [id] : [];
-      }),
-    );
+    reverseShots(this.buildContext(), state);
   }
 
   /** Ters açıyı çizer ya da kütüphaneden alır; kapıdan geçerse true. */
@@ -3192,93 +3160,16 @@ export class EpisodePipeline {
     }
   }
 
-  /**
-   * Manim tahtaları (yerel, ücretsiz): tarif + süre + renkten türeyen anahtarla kütüphanede tutulur. İzinsiz LaTeX adımı
-   * atılır; Manim yoksa ya da render düşerse çekim tahtasız sürer (bölüm durmaz).
-   */
-  private async mathBoards(state: EpisodeState): Promise<void> {
-    const boards: Record<string, string> = {};
-    /* v8 ignore next -- timeline aşaması stil ve çekimlerden sonra gelir */
-    const accent = boardAccent(state.style?.palette ?? []);
-    for (const shot of state.shots ?? []) {
-      if (!shot.vector?.math) continue;
-      const { spec, dropped } = cleanMath(shot.vector.math);
-      for (const step of dropped) this.log(msg("log.math.unsafe", { shot: shot.id, step: step.slice(0, 80) }));
-      const sec = (shot.endMs - shot.startMs) / 1000;
-      const hash = createHash("sha256").update(JSON.stringify({ v: MATH_VERSION, spec, sec: sec.toFixed(2), accent })).digest("hex").slice(0, 32);
-      const key = `library/math/${hash}.webm`;
-      if (await this.deps.store.get(key)) {
-        boards[shot.id] = key;
-        this.log(msg("log.math.fromLibrary", { shot: shot.id }));
-        continue;
-      }
-      try {
-        // Çalışma klasörü sonra silinir: adı modelden gelen çekim kimliğinden değil hash'ten (yol aşımı olmasın).
-        const bytes = await renderBoard(spec, sec, accent, resolve(this.deps.workDir, state.id, "manim", hash));
-        await this.deps.store.put(key, bytes, "video/webm");
-        boards[shot.id] = key;
-        this.log(msg("log.math.done", { shot: shot.id, sec: sec.toFixed(1) }));
-      } catch (e) {
-        this.log(msg("log.math.skipped", { shot: shot.id, error: errorText(e) }));
-      }
-    }
-    state.mathBoards = boards;
+  private buildContext(): BuildContext {
+    return { store: this.deps.store, log: this.log };
   }
 
-  /**
-   * Kareye kilitli efekt sesleri: animasyonlardan çıkarılan olaylar koddan sentezlenip tek ize karışır (API yok) ve
-   * timeline'a "sfx" sesi olarak eklenir. Olay yoksa iz eklenmez.
-   */
-  private async soundEffects(state: EpisodeState, timeline: Timeline): Promise<void> {
-    const events = sfxEvents(timeline);
-    if (!events.length) return;
-    const bytes = wavFile(mixSfx(events, timeline.durationInFrames, timeline.fps));
-    const key = `assets/sfx/${state.id}/${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}.wav`;
-    await this.deps.store.put(key, bytes, "audio/wav");
-    timeline.audio.push({ role: "sfx", assetUrl: key, fromFrame: 0, durationInFrames: timeline.durationInFrames, volume: 0.8 });
-    this.log(msg("log.sfx.done", { n: events.length, kb: Math.round(bytes.length / 1024) }));
-  }
-
-  /**
-   * Arka plan müziği: koddan sentezlenir (API yok), bölümleri çekimlerin renk havasından gelir, anlatımda kısılmış
-   * olarak tek ize yazılır ve timeline'a "music" sesi olarak eklenir.
-   */
-  private async music(state: EpisodeState, timeline: Timeline): Promise<void> {
-    // Hareketli grafik filmi kendi temposunda ve ritim çizelgesinde çalar (motion-film/score.ts).
-    const { samples, sections } = timeline.motion ? scoreTrack(timeline, state.id) : (({ samples, sections }) => ({ samples, sections: sections.map((s) => s.mood) }))(musicTrack(timeline, state.id));
-    const bytes = wavFile(samples, MUSIC_RATE);
-    const key = `assets/music/${state.id}/${createHash("sha256").update(bytes).digest("hex").slice(0, 16)}.wav`;
-    await this.deps.store.put(key, bytes, "audio/wav");
-    timeline.audio.push({ role: "music", assetUrl: key, fromFrame: 0, durationInFrames: timeline.durationInFrames, volume: 1 });
-    this.log(msg("log.music.done", { n: sections.length, moods: sections.join(" → "), kb: Math.round(bytes.length / 1024) }));
-  }
-
-  /** Timeline'a gömülecek SVG'ler: seçili karakter/mekân varlıkları ve çizilmiş nesneler (eksik 3D figürler tamamlanır). */
+  /** Timeline'a gömülecek SVG'ler; eksik 3D figürler önce tamamlanır. */
   private async vectorAssets(state: EpisodeState, stage: Stage): Promise<Record<string, VectorAsset>> {
     await this.figures(state, stage);
-    const out: Record<string, VectorAsset> = {};
-    const add = async (id: string, kind: VectorAsset["kind"], key: string) => {
-      const clean = sanitizeSvg(new TextDecoder().decode(await this.bytes(key)));
-      const size = svgSize(clean);
-      const meta = VectorAssetMeta.parse((await getJson(this.deps.store, `${key}.json`)) ?? {});
-      // Figür tarifi yalnız figürlü pakette ya da 3D sahnede kullanılır: kütüphanedeki karakterin başka bir 3D bölümden
-      // kalan tarifi 2D bölümü 3D'ye çevirmez.
-      if (!figureFinishOf(state)) delete meta.figure;
-      // Kütüphanedeki eski varlıklar da zeminsiz gömülsün (yeniden çizdirmeden).
-      out[id] = { id, kind, svg: kind === "background" || meta.exact ? clean : stripBackdrop(clean, size), ...size, meta };
-    };
-    const selected = state.concept?.selected ?? {};
-    for (const c of state.cast?.characters ?? []) if (selected[c.id]) await add(c.id, "character", selected[c.id]!.key);
-    // Yan görünüşler (yürürken render bunlara döner); seçimi değişmiş karakterin eski yan çizimi kullanılmaz.
-    for (const [id, side] of Object.entries(state.sideViews ?? {})) {
-      if (side.ok && selected[id] && side.key === sideKeyOf(selected[id]!.key)) await add(sideAssetId(id), "character", side.key);
-    }
-    for (const l of state.cast?.locations ?? []) if (selected[l.id]) await add(l.id, "background", selected[l.id]!.key);
-    for (const [id, p] of Object.entries(state.vectorProps ?? {})) if (p.key) await add(id, p.kind ?? "prop", p.key);
-    // Ters açılar (aynı odada art arda kesmede karşı taraf); asıl çizimi değişmiş odanınki kullanılmaz.
-    for (const id of this.readyViews(state)) await add(reverseAssetId(id), "background", state.backgroundViews![id]!.key);
-    return out;
+    return readVectorAssets(this.deps.store, state);
   }
+
   private async keyframe(
     state: EpisodeState,
     stage: Stage,
@@ -3440,8 +3331,8 @@ export class EpisodePipeline {
       agent: (state, stage, call) => this.agent(state, stage, call),
       agentDeps: () => this.agentDeps,
       runOptions: (state, stage, signal, refId) => this.runOptions(state, stage, signal, refId),
-      music: (state, timeline) => this.music(state, timeline),
-      soundEffects: (state, timeline) => this.soundEffects(state, timeline),
+      music: (state, timeline) => music(this.buildContext(), state, timeline),
+      soundEffects: (state, timeline) => soundEffects(this.buildContext(), state, timeline),
       previews: (state, timeline) => this.filmPreviews(state, timeline),
       review: (state, timeline) => this.filmReview(state, timeline),
       logBelow: (state) => this.logBelow(state),
@@ -3756,8 +3647,7 @@ export class EpisodePipeline {
       const todo = state.script.scenes.filter((s) => {
         // Anlatımsız sahne (footage modunda kaynağın kendi konuşmasını taşıyan vuruş) seslendirilmez.
         if (!s.narration.trim()) return false;
-        const previous = voice[s.id], spoken = previous?.spoken ?? previous?.text;
-        return !previous || previous.text !== undefined && previous.text !== s.narration || spoken !== undefined && spoken !== sayPlan(s.narration, initialTerms, language).spoken;
+        return Boolean(outdatedVoice(s.narration, voice[s.id], initialTerms, language));
       });
       if (todo.length === 0) { delete state.pronunciationPlan; return; }
 
@@ -4018,13 +3908,11 @@ export class EpisodePipeline {
     },
 
     timeline: async (state) => {
-      if (motionModeOf(state.input) === "vector") this.reverseShots(state);
+      if (motionModeOf(state.input) === "vector") reverseShots(this.buildContext(), state);
       const vector = motionModeOf(state.input) === "vector" ? await this.vectorAssets(state, "timeline") : {};
-      if (motionModeOf(state.input) === "vector") await this.mathBoards(state);
+      if (motionModeOf(state.input) === "vector") await mathBoards(this.buildContext(), state, (hash) => resolve(this.deps.workDir, state.id, "manim", hash));
       // Efekt ve müzik de eklenmeden duruma yazılmaz: yarıda düşen aşama yarım timeline bırakmaz.
-      const timeline = withSets(buildTimeline(state, (key) => key, vector), state);
-      if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, timeline);
-      if (state.input.music !== false) await this.music(state, timeline);
+      const timeline = await composeTimeline(this.buildContext(), state, vector);
       state.timeline = timeline;
       const sec = timeline.durationInFrames / timeline.fps;
       this.log(msg("log.timeline.done", { min: (sec / 60).toFixed(1), visuals: timeline.visuals.length }));
@@ -4196,8 +4084,8 @@ export class EpisodePipeline {
       const short = shortTimeline(timeline, range.fromMs, range.toMs);
       // Short ek çıktıdır: üretilemezse bölüm yine hazırdır.
       try {
-        if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await this.soundEffects(state, short);
-        if (state.input.music !== false) await this.music(state, short);
+        if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await soundEffects(this.buildContext(), state, short);
+        if (state.input.music !== false) await music(this.buildContext(), state, short);
         // Bölümün varlıkları render aşamasında indirildi; kısa için üretilen ses izleri henüz render klasöründe yok.
         for (const a of short.audio) {
           const target = join(publicDir, ...a.assetUrl.split("/"));
