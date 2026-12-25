@@ -62,7 +62,7 @@ import { Ambience, weatherIn } from "./Ambience.tsx";
 import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure } from "./crowd.tsx";
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
-import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
+import { speakShare, speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
 import { captionBand, dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
@@ -293,6 +293,8 @@ interface Attention {
   board?: readonly [number, number];
   /** Konuşulana dönüş (facingOf; −1…1, iskelet yönü): önden çizimde yüz parçaları o yana kayar. 3D figürde yok (gerçekten döner). */
   facing?: number;
+  /** Diyalogda dinleme payı (Focus.listen). */
+  listen?: number;
   /** Yanındaki kişiyle arasındaki orta çizgi (iskelet x): işaret eden ve anlatan el onu geçmez (SPACE); uzatmada yok. */
   space?: number;
   rig?: Rig;
@@ -691,7 +693,10 @@ function rigPose(
   // bakar (ara ara kameraya döner): rastgele gezinen gözler karakterleri birbirinden kopuk gösteriyordu.
   const look = Math.floor(t / 2.5 + r("lk") * 3);
   const glance = random(`${seed}-look-${look}`);
-  part("eyes").tx = face.lookX ?? (attention.lookDir && glance < 0.75 ? attention.lookDir * 5 + (glance - 0.375) * 3 : (glance - 0.5) * 8);
+  const wander = attention.lookDir && glance < 0.75 ? attention.lookDir * 5 + (glance - 0.375) * 3 : (glance - 0.5) * 8;
+  // Diyalogda dinleyen gözünü konuşandan ayırmaz.
+  const { listen } = attention;
+  part("eyes").tx = face.lookX ?? (listen && attention.lookDir ? wander + (attention.lookDir * 5 - wander) * listen : wander);
   // Konuşulana dönük baş (FACING): yüz parçaları başın içinde o yana kayar, baş hafifçe o yana eğilir.
   const facing = attention.facing ?? 0;
   part("head").tx += FACING.head * facing;
@@ -704,16 +709,21 @@ function rigPose(
   // Dinleyenin dinlenme pozu (çekim boyunca): serbest, bir eli belde ya da elleri önde kavuşmuş. Bir sıra insanın hepsi
   // kollar yanda aynı pozda duruyordu (inceleme: "stiff lineup"). Jest yapan, konuşan, bir şey tutan, oturan, yürüyen
   // ya da yandan görünen için yok; pozdaki kişi kendiliğinden el hareketi yapmaz.
+  // Diyalogda konuşanların "talk"ı çekim boyu sürer: kimin dinlediğini ses söyler (listen), poz o payla girer. Dinleyene
+  // yazılmış "explain" konuşma jesti olduğundan susarken söner.
+  const busyArm = (a: VectorAnim) => ARM_GESTURES.includes(a.type) && !(a.type === "explain" && listen !== undefined);
+  const spoken = (a: VectorAnim) => (a.type === "explain" && listen !== undefined ? 1 - listen : 1);
   const rest: RestPose =
-    sitting || side || attention.holding || anims.some((a) => ARM_GESTURES.includes(a.type) || a.type === "talk" || a.type === "walk") ? "relaxed" : restPoseOf(seed, expression);
+    sitting || side || attention.holding || anims.some((a) => busyArm(a) || a.type === "walk" || (a.type === "talk" && listen === undefined)) ? "relaxed" : restPoseOf(seed, expression);
+  const restW = rest === "relaxed" ? 0 : (listen ?? 1);
   // Kolların serbestliği (0–1): yürüyüş ve kol jesti girdikçe azalır, bitince yavaşça geri gelir. Eskiden açık/kapalı bir
   // koşuldu: yürüyüş durunca ya da jestin penceresi kapanınca yarıdaki kendiliğinden el hareketi tek karede tam güçle
   // beliriyordu (3 Kas denetimi: çekimlerin %30'unda ön kol bir karede 25–70° sıçrıyordu).
-  const armWeight = Math.max(0, ...anims.filter((a) => ARM_GESTURES.includes(a.type)).map((a) => Math.min(1, Math.max(0, gestureWeight(p, a, dur)))));
+  const armWeight = Math.max(0, ...anims.filter((a) => ARM_GESTURES.includes(a.type)).map((a) => Math.min(1, Math.max(0, gestureWeight(p, a, dur))) * spoken(a)));
   // Yürüyüş de: başlamadan 1 sn önce susar, bitince 0,6 sn'de geri gelir (adım genliği hızdan gelir; yürüyüş yavaş
   // başladığı için ilk karelerde sıfırdı, kalkık el 3 karede iniyordu).
   const walking = Math.max(0, ...anims.filter((a) => a.type === "walk").map((a) => nearness(p, a, dur, 1, 0.6)));
-  const free = rest === "relaxed" ? Math.max(0, 1 - Math.max(gait.amount, walking)) * (1 - armWeight) : 0;
+  const free = Math.max(0, 1 - Math.max(gait.amount, walking)) * (1 - armWeight) * (1 - restW);
   // Konuşuyor (talk penceresinde) ve kelime zamanı var: jestler sesin vurgularına bağlanır.
   const talking = Math.max(0, ...anims.filter((a) => a.type === "talk").map((a) => Math.min(1, gestureWeight(p, a, dur))));
   const voice = talking > 0 ? attention.voice : undefined;
@@ -810,42 +820,42 @@ function rigPose(
     if (!attention.holding) part("forearm-r").rotate += STANCE.elbow * onL;
     part("forearm-l").rotate -= STANCE.elbow * onR;
   }
-  if (rest === "hip") {
+  // Dinlenme pozu restW payıyla girer (diyalog dışında 1: olduğu gibi).
+  const settle = (k: PosePart, field: keyof PartPose, target: number) => {
+    part(k)[field] += (target - part(k)[field]) * restW;
+  };
+  if (restW > 0 && rest === "hip") {
     // Bir el belde (hands_on_hips'in tek kolu); öbür kol serbest.
     const hand = random(`${seed}-rh`) < 0.5 ? "l" : "r";
     const out = hand === "r" ? -1 : 1;
-    part(`arm-${hand}`).rotate = out * 30;
-    part(`forearm-${hand}`).rotate = -out * 65;
-    part(`hand-${hand}`).rotate = 0;
-  } else if (rest === "clasped") {
+    settle(`arm-${hand}`, "rotate", out * 30);
+    settle(`forearm-${hand}`, "rotate", -out * 65);
+    settle(`hand-${hand}`, "rotate", 0);
+  } else if (restW > 0 && rest === "clasped") {
     // Eller karnın önünde kavuşur (IK: iki el de göbeğin önüne, birbirine değecek kadar yakın).
+    // Endişe: eller birbirini ovuşturur (bilekler ters yönde), omuzlar kalkık.
+    const worried = expression === "worried";
+    const wring = worried ? Math.sin(t * MOOD_POSE.wringHz * 2 * Math.PI) * MOOD_POSE.wring : 0;
     for (const hand of ["l", "r"] as const) {
       const ik = reach(RIG.pivots[`arm-${hand}`], [RIG.width / 2 + (hand === "r" ? 6 : -6), targetY(REST.clasp)], ARM.upper, ARM.reach);
-      part(`arm-${hand}`).rotate = ik.arm;
-      part(`forearm-${hand}`).rotate = ik.forearm;
-      part(`hand-${hand}`).rotate = 0;
+      settle(`arm-${hand}`, "rotate", ik.arm);
+      settle(`forearm-${hand}`, "rotate", ik.forearm);
+      settle(`hand-${hand}`, "rotate", hand === "l" ? wring : -wring);
+      if (worried) part(`arm-${hand}`).ty -= MOOD_POSE.shoulders * restW;
     }
-    if (expression === "worried") {
-      // Endişe: eller birbirini ovuşturur (bilekler ters yönde), omuzlar kalkık.
-      const wring = Math.sin(t * MOOD_POSE.wringHz * 2 * Math.PI) * MOOD_POSE.wring;
-      part("hand-l").rotate = wring;
-      part("hand-r").rotate = -wring;
-      part("arm-l").ty -= MOOD_POSE.shoulders;
-      part("arm-r").ty -= MOOD_POSE.shoulders;
-    }
-  } else if (rest === "crossed") {
+  } else if (restW > 0 && rest === "crossed") {
     // Öfke: kollar göğsün altında kavuşmuş (arms_crossed'in pozu).
-    for (const [k, field, v] of CROSSED) part(k)[field] = v;
-  } else if (rest === "slumped") {
+    for (const [k, field, v] of CROSSED) settle(k, field, v);
+  } else if (restW > 0) {
     // Üzüntü: üst gövde çöker (kalçadan kısalır), baş düşer, kollar sarkık kalır; kendiliğinden el hareketi yok.
-    part("torso").sy *= MOOD_POSE.slump;
-    part("head").ty += MOOD_POSE.head;
+    part("torso").sy *= 1 - (1 - MOOD_POSE.slump) * restW;
+    part("head").ty += MOOD_POSE.head * restW;
   }
 
   // --- Claude'un istediği jestler: hazırlık + taşmayla girer (gestureWeight), ön kol üst kolu geriden izler.
   for (const a of anims) {
-    const arm = gestureWeight(p, a, dur);
-    const fore = gestureWeight(p, a, dur, FOREARM_LAG);
+    const arm = gestureWeight(p, a, dur) * spoken(a);
+    const fore = gestureWeight(p, a, dur, FOREARM_LAG) * spoken(a);
     if (arm === 0 && fore === 0) continue;
     // Baş sallama ve konuşma genliği taşmaz.
     const w = Math.min(1, Math.max(0, arm));
@@ -1259,11 +1269,13 @@ function rigPose(
           }
         } else part("mouth").sy = Math.sign(face.mouth) * (0.35 + Math.abs(Math.sin(t * 13)) * 0.9 * w + (1 - w) * 0.65);
         if (voice) {
-          // Vurguda baş iner kalkar, öbek başında kaşlar kalkar; baş ve gövde arada yalnız hafifçe salınır.
-          part("head").ty += voice.nod * 3.5 * w;
-          part("brows").ty -= voice.brow * 3.5 * w;
-          part("head").rotate += Math.sin(t * 1.7) * 1.2 * w;
-          part("torso").rotate += (Math.sin(t * 1.3) * 0.8 + voice.nod * 0.8) * w;
+          // Vurguda baş iner kalkar, öbek başında kaşlar kalkar; baş ve gövde arada yalnız hafifçe salınır. Diyalogda
+          // dinlerken susar.
+          const say = w * (1 - (listen ?? 0));
+          part("head").ty += voice.nod * 3.5 * say;
+          part("brows").ty -= voice.brow * 3.5 * say;
+          part("head").rotate += Math.sin(t * 1.7) * 1.2 * say;
+          part("torso").rotate += (Math.sin(t * 1.3) * 0.8 + voice.nod * 0.8) * say;
         } else {
           // Kelime zamanı yok: baş, kaş ve gövde sabit ritimle oynar.
           part("brows").ty += Math.sin(t * 4) * 2 * w;
@@ -1455,6 +1467,8 @@ export interface Focus {
   gaze?: number;
   /** Diyalogda sözün bu kişideki payı (0 dinliyor, 1 konuşuyor): dinleyen tam, konuşan kısmen döner. */
   turn?: number;
+  /** Diyalogda dinleme payı (0 konuşuyor, 1 dinliyor): dinlenme pozu bu payla girer; diyalog değilse yok. */
+  listen?: number;
   /** Elinde bir şey tutuyor (nesne sağ eli izler). */
   holding?: boolean;
   /** give alıcısının göğsü (tuval). */
@@ -2161,6 +2175,7 @@ function motionOf(
     ...(focus.aimSpan ? { span: focus.aimSpan.map((y) => (y - tr.y - (placed.y - placed.height)) / k) as [number, number] } : {}),
     lookDir: focus.gaze !== undefined ? (layer.flip ? -focus.gaze : focus.gaze) : focus.lookX === undefined ? undefined : Math.sign(toRigX(focus.lookX) - RIG.width / 2),
     holding: focus.holding,
+    ...(focus.listen === undefined ? {} : { listen: focus.listen }),
     receiver: focus.receiver ? [toRigX(focus.receiver[0]), (focus.receiver[1] - tr.y - (placed.y - placed.height)) / k] : undefined,
     ...(focus.work === undefined ? {} : { workY: (focus.work - tr.y - (placed.y - placed.height)) / k }),
     ...(focus.board ? { board: [toRigX(focus.board[0]), (focus.board[1] - tr.y - (placed.y - placed.height)) / k] as const } : {}),
@@ -3211,7 +3226,8 @@ export function VectorScene({
       return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, i as 0 | 1) };
     });
   }, [vector, assets, lineStyle, width, height, dur, dressing]);
-  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), lone: speakers.length === 1 }, width, height, insets, overlay });
+  const listening = (asset: string) => 1 - speakShare(turns, ms, asset);
+  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), listening, lone: speakers.length === 1 }, width, height, insets, overlay });
   const [c0 = "#1d2433", c1 = "#3a4a66", accent = "#ffd84d"] = palette;
   const grain = useMemo(() => textureLayer(texture, `${visual.shotId}-tex`), [texture, visual.shotId]);
   const paper = paperOf(texture, palette);
@@ -3235,7 +3251,7 @@ export function VectorScene({
           // Her yarıdaki kişi ötekine bakar: dikeyde aşağı ya da yukarı, yatayda yana.
           const gaze = tall ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 };
           const p = shotFrame(local, { shotId: name, frame, fps, durationInFrames: visual.durationInFrames,
-            speech: { voiceOf, turn, lone: false, ...gaze }, width: box.w, height: box.h, insets, overlay: false });
+            speech: { voiceOf, turn, listening, lone: false, ...gaze }, width: box.w, height: box.h, insets, overlay: false });
           return (
             <div key={panel.person} data-panel={i} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden" }}>
               <ShotStage {...local} {...p} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} visual={{ ...visual, shotId: name }} {...{ lineStyle, grain, texture, paper, light, c0, c1, accent }} width={box.w} height={box.h} ambience={weather} />
@@ -3707,6 +3723,8 @@ function effectLayout(model: ShotModel, motions: Map<number, Motion>, drawnAt: M
 export interface ShotSpeech {
   voiceOf: (asset: string) => Voice | undefined;
   turn?: TurnNow;
+  /** Diyalogda bu karakterin dinleme payı (1 − speakShare). */
+  listening?: (asset: string) => number;
   /** Diyalogda tek konuşan: konuşan izleyiciye bakar. */
   lone?: boolean;
   /** Bölünmüş ekranda öteki panelin yönü. */
@@ -3743,6 +3761,7 @@ function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: 
         };
         focus.gaze = speech?.panelGaze ?? (toward(turn.from) * (1 - turn.k) + toward(turn.to) * turn.k);
         focus.turn = turnShare(turn, layer.asset);
+        focus.listen = speech.listening?.(layer.asset);
       }
       if (!turn && asset.kind === "character" && speech?.panelGaze !== undefined) focus.gaze = speech.panelGaze;
       const motion = motionOf(layer, asset, pl, p, t, prefix, dur, focus, safe[sideAssetId(layer.asset)], speech?.voiceOf(layer.asset));
