@@ -273,6 +273,8 @@ function metaOf(out: VectorAssetOut, kind: AssetBrief["kind"]): VectorAssetMeta 
     floorY: kind === "background" ? out.floorY : undefined,
     // Üstüne yazılan pano (layout BOARD): yalnız nesnede anlamlı.
     writable: kind === "prop" ? out.writable : undefined,
+    // Hayvan/araç çizimi hangi yöne bakıyor: giderken aynalanır (staging).
+    facing: kind === "prop" ? out.facing : undefined,
   };
 }
 
@@ -955,7 +957,8 @@ export class EpisodePipeline {
 
   private brief(state: EpisodeState): EpisodeBrief {
     const { topic, lang, targetSec, styleHint } = state.input;
-    return { topic, lang, targetSec, styleHint };
+    // Çizim videosunda yazar motorun canlandırabildiğini bilir (staging-limits.ts).
+    return { topic, lang, targetSec, styleHint, ...(motionModeOf(state.input) === "vector" ? { stagingLimits: true } : {}) };
   }
 
   private async agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T> {
@@ -1631,6 +1634,7 @@ export class EpisodePipeline {
         grounded: physics.grounded,
         surface: physics.surface ?? undefined,
         writable: physics.writable,
+        facing: physics.facing ?? undefined,
         check,
       });
       (state.assetChecks ??= {})[key] = check;
@@ -2125,7 +2129,10 @@ export class EpisodePipeline {
     // Bölümün stili ve paleti: paketin bilerek seçtiği renkler (tek renkli, sepya) kusur sayılmasın.
     const style = state.style && { artStyle: state.style.artStyle, palette: state.style.palette, pack: state.style.pack, ...(state.style.craftPreset ? { craftPreset: state.style.craftPreset } : {}), ...(state.style.reviewRules ? { reviewRules: state.style.reviewRules } : {}) };
 
-    // O anda duyulan anlatım ve kodun yaptığı yerleşim düzeltmeleri, karenin değerlendirilmesi için.
+    // Denetçi kareyi yönetmenin tarifine değil anlatıma göre yargılar: senaryo (o kareye kadarki sahneler) ve karede duyulan
+    // sözler verilir; tarif yalnız yönetmenin planıdır.
+    const told = state.script!.scenes.map((s) => ({ sceneId: s.id, narration: s.narration }));
+    // O anda duyulan anlatım, karenin değerlendirilmesi için.
     const spoken = (startMs: number, endMs: number) =>
       timeline.captions
         .filter((w) => w.startMs >= startMs && w.startMs < endMs)
@@ -2151,21 +2158,29 @@ export class EpisodePipeline {
       for (let i = 0; i < list.length; i += DRAFT_REVIEW.batch) batches.push(list.slice(i, i + DRAFT_REVIEW.batch));
       return mapLimit(batches, this.deps.concurrency ?? 3, critique);
     };
+    // Karenin çizili mekânı (geri açı aynı yerdir). Denetçi mekânın adını bilince hikâyenin ayrıldığı yeri tanıyor:
+    // aynı 8 karede rüya camisi ad verilmeden 3 denemenin 1'inde, adla 3'ünde yakalandı. Hazır resim karelerinde arka plan görünmez.
+    const drawnPlace = (s: PlannedShotState) => {
+      if (!s.vector?.background || state.archives?.[s.id] || state.shotImages?.[s.id]) return undefined;
+      const id = baseBackgroundId(s.vector.background);
+      return state.cast?.locations.find((l) => l.id === id)?.name ?? state.vectorProps?.[id]?.description;
+    };
     const critique = async (batch: typeof shots) => {
       const items = await Promise.all(
         batch
           .filter((s) => files[s.id])
           .map(async (s) => ({
             shotId: s.id,
+            sceneId: s.sceneId,
             image: { data: new Uint8Array(await readFile(files[s.id]!)), mimeType: "image/jpeg" },
-            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}${s.description} | narration: "${spoken(s.startMs, s.endMs)}"${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}`,
+            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}plan: ${s.description} | narration during this frame: "${spoken(s.startMs, s.endMs)}"${drawnPlace(s) ? ` | drawn background: ${JSON.stringify(drawnPlace(s))}` : ""}${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}`,
           })),
       );
       if (!items.length) return;
       try {
         const out = look
           ? await this.agent(state, stage, filmCritic(items, { tall: timeline.height > timeline.width, palette: look.palette, subtitles: subtitles && timeline.captions.length > 0 }, this.agentDepsFor(state)))
-          : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true));
+          : await this.agent(state, stage, sceneCritic(items, known, this.agentDepsFor(state), subtitles, style, state.input.world === true, told));
         const asked = new Set(items.map((i) => i.shotId));
         for (const s of out.shots) {
           if (!asked.has(s.shotId)) continue;

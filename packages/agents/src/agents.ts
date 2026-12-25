@@ -5,6 +5,7 @@ import { customStyleBlock } from "@ys/core";
 import { langWordsPerMinute } from "@ys/core/rules";
 import { MOTION_DESIGN_POLICY, MOTION_REVIEW_POLICY, SHOT_INTENT_POLICY } from "./motion-design.ts";
 import { lessonsBlock, models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
+import { STAGING_LIMITS } from "./staging-limits.ts";
 import { CastOut, FrameReviewOut, IdentityCheckOut, ScriptDoctorOut, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "./schemas.ts";
 
 /*
@@ -25,6 +26,8 @@ export interface EpisodeBrief {
   lessons?: string[];
   /** Yapımcının "notla yeniden yaz" isteği: senarist mevcut metinden başlar, notu uygular (Stüdyo Senaryo durağı). */
   revision?: { note: string; script: ScriptOut };
+  /** Çizim videosu: görsel niyet yalnız motorun canlandırabildiğini ister (staging-limits.ts). */
+  stagingLimits?: boolean;
 }
 
 /** Anlatım hızı (kelime/dk): kanalın ölçülmüş hızı, yoksa dilin varsayılanı (tablo `@ys/core/rules`). */
@@ -119,6 +122,12 @@ ${RESEARCH_POLICY}`,
 export const NUMBERS_AND_NAMES =
   "Write numbers, years, amounts, percentages and ordinals with digits in the narration language's own conventions (Turkish: 1453, 1,5 milyon, 3.000, %75, II. Mehmed, 19. yüzyıl, 1990'larda; never an English decimal point); the voice stage reads them aloud correctly and the subtitles show the digits. No ≈, ~ or × in the narration: write the word. Keep names of people, companies, products and programming languages in their original spelling (C++, JavaScript, Steve Jobs), and abbreviations as abbreviations (TBMM, ABD, COBOL); never translate, expand or respell them the way they sound: the voice stage decides how each is said.";
 
+/** Çizim videosunda yazara motorun sınırları: anlatım olgulara bağlı kalır, görsel niyet karşılığı yazar. */
+function stagingBlock(brief: EpisodeBrief): string {
+  if (!brief.stagingLimits) return "";
+  return `\n- visualIntent asks only for what the picture can stage. The narration stays true to the facts; for a moment it tells that the picture cannot show, visualIntent names the stand-in.\n${STAGING_LIMITS}`;
+}
+
 export function screenwriter(brief: EpisodeBrief, story: StoryOut, deps?: AgentDeps): Promise<AgentResult<ScriptOut>> {
   const wpm = wordsPerMinute(brief);
   const targetWords = Math.round((brief.targetSec / 60) * wpm);
@@ -135,7 +144,7 @@ Rules:
 - Open with the story's hook moment, not a greeting. End every scene with a forward pull (a question, a consequence, a "but") that the next scene answers. Use callbacks to earlier details.
 - No filler ("as we all know", "interestingly"), no repetition of the same fact, rhetorical questions at most once per scene, no calls to subscribe.
 - Narration must be speakable: no brackets, emojis, stage directions or URLs. ${NUMBERS_AND_NAMES}
-- visualIntent (English) lists 2–3 concrete visual moments for a simple flat illustration (who is there, what they do, which object matters). location is in English; reuse location names exactly.${lessonsBlock(brief.lessons)}
+- visualIntent (English) lists 2–3 concrete visual moments for a simple flat illustration (who is there, what they do, which object matters). location is in English; reuse location names exactly.${stagingBlock(brief)}${lessonsBlock(brief.lessons)}
 ${RESEARCH_POLICY}
 ${SCRIPT_CLAIM_POLICY}`,
       prompt: `Story:\n${JSON.stringify(story, null, 2)}${researchBlock(brief.research)}${revisionBlock(brief)}`,
@@ -165,7 +174,7 @@ Check and fix:
 - Accuracy: remove or soften any claim that is not well established. Never add new facts you are unsure of.
 - Speakability in ${brief.lang}: short sentences, no tongue-twisters. ${NUMBERS_AND_NAMES}
 - Length: keep total narration ≈ ${targetWords} words (±10%).
-Keep scene ids, beatIds and location names unchanged; you may rewrite narration, emotion and visualIntent. notes: the most important problems you fixed, in English, one line each, phrased as general rules a writer should follow next time.${lessonsBlock(brief.lessons)}
+Keep scene ids, beatIds and location names unchanged; you may rewrite narration, emotion and visualIntent. notes: the most important problems you fixed, in English, one line each, phrased as general rules a writer should follow next time.${stagingBlock(brief)}${lessonsBlock(brief.lessons)}
 ${RESEARCH_POLICY}
 ${SCRIPT_CLAIM_POLICY}`,
       prompt: `Story:\n${JSON.stringify(story, null, 2)}\n\nDraft script:\n${JSON.stringify(draft, null, 2)}${researchBlock(brief.research)}${brief.revision ? `\n\nThe producer asked for this change, keep it: ${brief.revision.note}` : ""}`,

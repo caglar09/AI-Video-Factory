@@ -153,11 +153,19 @@ describe("run düzeni", () => {
     expect(h.gateway.requests).toHaveLength(0);
     expect(callsOf("storyArchitect")).toHaveLength(0);
   });
+  it("çizim videosunda senarist ve doktor motorun sınırlarını alır", async () => {
+    const h = harness(), id = await h.seed(makeState({ motionMode: "vector" }, { story, style: STYLE, done: { style: "t", story: "t" } }));
+    onAgent("screenwriter", () => SCRIPT); onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
+    await h.pipeline.run(id, { until: "script" });
+    for (const name of ["screenwriter", "scriptDoctor"] as const) expect((callsOf(name)[0]!.args[0] as { stagingLimits?: boolean }).stagingLimits).toBe(true);
+  });
   it("notla yeniden yazma: not ve mevcut senaryo senariste ve doktora gider, onaylar kalkar, not ve eski düzeltme kaydı silinir", async () => {
     const h = harness(), id = await h.seed(makeState({}, { story, script: SCRIPT, approvals: { script: "approved" }, narrationEdit: { id: "e", at: "t", count: 2 }, done: { style: "t", story: "t", script: "t" } }));
     onAgent("screenwriter", () => SCRIPT); onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
     const result = await h.pipeline.rewriteScript(id, undefined, "  Daha merak uyandıran bir giriş olsun.  ");
-    const brief = callsOf("screenwriter")[0]!.args[0] as { revision?: { note: string; script: unknown }; lessons?: unknown };
+    const brief = callsOf("screenwriter")[0]!.args[0] as { revision?: { note: string; script: unknown }; lessons?: unknown; stagingLimits?: boolean };
+    // Çizim olmayan bölümde yazara motor sınırı verilmez.
+    expect(brief.stagingLimits).toBeUndefined();
     expect(brief.revision).toEqual({ note: "Daha merak uyandıran bir giriş olsun.", script: SCRIPT });
     expect(brief.lessons).toBeDefined();
     expect((callsOf("scriptDoctor")[0]!.args[0] as { revision?: { note: string } }).revision?.note).toBe("Daha merak uyandıran bir giriş olsun.");
@@ -1512,7 +1520,7 @@ describe("timeline, render ve inceleme", () => {
     const state = await h.pipeline.run(id, { only: "review" });
     const batches = callsOf("sceneCritic").map((c) => c.args[0] as { shotId: string; intent: string }[]);
     expect(batches.map((b) => b.length).sort()).toEqual([3, 4]);
-    expect(batches.flat().find((i) => i.shotId === "s1-sh1")!.intent).toBe('shot 0 | narration: "bir"');
+    expect(batches.flat().find((i) => i.shotId === "s1-sh1")!.intent).toBe('plan: shot 0 | narration during this frame: "bir"');
     expect(Object.keys(state.stills!)).toHaveLength(7);
     expect(state.stills!["s1-sh1"]!.key).toMatch(new RegExp(`^assets/stills/${id}/s1-sh1-[0-9a-f]{12}\\.jpg$`));
     expect(state.review!.rubric).toBe(1);
@@ -1560,7 +1568,7 @@ describe("timeline, render ve inceleme", () => {
     expect(off.review!.shots["s1-sh1"]!.checks!.text_on_subtitles!.verdict).toBe("na");
     // Anlatım yine denetçiye gider (altyazı yalnız kareden çıkar).
     const items = callsOf("sceneCritic").slice(-2).flatMap((c) => c.args[0] as { shotId: string; intent: string }[]);
-    expect(items.find((i) => i.shotId === "s1-sh1")!.intent).toBe('shot 0 | narration: "bir"');
+    expect(items.find((i) => i.shotId === "s1-sh1")!.intent).toBe('plan: shot 0 | narration during this frame: "bir"');
   });
 
   it("keeps final review pending if frames are missing or a batch fails, preserving the previous review", async () => {

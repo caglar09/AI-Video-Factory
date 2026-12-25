@@ -2,6 +2,7 @@
 // tek düz cümle. Kimlikler sunucudaki `FixReason.code` ile aynıdır. Düzen: common.ts başı.
 export const checksTr = {
   "checks.off_story": "Görüntü anlatılanla uyuşmuyor",
+  "checks.left_behind": "Hikâye o yerden ayrıldı, sahne hâlâ orada",
   "checks.empty": "Sahne boş kalmış",
   "checks.character_cut_off": "Karakterin başı kadraj dışında",
   "checks.character_floating": "Karakter havada duruyor",
@@ -83,6 +84,7 @@ export const checksTr = {
 
 export const checksEn = {
   "checks.off_story": "The picture does not match the story",
+  "checks.left_behind": "The story has left that place, the scene is still there",
   "checks.empty": "The scene looks empty",
   "checks.character_cut_off": "The character's head is out of frame",
   "checks.character_floating": "The character is floating",

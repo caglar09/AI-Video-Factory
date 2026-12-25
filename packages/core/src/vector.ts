@@ -180,6 +180,11 @@ export const VectorAssetMeta = z.object({
   grounded: z.boolean().optional(),
   /** Ayakta üstüne yazılan pano (tahta, kara tahta, kâğıt sehpası): yazı jesti ona da yapılır (layout BOARD). */
   writable: z.boolean().optional(),
+  /**
+   * Yandan çizilen hayvan ya da aracın başının/önünün baktığı yön: giderken gittiği yöne aynalanır (staging). Eski
+   * çizimlerde yok; yön tahmin edilmez.
+   */
+  facing: z.enum(["left", "right"]).optional(),
   /** Arka planda duvar ile zeminin birleştiği y (px, 1080 tuval). */
   floorY: z.number().optional(),
   /** Koddan üretilen haritada: varlık koordinatlarında etiketler ve sırayla çizilen rota sayısı. */

@@ -17,6 +17,7 @@ import {
   planBlock,
   propPhysics,
   REVIEW_CHECKS,
+  ShotIssueType,
   sceneCritic,
   WORLD_REVIEW,
   WORLD_CAMERA_RULE,
@@ -42,6 +43,8 @@ import {
   type ScriptOut,
   type StoryOut,
   type StyleBibleOut,
+  STAGING_LIMITS,
+  STAND_INS,
 } from "../src/index.ts";
 
 interface Captured {
@@ -286,11 +289,11 @@ describe("görsel denetçiler", () => {
     expect(a.system).toContain("do not report that a text shortens, paraphrases or does not copy the narration word for word");
     expect(JSON.stringify(a)).toContain("A still frame cannot show a nod, a head shake or the movement of a walk");
     expect(a.images).toEqual(["Aw==", "BA=="]);
-    expect(a.prompt).toBe("Image 1 = sh1: atlı\nImage 2 = sh2: çöl\nAnswer all 14 checks for each of the 2 image(s).");
+    expect(a.prompt).toBe("Image 1 = sh1: atlı\nImage 2 = sh2: çöl\nAnswer all 15 checks for each of the 2 image(s).");
     // Kontrol listesi (12 Kas): her madde komutta, önce kanıt sonra karar; puanı denetçi değil kod verir.
     for (const c of REVIEW_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
     expect(a.system).toContain("vertical frame");
-    expect(a.system).toContain("- off_story: Does the frame show what the shot is about");
+    expect(a.system).toContain("- off_story: Does the frame show what the narration is telling");
     expect(a.system).toContain("pass when nothing. (never na)");
     expect(a.system).toContain("first write the evidence");
     // 13 Kas ölçümü: denetçi "anlatılan başarı karede yok" yazıp maddeyi geçirmişti; karar kanıtı izler.
@@ -317,6 +320,47 @@ describe("görsel denetçiler", () => {
     expect(w.system).toContain(WORLD_REVIEW);
     expect(WORLD_REVIEW).toContain("intended look");
     expect(WORLD_REVIEW).toContain("own flat drawings");
+  });
+
+  it("sahne eleştirmeni kareyi yönetmen tarifine değil anlatıma göre yargılar; anlatılan hareketin yokluğu ağır kusurdur", async () => {
+    const shots = [{ shotId: "s2-sh1", sceneId: "s2", image: img(3), intent: "plan: a | narration during this frame: \"b\"" }];
+    const story = [{ sceneId: "s1", narration: "Camide uyandım." }, { sceneId: "s2", narration: "Sonra yazdım." }, { sceneId: "s3", narration: "Kitap oldu." }];
+    const a = await capture((d) => sceneCritic(shots, [], d, true, undefined, false, story));
+    // Anlatım o kareye kadar verilir; sonraki sahne henüz anlatılmadı.
+    expect(a.prompt).toBe('The story as narrated, scene by scene:\ns1: "Camide uyandım."\ns2: "Sonra yazdım."\nImage 1 = s2-sh1 (scene s2): plan: a | narration during this frame: "b"\nAnswer all 15 checks for each of the 1 image(s).');
+    expect(a.system).toContain("The plan is the director's note, written before the frame was drawn");
+    expect(a.system).toContain("- off_story: Does the frame show what the narration is telling");
+    expect(a.system).toContain("shows as present a thing or event the story has not told yet");
+    expect(a.system).toContain("name tags and pictures that only illustrate an idea");
+    expect(a.system).toContain("a face, a head or what is worn on it (hat, turban, helmet)");
+    expect(a.system).toContain("Speaking, saying, seeing, looking, smiling, thinking, deciding, feeling");
+    // Yalnız anılan kişi (kutsal kişi hiç çizilmez) eksik sayılmaz: yoksa düzeltme turu onu çizdirmeye çalışırdı.
+    expect(a.system).toContain("A person the story only speaks of need not be drawn, and sacred figures never are");
+    expect(a.system).toContain("the story has already left the place or time shown");
+    expect(REVIEW_CHECKS.find((c) => c.id === "no_action")!.severity).toBe("major");
+    // Geride kalan mekân ayrı bir maddedir: tek "off_story" sorusunda denetçi öndeki nesneye bakıp arka planı geçiyordu.
+    expect(REVIEW_CHECKS.find((c) => c.id === "left_behind")).toMatchObject({ severity: "major", always: true });
+    expect(ShotIssueType.options).toContain("left_behind");
+    expect(a.system).toContain("- left_behind: Look only at the background");
+    // Karşılıklar yalnız hareket maddesindedir: "çizimler şunu gösteremez" paragrafı denetçiyi boş kare kusurunda
+    // gevşetiyordu (kontrol bölümünde 18 bakışta 6'sını yakaladı, paragraf olmadan 12'de 12).
+    const ask = REVIEW_CHECKS.find((c) => c.id === "no_action")!.ask;
+    for (const i of STAND_INS) expect(ask.includes(i.instead)).toBe(i.uses.length > 0);
+    expect(a.system).not.toContain(STAGING_LIMITS);
+    // Anlatım verilmezse istemde hikâye bölümü de yok.
+    const b = await capture((d) => sceneCritic([{ shotId: "sh1", image: img(3), intent: "x" }], [], d));
+    expect(b.prompt).toBe("Image 1 = sh1: x\nAnswer all 15 checks for each of the 1 image(s).");
+  });
+
+  it("uzun videoda anlatım kısaltılır: kurulum (ilk sahne) ve en yeni sahneler kalır", async () => {
+    const long = (tag: string) => `${tag} ${"kelime ".repeat(250)}`.trim();
+    const story = [1, 2, 3, 4, 5, 6].map((n) => ({ sceneId: `s${n}`, narration: long(`bölüm${n}`) }));
+    const a = await capture((d) => sceneCritic([{ shotId: "s5-sh1", sceneId: "s5", image: img(3), intent: "x" }], [], d, true, undefined, false, story));
+    expect(a.prompt).toContain('s1: "bölüm1');
+    expect(a.prompt).toContain('s5: "bölüm5');
+    expect(a.prompt).not.toContain("bölüm2");
+    expect(a.prompt).not.toContain("bölüm6");
+    expect(a.prompt).toContain("(earlier scenes left out)");
   });
 
   it("kontrol listesi: her madde şemada zorunlu, kanıt karardan önce; puanı ve bulguları kod çıkarır", () => {

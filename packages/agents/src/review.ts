@@ -2,6 +2,7 @@ import { VIEW_ISSUE_CODES, DRAFT_REVIEW, styleCraftBlock, customStyleBlock } fro
 import { z } from "zod";
 import { MOTION_REVIEW_POLICY } from "./motion-design.ts";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
+import { STAND_INS } from "./staging-limits.ts";
 import { EXAMPLE_RULE } from "./vector.ts";
 
 /**
@@ -22,6 +23,7 @@ export const ShotIssueType = z.enum([
   "backdrop_box",
   "repetitive",
   "off_story",
+  "left_behind",
   "no_action",
   "broken_anatomy",
   "other",
@@ -36,22 +38,28 @@ export type LessonTarget = z.infer<typeof LessonTarget>;
  * puanlar 4–6'da yığılıyordu. Artık her madde için önce karede gördüğünü (kanıt), sonra kararı yazar; puanı kod hesaplar
  * (`checklistScore`). Kimlikler `ShotIssueType` değerleridir: kalan kalite görünümü, bulgular ve dersler aynı türlerle sürer.
  * `always`: "uygulanmaz" denemez (her karede bakılacak şey); `severity`: ağır kusur 8 barajını tek başına geçirmez.
+ * 25 Ara (Evliya bölümü, 8 karenin 8'i geçmişti): denetçi kareyi yönetmenin kendi tarifine göre yargılıyordu, tarif
+ * yanlışsa kare de "doğru"ydu (henüz yazılmamış kitap rüyada, yıllar sonrası aynı camide). Ölçü anlatımdır; anlatılan
+ * el/beden hareketinin görünmemesi (yürürken yazma, ata binme) hafif değil ağır kusurdur. "Hikâyenin geride bıraktığı yer"
+ * ayrı bir maddedir (`left_behind`): tek `off_story` sorusunda denetçi ya öndeki erken nesneye ya arka plandaki eski mekâna
+ * bakıyordu, sözcük değiştirmek birini yakalatıp diğerini geçiriyordu (aynı 8 karede ikisi 3/3 ancak ayrı sorulunca düştü).
  */
 export const REVIEW_CHECKS = [
-  { id: "off_story", severity: "major", always: true, ask: "Does the frame show what the shot is about: its subject, its place and the people the intent names? fail when the subject or a named person is missing or the frame shows something else. Smaller mismatches go to other." },
+  { id: "off_story", severity: "major", always: true, ask: "Does the frame show what the narration is telling: its subject, its place and its time? Begin the evidence with the place the frame shows and the place the story is in by this scene, e.g. 'Shows a kitchen; the story is now at sea.' fail when the subject is missing, or a person the plan puts there; when the story has already left the place or time shown (after someone wakes, leaves or sets out, or years pass, the dream or the earlier place is over); or when it shows as present a thing or event the story has not told yet. A person the story only speaks of need not be drawn, and sacred figures never are. Ordinary furniture and scenery of the place, on-screen text, name tags and pictures that only illustrate an idea (a symbol, a diagram, a question mark) are not things told too early. Smaller mismatches go to other." },
+  { id: "left_behind", severity: "major", always: true, ask: "Look only at the background, not at what is in front. Is it a place the story is still in by this scene? Begin the evidence with the drawn place and where the narrator is now. fail when an earlier scene's dream, visit or time is over (the narrator has woken, left, set out or years have passed) and the background is still that place. pass for the current place, for a place the narration goes back to ('back in the lab', 'that tube'), for a map or a plain backdrop, and in the first scene." },
   { id: "empty", severity: "major", always: true, ask: "Is there something meaningful filling the frame? fail when the frame is mostly bare, shows only an empty backdrop, or (in a vertical frame) a small scene sits in the middle with large empty bands above and below." },
   { id: "character_cut_off", severity: "major", always: false, ask: "Is a head or face cut by the frame edge, a person shown only as a sliver at a side edge, or a lower leg crossed by the bottom edge so that only part of a shin or a foot shows? Legs wholly below the edge in medium and close shots are intended (pass). na when there are no people." },
   { id: "character_floating", severity: "major", always: false, ask: "Do people and objects stand, sit or rest on something? fail when someone or something hangs in the air without a reason (wall items, signs and flying things are fine). na when nothing stands or rests." },
   { id: "backdrop_box", severity: "major", always: false, ask: "Does a character or prop show its own rectangle or disc background around it? na when there are no characters or props." },
-  { id: "text_overlap", severity: "major", always: false, ask: "Do on-screen texts (title card, labels, name tags, speech bubbles) overlap each other or cover a face? na when there is no on-screen text." },
+  { id: "text_overlap", severity: "major", always: false, ask: "Do on-screen texts (title card, labels, name tags, speech and thought bubbles) overlap each other, or does one lie over a face, a head or what is worn on it (hat, turban, helmet)? A name tag just above a head and the tail of a bubble pointing at the mouth are intended. na when there is no on-screen text." },
   { id: "text_on_subtitles", severity: "major", always: false, ask: "Does an on-screen text sit in the bottom quarter where the subtitles go? na when there is no on-screen text or the video has no burned-in subtitles." },
   { id: "unreadable_text", severity: "minor", always: false, ask: "Can every on-screen text be read: big enough, enough contrast, not cut? na when there is no on-screen text." },
   { id: "wrong_scale", severity: "minor", always: false, ask: "Are people and objects at believable sizes next to each other, and is the object the shot is about big enough to recognise? na when there is a single subject with nothing to compare." },
   { id: "cluttered", severity: "minor", always: true, ask: "Is the frame easy to read: one clear subject, not many elements or a busy background competing with it?" },
   { id: "repetitive", severity: "minor", always: true, ask: "Does it look different enough from the frames listed before it (layout, framing, place)? The first image has nothing before it: pass." },
-  { id: "no_action", severity: "minor", always: false, ask: "When the intent or narration says a person does something (points, types, writes, reads, cheers, walks, holds up…), is that action visible? A still frame cannot show a nod, a head shake or the movement of a walk: for those, pass when the person is where the intent puts them and faces the right way; fail only for an arm, hand or body action a still can show. na when no action is described." },
+  { id: "no_action", severity: "major", always: false, ask: `Does the narration spoken during this frame say that a person does something with their body or hands (writes, reads, types, points, holds up, rides, kneels, sleeps, walks somewhere…)? fail when the frame shows neither that action nor a stand-in for it. These stand-ins count as the action: ${STAND_INS.filter((i) => i.uses.length).map((i) => `for ${i.moment}, ${i.instead}`).join("; ")}. Speaking, saying, seeing, looking, smiling, thinking, deciding, feeling and general words (became, worked, lived) are not actions here, nor is what a person who is not drawn does, and an action only the plan mentions belongs to other. A still frame cannot show a nod, a head shake or the movement of a walk: for those, pass when the person is where the story puts them and faces the right way. na when the narration tells no such action.` },
   { id: "broken_anatomy", severity: "minor", always: false, ask: "Look at each person's body part by part: head, neck, shoulders, arms, hands, legs. Judge proportions against the channel's own style (big stylised heads, chibi, simple or low-poly bodies are the style, not defects), and fail only what breaks inside that style: a stretched or missing neck, an arm or leg bent the wrong way or twisted, a missing, extra or detached hand or limb, a part floating off the body. Name the person and the part. na when there are no people." },
-  { id: "other", severity: "minor", always: true, ask: "Anything else a viewer would notice as broken or wrong: a garbled drawing, an object from the wrong era, a wrong detail the intent names? pass when nothing." },
+  { id: "other", severity: "minor", always: true, ask: "Anything else a viewer would notice as broken or wrong: a garbled drawing, an object from the wrong era, a wrong detail the narration or the plan names? pass when nothing." },
 ] as const satisfies readonly { id: z.infer<typeof ShotIssueType>; severity: "major" | "minor"; always: boolean; ask: string }[];
 export type CheckId = (typeof REVIEW_CHECKS)[number]["id"];
 /** Bir kontrol listesi maddesi (kare denetçisi ve film denetçisi aynı motoru kullanır). */
@@ -121,9 +129,36 @@ export type SceneCriticOut = z.infer<typeof SceneCriticOut>;
 
 export interface CriticShot {
   shotId: string;
+  /** Çekimin sahnesi: hikâyenin o kareye kadar anlatılan kısmı bununla bulunur. */
+  sceneId?: string;
   image: AgentImage;
-  /** Çekimin ne göstermesi gerektiği ve o andaki anlatım. */
+  /** Yönetmenin planı ve karede duyulan anlatım. */
   intent: string;
+}
+
+/** Denetçiye kareden öncesini de anlatmak için senaryo, sahne sırasıyla. */
+export type CriticStory = readonly { sceneId: string; narration: string }[];
+
+/** Anlatımın denetçiye verilen en uzun hali (karakter): kurulum (ilk sahne), gruptaki sahneler ve en yeniler kalır. */
+export const STORY_CHARS = 4000;
+
+/** Gruptaki en son sahneye kadar anlatılanlar; sonrası henüz anlatılmadığı için verilmez. */
+function storyBlock(shots: CriticShot[], story: CriticStory): string {
+  const at = shots.map((s) => story.findIndex((x) => x.sceneId === s.sceneId)).filter((i) => i >= 0);
+  if (!at.length) return "";
+  const last = Math.max(...at);
+  const keep = new Set([0, ...at]);
+  let size = [...keep].reduce((n, i) => n + story[i]!.narration.length, 0);
+  for (let i = last; i > 0; i--) {
+    if (keep.has(i)) continue;
+    size += story[i]!.narration.length;
+    if (size > STORY_CHARS) break;
+    keep.add(i);
+  }
+  const lines = [...keep]
+    .sort((a, b) => a - b)
+    .flatMap((i) => [...(i > 0 && !keep.has(i - 1) ? ["(earlier scenes left out)"] : []), `${story[i]!.sceneId}: ${JSON.stringify(story[i]!.narration)}`]);
+  return `The story as narrated, scene by scene:\n${lines.join("\n")}\n`;
 }
 
 /**
@@ -150,7 +185,9 @@ export function sceneCritic(
   style?: { artStyle: string; palette: string[]; pack?: string; craftPreset?: string; reviewRules?: string[] },
   /** 3D sahne (world modu): denetçiye karışık görünümün kasıtlı olduğu söylenir (WORLD_REVIEW). */
   world = false,
+  told?: CriticStory,
 ): Promise<AgentResult<SceneCriticOut>> {
+  const story = told ? storyBlock(shots, told) : "";
   return runStructured(
     {
       name: "scene-critic",
@@ -162,6 +199,7 @@ export function sceneCritic(
 The channel chose the art style and the palette: a monochrome, sepia, grey, pencil or otherwise limited palette and the style's own texture (grain, screentone, paper, hatching) are intended, not problems. Do not report them and do not give lessons about the palette or the style; report colour only when a subject or a text cannot be told apart from what is behind it.
 ${MOTION_REVIEW_POLICY}
 ${styleCraftBlock(style?.craftPreset ?? style?.pack, true)}${customStyleBlock(style, true)}
+Judge each frame against the narration, not against the plan. ${story ? "The prompt gives the story as narrated, scene by scene; for an image, the story told so far is every scene up to and including its own. " : ""}The plan is the director's note, written before the frame was drawn: it says what was meant and can be wrong, so a frame that follows the plan but not the story fails.
 Check every frame against the whole checklist; for EVERY image answer EVERY check in "checks". For each check, first write the evidence: what you actually see in that frame that decides it (name the thing and where it is; for a fail, the problem and where), then the verdict: pass, fail, or na where the check allows it. Look at the frame for each check; an answer that could be written without looking ("ok", "fine", "no issues") is rejected and the frame is asked again. Every evidence, na included, is a short phrase of at least ${MIN_EVIDENCE} characters naming what you saw, e.g. "There is no on-screen text in this frame." or "Ada stands on the floor beside the desk.", never "None" or "No text.". You give no score: the code counts the failed checks. Fail a check only for a problem a viewer would notice at normal viewing; small imperfections pass. The verdict follows your own evidence: when the evidence names such a problem (something missing, wrong, cut, covered or not matching the narration), the verdict is fail; never describe a problem and pass it.${subtitles ? "" : " This video has no burned-in subtitles: text_on_subtitles is na."}
 The checks:
 ${REVIEW_CHECKS.map((c) => `- ${c.id}: ${c.ask}${c.always ? " (never na)" : ""}`).join("\n")}
@@ -169,7 +207,7 @@ Here and above, "report" means fail the matching check, and "do not report" mean
 ${world ? `${WORLD_REVIEW}\n` : ""}The camera behaves like a real lens: in medium and close shots the wall, extras and people far in front of or behind the subject are deliberately soft (depth of field), objects moving fast (sliding in, popping up, shaking) and scene transitions show motion blur, and screens glow slightly. Do not report that softness; report blur only when the subject itself, a speaking person or a text the shot is about cannot be read. A round magnifier inset with a thin dashed pointer is also drawn by code on purpose: it enlarges a small narrated prop (the prop itself stays in place, so the copy is intended). Do not report it as an inset, overlay, disc, duplicate or second focal point and give no lesson against it; report it only when it covers a face, the subject or a text. Shot sizes follow film grammar: a medium shot frames people from the knee, thigh or waist up and a close-up from the chest up, so legs, shins and feet that are wholly below the frame edge are intended there, not character_cut_off; do not write that the legs run off the bottom edge or that the feet or shins are cut off, and give no lesson asking for feet in frame. Report a cut only when a head or face is cut, a person shows as a sliver at a side edge, or the bottom edge crosses a lower leg so that only part of a shin or a foot shows. Names follow documentary practice: code shows a person's name tag where they first appear, so a later frame without a name label is fine; do not report missing name labels and give no lesson asking for them. On-screen titles, cards, labels and signs are short summaries of the narration in a few words: do not report that a text shortens, paraphrases or does not copy the narration word for word, and give no lesson asking to copy it; report a text only when it contradicts the narration, names the wrong thing, is misspelled or cannot be read.
 lessons: up to 3 general rules (not about a single shot) for the director (layout, texts, mood), the designer (drawing assets) or the script, only if a problem appears in several shots. Skip rules already known:
 ${known.map((k) => `- ${k}`).join("\n") || "- (none yet)"}`,
-      prompt: `${shots.map((s, i) => `Image ${i + 1} = ${s.shotId}: ${s.intent}`).join("\n")}\nAnswer all ${REVIEW_CHECKS.length} checks for each of the ${shots.length} image(s).`,
+      prompt: `${story}${shots.map((s, i) => `Image ${i + 1} = ${s.shotId}${story && s.sceneId ? ` (scene ${s.sceneId})` : ""}: ${s.intent}`).join("\n")}\nAnswer all ${REVIEW_CHECKS.length} checks for each of the ${shots.length} image(s).`,
     },
     deps,
   );

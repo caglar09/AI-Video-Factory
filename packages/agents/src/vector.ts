@@ -5,6 +5,7 @@ import { indexWords, NO_INTENT, sceneImagesBlock, type SceneImageBrief, required
 import { MOTION_DESIGN_POLICY, SHOT_INTENT_POLICY } from "./motion-design.ts";
 import { lessonsBlock, models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
 import { REFERENCE_QUERY_HINT, SceneImageNumber, type CastOut, type ScriptOut, type StyleBibleOut } from "./schemas.ts";
+import { STAGING_LIMITS } from "./staging-limits.ts";
 
 /**
  * Vektör modu ajanları. Claude yalnız yaratıcı işi yapar: varlık tasarımı (bir kez, kütüphanede saklanır)
@@ -22,6 +23,7 @@ export const VectorAssetOut = z.object({
     .optional()
     .describe("For furniture you can put things on or sit on: height of that top surface above the floor as a fraction of the drawing height, measured from the bottom (0 = floor, 1 = top edge of the viewBox; desk ~0.95, chair seat ~0.5)"),
   writable: z.boolean().optional().describe("Props only: true for a flat board people write or draw on while standing (whiteboard, blackboard, chalkboard, flip chart, easel pad)"),
+  facing: z.enum(["left", "right"]).optional().describe("Props only, an animal or vehicle drawn side-on: which way its head or front points in your drawing; leave out for anything else"),
   floorY: z
     .number()
     .optional()
@@ -259,7 +261,7 @@ Outdoors the same holds, like a stage seen from the audience: the foot of the la
 Weather seen from a room (rain, snow, a starry sky) belongs inside the window panes only. Never scatter flakes, drops or dots across the walls, the floor or the whole picture: they read as noise over every shot in that room, and moving rain or snow is added in code when a shot wants it.
 Keep it MINIMAL and calm: 6–12 large flat shapes, 2–3 value steps, muted low-saturation colours, low contrast, no small clutter, patterns, stripes or textures. No lettering.
 Keep the stage band calm but not blank: between x 420–1500 and y 180–floorY people's heads, gestures and titles go, so use only large, low-contrast architectural surfaces there (wall panelling or a dado rail, a tall window or doorway with a soft, simple view, a soft patch of light, a large plain framed area high on the wall) — never small objects, text or busy pattern. A completely bare wall reads as an empty frame to viewers. Detailed windows, shelves, boards and wall objects go to the left and right thirds or high above y 180. Shelves with many small items (jars, books, bottles) are clutter: use at most one simple shelf with 2–3 large shapes, at the side.`
-        : `Canvas: a viewBox sized to the object (e.g. "0 0 400 400"), object centered horizontally, transparent background, its base resting exactly on the bottom edge (y = viewBox height) so code can put it on the floor or on a surface. Objects front or three-quarter view at a readable angle; animals and vehicles in side view on all their legs/wheels. Return realHeight in metres (the real size the viewBox height represents), grounded, surface for furniture, and writable for a board people write on. Small story objects (notes, books, chips, tools) should be drawn filling the canvas at a readable angle, e.g. an open book tilted toward the viewer, not edge-on; code enlarges them to a readable size on screen.`;
+        : `Canvas: a viewBox sized to the object (e.g. "0 0 400 400"), object centered horizontally, transparent background, its base resting exactly on the bottom edge (y = viewBox height) so code can put it on the floor or on a surface. Objects front or three-quarter view at a readable angle; animals and vehicles in side view on all their legs/wheels. Return realHeight in metres (the real size the viewBox height represents), grounded, surface for furniture, writable for a board people write on, and facing for an animal or vehicle (the way it points in your drawing). Small story objects (notes, books, chips, tools) should be drawn filling the canvas at a readable angle, e.g. an open book tilted toward the viewer, not edge-on; code enlarges them to a readable size on screen.`;
   const isolated =
     brief.kind === "background"
       ? ""
@@ -435,6 +437,8 @@ ${SHOT_INTENT_POLICY}
 ${styleCraftBlock(style.craftPreset ?? style.pack)}${customStyleBlock(style)}
 - Animations (start/end are fractions 0–1 of the shot): fade_in, fade_out, slide_in (from), pop, float, sway, pulse, spin, shake, move (toX/toY), draw_on (the object is sketched stroke by stroke, then filled: for an invention, plan, diagram or idea taking shape; objects only, not people); characters also walk (toX), wave, point (target: the index of the layer pointed at; code aims the arm and eyes at it), explain, think, cheer, surprised, shrug, nod (yes, agreeing), shake_head (no, refusing), talk, give (hands the object they hold, or an open hand, to another person; target: the receiver's layer index, else the nearest person; for a handover the giver holds the object with heldBy), and act out what the narration says they do: typing (both hands on a keyboard at a desk), writing (pen on paper or a board), reading (a book or page held at the chest, head down), show (holds the object in the right hand up for everyone to see), clap, hands_on_hips (confident, defiant), arms_crossed (sceptical, waiting). Stage the narrated action literally: a person who writes code at a desk sits on a chair behind it with typing or writing, not standing idle; texts also typewriter, count_up, kinetic (the plate wipes open and the words rise in one by one: for a title, a key number or a quote that should land).
 - Physics: things on the floor or on furniture (people, furniture, animals, vehicles) obey gravity: they move only sideways (toX) and never float; toY and float are only for wall/air items (a poster, a bird, a balloon, an arrow). A walk covers about 250 px per second in the front of the room: give it a window long enough for the distance (crossing 750 px takes ~3 s). Gestures and walking legs exist only on rigged characters: a prop never gestures, and a person who must act is a listed character, not a prop (a crowd or army prop only moves as a group).
+- ${STAGING_LIMITS}
+- Show only what the narration has told so far, at the place and time it has reached: no object, result or place from a later sentence, and leave the dream or the earlier place when the story does.
 - Faces: set "expression" on every character layer to the emotion of the narration at that moment (happy, sad, angry, worried, surprised, thinking; neutral only when flat). Disappointment or failure is sad/worried, never a smile.
 - Characters must act when the narration calls for action: give visible characters a matching gesture (explain while a fact is told, think on a question, surprised on a twist, cheer on success, point at a prop or text, walk to enter). An intentional intent.action=hold may stay quiet; do not add a gesture just to satisfy a motion quota. Idle breathing, blinking and small hand moves are added automatically.
 ${
@@ -476,6 +480,7 @@ export const PropPhysicsOut = z.object({
   grounded: z.boolean().describe("true if it stands on the floor/ground (furniture, animals, vehicles); false if it is held or hangs"),
   surface: z.number().min(0).max(1).nullable().describe("For furniture with a top that things stand on: that surface height above the floor as a fraction of the object height, measured from the bottom (0 = floor, 1 = the top of the object; desk ~0.95, chair seat ~0.5); else null"),
   writable: z.boolean().optional().describe("Props only: true for a flat board people write or draw on while standing (whiteboard, blackboard, chalkboard, flip chart, easel pad)"),
+  facing: z.enum(["left", "right"]).nullable().optional().describe("For an animal or vehicle seen side-on: which way its head or front points in the drawing; else null"),
 });
 export type PropPhysicsOut = z.infer<typeof PropPhysicsOut>;
 

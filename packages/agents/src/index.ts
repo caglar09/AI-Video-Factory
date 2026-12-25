@@ -16,4 +16,5 @@ export * from "./claude-models.ts";
 export * from "./youtube.ts";
 export * from "./motion-film.ts";
 export * from "./photo.ts";
+export * from "./staging-limits.ts";
 export * from "./model3d.ts";

@@ -73,8 +73,8 @@ export function mockAgents(orig: Record<string, unknown>): Record<string, unknow
  * Kare denetçisinin kontrol listesi maddeleri (agents/src/review.ts REVIEW_CHECKS; kaynak içe aktarılamaz). Liste değişirse
  * pipeline'ın doğrulaması (checklistProblem) "eksik madde" diye yakalar, testler kırılır.
  */
-const MAJOR = ["off_story", "empty", "character_cut_off", "character_floating", "backdrop_box", "text_overlap", "text_on_subtitles"];
-const MINOR = ["cluttered", "repetitive", "wrong_scale", "unreadable_text", "no_action", "broken_anatomy", "other"];
+const MAJOR = ["off_story", "left_behind", "empty", "character_cut_off", "character_floating", "backdrop_box", "text_overlap", "text_on_subtitles", "no_action"];
+const MINOR = ["cluttered", "repetitive", "wrong_scale", "unreadable_text", "broken_anatomy", "other"];
 
 /** Kontrol listeli sahte denetçi yanıtı: `fails` kalan maddeler (değer kanıttır), gerisi kanıtlı "pass". */
 export function checked(shotId: string, fails: Record<string, string> = {}) {

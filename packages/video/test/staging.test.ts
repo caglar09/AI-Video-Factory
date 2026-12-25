@@ -23,6 +23,8 @@ const ASSETS = {
   blob: asset("blob", "prop", { grounded: false }),
   // Ayaklı beyaz tahta (adından tanınır).
   "p-whiteboard": asset("p-whiteboard", "prop", { realHeight: 1.8, grounded: true }, 600, 900),
+  // Yönü bilinen çizim: başı sola bakan at.
+  pony: asset("pony", "prop", { realHeight: 1.6, grounded: true, facing: "left" }, 800, 800),
 };
 const shot = (layers: unknown[], texts: unknown[] = []) => VectorShot.parse({ layers, texts });
 const types = (s: VectorShot, i: number) => s.layers[i]!.anims.map((a) => `${a.type}@${a.start}-${a.end}`);
@@ -168,12 +170,14 @@ describe("sahneleme: yerleşimden önce", () => {
 describe("sahneleme: havada asılı nesne", () => {
   const pointer = (extra: unknown[] = []) => ({ asset: "hero", x: 760, depth: 0.3, anims: [{ type: "point", target: 1, start: 0.1, end: 0.6 }, { type: "talk" }, ...extra] });
 
-  it("gösterilen, boşta asılı küçük nesne gösterenin eline verilir; işaret gösterip sunmaya döner (Evliya s3-sh3)", () => {
+  it("gösterilen, boşta asılı küçük nesne gösterenin eline verilir: göğüs hizasında tutulur, baş üstüne kaldırılmaz (Evliya s3-sh3)", () => {
     const { spec, problems } = stageBefore(shot([pointer(), { asset: "tome", x: 960, depth: 0.3 }]), ASSETS, 5);
     expect(spec.layers[1]!.heldBy).toBe(0);
-    expect(types(spec, 0)).toEqual(["show@0.1-0.6", "talk@0-1"]);
-    expect(spec.layers[0]!.anims[0]!.target).toBeUndefined();
+    expect(types(spec, 0)).toEqual(["talk@0-1"]);
     expect(problems).toEqual([]);
+    // Yönetmen kaldırıp göstermesini istediyse o jest kalır.
+    const asked = stageBefore(shot([pointer([{ type: "show", start: 0.6, end: 1 }]), { asset: "tome", x: 960, depth: 0.3 }]), ASSETS, 5);
+    expect(types(asked.spec, 0)).toEqual(["talk@0-1", "show@0.6-1"]);
   });
 
   it("duvara/havaya konanlar (y), simgeler, haritalar, gösterilmeyenler ve yerde duranlar olduğu gibi kalır", () => {
@@ -330,5 +334,26 @@ describe("birlikte hareket", () => {
     expect(anims(ride({}, { anims: [{ type: "walk", toX: 1500 }, { type: "nod" }] }).out, 1).map((a) => a[0])).toEqual(["nod"]);
     const seated = { anims: [{ type: "move", toX: 900 }] };
     expect(anims(ride({}, seated, "engine").out, 1)[0]![1]).toBe(900);
+  });
+});
+
+describe("sahneleme: yönü olan çizim gittiği yöne bakar", () => {
+  const flipOf = (layer: Record<string, unknown>) => stageBefore(shot([{ x: 900, depth: 0.3, ...layer }]), ASSETS, 5).spec.layers[0]!.flip;
+
+  it("gittiği yöne bakmıyorsa aynalanır, bakıyorsa düz çizilir", () => {
+    expect(flipOf({ asset: "pony", anims: [{ type: "move", toX: 1500 }] })).toBe(true);
+    expect(flipOf({ asset: "pony", flip: true, anims: [{ type: "move", toX: 100 }] })).toBe(false);
+    expect(flipOf({ asset: "pony", anims: [{ type: "slide_in" }] })).toBe(true);
+    expect(flipOf({ asset: "pony", anims: [{ type: "slide_in", from: "right" }] })).toBe(false);
+    expect(flipOf({ asset: "pony", anims: [{ type: "fade_in" }, { type: "walk", toX: 1500 }] })).toBe(true);
+  });
+
+  it("yönü bilinmeyen çizim, yerinde duran, yukarıdan giren ve karakter yönetmenin verdiği gibi kalır", () => {
+    expect(flipOf({ asset: "wagon", anims: [{ type: "move", toX: 1500 }] })).toBe(false);
+    expect(flipOf({ asset: "wagon", flip: true, anims: [{ type: "move", toX: 1500 }] })).toBe(true);
+    expect(flipOf({ asset: "pony", flip: true, anims: [] })).toBe(true);
+    expect(flipOf({ asset: "pony", flip: true, anims: [{ type: "move", toX: 900 }] })).toBe(true);
+    expect(flipOf({ asset: "pony", flip: true, anims: [{ type: "slide_in", from: "top" }] })).toBe(true);
+    expect(flipOf({ asset: "horse", anims: [{ type: "move", toX: 1500 }] })).toBe(false);
   });
 });
