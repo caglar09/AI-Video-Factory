@@ -49,16 +49,18 @@ const shots = [
   { name: "closeup", layers: [{ asset: "manager", x: 960, depth: .3, anims: [action("talk")] }], camera: { zoomFrom: 2, zoomTo: 2 } },
   { name: "two-person", layers: [{ asset: "editor", x: 790, depth: .3, anims: [action("talk")] }, { asset: "manager", x: 1130, depth: .3 }] },
 ];
-const chosen = portrait ? [shots.at(-1)!] : shots;
+const preview = process.argv.includes("--preview");
+// Stil penceresi resmi: yazısız, altyazısız, iki kişiye yaklaşmış tek kare.
+const chosen = preview ? [{ name: "office-comedy", layers: shots.at(-1)!.layers, camera: { zoomFrom: 1.55, zoomTo: 1.55 } }] : portrait ? [shots.at(-1)!] : shots;
 const duration = 150;
 const timeline = core.Timeline.parse({ episodeId: normal ? "normal-comparison" : "office-comedy-fixture", lang: "tr", fps: 30,
   width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080, durationInFrames: chosen.length * duration,
   palette: ["#20243f", "#513b68", "#238c87", "#df8557", "#f4c76a", "#f4e7ce"], lineStyle: "outline", texture: "none", vectorAssets: assets,
   visuals: chosen.map((shot, i) => ({ shotId: shot.name === "thinking" ? "think-1" : `office-${i}`, kind: "motion_graphic", assetUrl: "", fromFrame: i * duration, durationInFrames: duration,
-    vector: core.VectorShot.parse({ background: "room", layers: shot.layers, camera: shot.camera ?? { zoomFrom: 1, zoomTo: 1 }, texts: [{ text: ["talking", "sitting", "surprised", "closeup"].includes(shot.name) ? "Selin" : "Deniz", x: 960, y: 220, style: "label" }] }) })),
-  audio: [], captions: chosen.flatMap((_, i) => [{ text: "Birlikte çözeriz.", startMs: i * 5000, endMs: i * 5000 + 4500 }]),
+    vector: core.VectorShot.parse({ background: "room", layers: shot.layers, camera: shot.camera ?? { zoomFrom: 1, zoomTo: 1 }, texts: [{ text: ["talking", "sitting", "surprised", "closeup"].includes(shot.name) ? "Selin" : "Deniz", x: 960, y: 220, style: "label" }].slice(0, preview ? 0 : 1) }) })),
+  audio: [], captions: preview ? [] : chosen.flatMap((_, i) => [{ text: "Birlikte çözeriz.", startMs: i * 5000, endMs: i * 5000 + 4500 }]),
   speech: chosen.flatMap((_, i) => [{ text: "Merhaba", startMs: i * 5000, endMs: i * 5000 + 4500 }]),
 });
 await writeFile(join(output, normal ? "normal-timeline.json" : portrait ? "portrait-timeline.json" : "office-timeline.json"), JSON.stringify(timeline, null, 2));
-const frames = Object.fromEntries(chosen.map((s, i) => [portrait ? "portrait-two-person" : s.name, i * duration + 75]));
+const frames = Object.fromEntries(chosen.map((s, i) => [portrait && !preview ? "portrait-two-person" : s.name, i * duration + 75]));
 console.log(await renderStills({ timeline, publicDir, frames, outDir: output, onWait: (pid) => console.log(`Waiting for render ${pid}`) }));
