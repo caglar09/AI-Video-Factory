@@ -105,6 +105,13 @@ describe("video stops", () => {
     expect(currentStop({ ...old, done: { render: "t" } } as Sample, { status: "done" })).toBe("done");
   });
 
+  it("keeps Preview open while a previous draft is kept", () => {
+    const state = sample("topic", doneUntil("script"), { script: "x" });
+    expect(stopStatus(state, "preview")).toBe("locked");
+    expect(stopStatus({ ...state, keptDraft: { at: "t" } } as Sample, "preview")).toBe("open");
+    expect(stopStatus({ ...state, keptDraft: { at: "t" } } as Sample, "done")).toBe("locked");
+  });
+
   it("keeps Done open while an earlier video exists", () => {
     // Müzik değişti: kurgu ve video yeniden açıldı, eski video duruyor.
     const { timeline: _timeline, render: _render, short: _short, ...done } = doneUntil("review");

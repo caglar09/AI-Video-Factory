@@ -37,7 +37,7 @@ const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(va
 const envelope = (summary: EpisodeSummary, sourceVersion: string): Envelope => ({ version: 1, sourceVersion, checksum: digest(summary), summary });
 export const episodeRevision = (state: EpisodeState) => createHash("sha256").update(JSON.stringify(state)).digest("hex");
 export const summaryKey = (id: string) => `episodes/${id}/summary.json`;
-const sourceKey = (id: string) => `episodes/${id}/state.json`;
+export const stateFileKey = (id: string) => `episodes/${id}/state.json`;
 const trim = (v: string | undefined, n: number) => v?.slice(0, n);
 
 /** Yalnız kart/izleme verisi; çizimler, senaryo, ham günlük ve kanıtlar burada tutulmaz. */
@@ -77,25 +77,25 @@ export function summaryProgress(summary: EpisodeSummary, now = Date.now()): Prog
 /** Kaynak değişmeden türetilmiş indeks sürümü değişmez. İnsan düzenleme parmak izlerine alan eklemez. */
 export async function saveEpisodeSnapshot(store: AssetStore, state: EpisodeState): Promise<void> {
   const bytes = encode(state);
-  if (!store.version || !store.compareAndSwap || !store.putVersioned) { await store.put(sourceKey(state.id), bytes, "application/json"); return; }
+  if (!store.version || !store.compareAndSwap || !store.putVersioned) { await store.put(stateFileKey(state.id), bytes, "application/json"); return; }
   const summary = summarizeEpisode(state), pending = encode({ version: 1, pending: summary.revision } satisfies Pending);
   await store.put(summaryKey(state.id), pending, "application/json");
-  const sourceVersion = await store.putVersioned(sourceKey(state.id), bytes, "application/json");
+  const sourceVersion = await store.putVersioned(stateFileKey(state.id), bytes, "application/json");
   await store.compareAndSwap(summaryKey(state.id), pending, encode(envelope(summary, sourceVersion)), "application/json");
 }
 
 /** Eski/bozuk/kesilmiş indeks (hatalı ama `lastError` alanı olmayan eski özet de kaynaktan yenilenir) kaynağı değiştirmeden onarılır; yarışta başka yazarı ezmeyiz. */
 export async function readEpisodeSummary(store: AssetStore, id: string, force = false): Promise<{ summary: EpisodeSummary; pending: boolean }> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const before = await store.version?.(sourceKey(id));
+    const before = await store.version?.(stateFileKey(id));
     if (before === null) throw new LocalizedError(msg("err.episode.notFound", { id }));
     const raw = await store.get(summaryKey(id));
     let head: Partial<Envelope & Pending> | undefined;
     try { head = raw ? JSON.parse(new TextDecoder().decode(raw)) as typeof head : undefined; } catch { /* Kaynaktan yeniden kurulur. */ }
     if (!force && before !== undefined && head?.version === 1 && head.sourceVersion === before && head.summary?.id === id && head.summary.version === 1 && /^[a-f0-9]{64}$/.test(head.summary.revision) && head.checksum === digest(head.summary) && !(head.summary.status.status === "error" && !head.summary.lastError)) return { summary: head.summary, pending: false };
-    const bytes = await store.get(sourceKey(id));
+    const bytes = await store.get(stateFileKey(id));
     if (!bytes) throw new LocalizedError(msg("err.episode.notFound", { id }));
-    const after = await store.version?.(sourceKey(id));
+    const after = await store.version?.(stateFileKey(id));
     if (before !== after) continue;
     const state = JSON.parse(new TextDecoder().decode(bytes)) as EpisodeState;
     if (state.id !== id) throw new LocalizedError(msg("err.summary.identity", { id }));

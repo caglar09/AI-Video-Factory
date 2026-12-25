@@ -46,6 +46,11 @@ it("projects panels without mutating the source or transmitting unrelated shots/
   expect(overview.state.shots).toHaveLength(1); expect(overview.state.voice!.s1!.words).toEqual([]);
   expect(overview.state.voice!.s1!.durationMs).toBe(1000); expect(overview.state.scriptNotes).toEqual(["Doctor note"]);
 });
+it("sends the kept draft mark with every panel", () => {
+  const original = data();
+  original.state.keptDraft = { at: "t" };
+  for (const panel of ["overview", "shots", "script"] as const) expect(panelPayload(original, panel).state.keptDraft).toEqual({ at: "t" });
+});
 it("sends the footage edit and the motion film with the script panel, footage frames with the shots panel", () => {
   const original = data();
   Object.assign(original.state, { footagePlan: { beats: [] }, footageCuts: [{ id: "b1-sh1" }], footageScan: { f1: { frames: [] } }, footageCheck: {}, motionFilm: { scenes: [] }, motionLint: [] });

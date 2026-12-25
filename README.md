@@ -141,6 +141,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - **Language and voice:**
   - **Language:** Turkish, English, Spanish, Brazilian Portuguese, German, French, Arabic, Hindi, Japanese or Indonesian.
   - **Narrator voice.** Later, **Change the voice** on the video screen picks another service, model and voice and plays a sample made from your own sentence before you apply it. Drawings and shots stay and the timings follow the new voice; a finished video is copied, never changed. A chosen service is never swapped for another one. CLI `episode voice <id> <service|auto> [--voice <name>]`.
+  - **A change that fails keeps your preview.** Until the new draft is ready, the Preview stop plays the last working one and offers **Retry** or **Give up** (back to the previous draft or video; nothing is produced, spent money does not come back). CLI `episode discard-change <id>`.
 - **Length:** 1, 3, 5 or 10 minutes, 1 by default; any length from 1 to 20 under *Advanced*.
 - **Cost:**
   - **Quality tier:** economy, standard or premium.
@@ -418,6 +419,7 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
   - `episode_set_voice`: change a video's voice (`episodeId`, `providerId`, `voiceId`; empty `providerId` means the automatic order in Settings; a finished video is copied; optional `wait`).
+  - `episode_discard_change`: give up a change that has not reached the draft and go back to the last working one (`episodeId`).
   - `episode_redraw_cast`: redraw one person, place or thing at the cast stop (`castId`, optional `note`, `wait`).
   - `episode_add_cast`: add a missing person, place or thing (`kind`, `name`, `description`) or a saved character (`kind: "character"` with `characterId` or `key`) before concept approval.
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).

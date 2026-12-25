@@ -495,6 +495,11 @@ export const PIPELINE_MESSAGES = {
     en: "The new script is not finished yet; continue the writing first, then approve the new text",
   },
   "err.action.noCandidate": { tr: "Aday yok: {id}", en: "No candidate: {id}" },
+  "err.action.draftPending": {
+    tr: "Değişiklik henüz taslağa işlenmedi: oynatılan önceki taslaktır. Yeni taslak çıkınca onaylayın ya da değişiklikten vazgeçin",
+    en: "The change is not in the draft yet: what plays is the previous draft. Approve once the new draft is ready, or give up the change",
+  },
+  "err.action.noKeptDraft": { tr: "Dönülecek önceki taslak yok", en: "There is no previous draft to go back to" },
   "err.action.scriptApproved": {
     tr: "Senaryo onaylandı; düzenlemek için önce onayı geri al",
     en: "The script is approved; withdraw the approval before editing",

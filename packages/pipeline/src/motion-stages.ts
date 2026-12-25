@@ -195,7 +195,7 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
     },
   };
 
-  /** Filmin timeline'ı, efektleri ve müziği (state.timeline'a yazılır). */
+  /** Filmin timeline'ı, efektleri ve müziği; hepsi hazır olunca state.timeline'a yazılır. */
   async function build(state: EpisodeState): Promise<Timeline> {
     const film = state.motionTimed ?? state.motionFilm;
     if (!film) throw new LocalizedError(msg("err.missing", { what: "motionFilm" }));
@@ -209,10 +209,10 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
       images: imagesOf(state).map((i) => i.key),
       voice: state.voice ?? {},
     });
-    state.timeline = timeline;
     if (state.input.sfx !== false) await ctx.soundEffects(state, timeline);
     if (state.input.music !== false) await ctx.music(state, timeline);
-    return state.timeline;
+    state.timeline = timeline;
+    return timeline;
   }
 
   /**

@@ -18,6 +18,7 @@ import { Details } from "./details";
 import { DoneStop } from "./done-stop";
 import { EditStop } from "./edit-stop";
 import { FilmStop } from "./film-stop";
+import { KeptDraftNotice } from "./kept-draft";
 import { PreviewStop } from "./preview-stop";
 import { ScriptStop } from "./script-stop";
 import { ShortsStop } from "./shorts-stop";
@@ -117,6 +118,7 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
       {connection}
       {error && <p role="alert" className="mx-auto max-w-[1360px] px-6 pt-5 text-kit-red max-[1100px]:px-4">{error}</p>}
       {(stop === now || remaking) && <StopStatus data={data} busy={busy} act={act} detailsHref={detailsHref} onSeeShots={() => router.push(videoStopHref(id, "preview"))} />}
+      {state.keptDraft && (stop === "preview" || (stop === "done" && state.keptDraft.rendered)) && <KeptDraftNotice data={data} busy={busy} act={act} />}
       {/* Yarıda kalan, hata veren ve onay bekleyen video buradan silinir; biten video Kütüphane'den ve Stüdyo kartından. */}
       {!busy && status.status !== "done" && <DeleteVideo id={id} title={state.story?.title ?? state.input.topic} />}
       {body}

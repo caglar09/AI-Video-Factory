@@ -439,3 +439,15 @@ describe("VideoEntry", () => {
     window.history.replaceState(null, "", "/");
   });
 });
+
+describe("saklanan taslak kartı", () => {
+  it("Önizleme'de, videosu saklıysa Bitti'de de durur; başka durakta yoktur", async () => {
+    const card = () => document.querySelector('[data-part="onceki-taslak"]');
+    const data = (stop: ShellStop, mark?: EpisodeState["keptDraft"]) => () => ({ ...makeData(makeState({ keptDraft: mark, script: script as never })), panel: PANEL[stop] });
+    for (const [stop, mark, shown] of [["preview", { at: "t" }, true], ["done", { at: "t" }, false], ["done", { at: "t", rendered: true as const }, true], ["script", { at: "t" }, false], ["preview", undefined, false]] as const) {
+      await show(stop, data(stop, mark));
+      expect(Boolean(card()), `${stop} ${JSON.stringify(mark)}`).toBe(shown);
+      cleanup();
+    }
+  });
+});

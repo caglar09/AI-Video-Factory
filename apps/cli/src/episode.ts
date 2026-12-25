@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { askedLabel, BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
 import {
   approve,
+  discardChange,
   approveCost,
   describeScene,
   draftBelow,
@@ -350,6 +351,12 @@ export async function episodeCommand(
       printSummary(state);
       return;
     }
+    case "discard-change": {
+      if (!id) throw new Error("Kullanım: episode discard-change <id>");
+      if (!store) throw new Error("depo gerekli");
+      printSummary(await discardChange(store, id));
+      return;
+    }
     case "approve-cost": {
       if (!id) throw new Error("Kullanım: episode approve-cost <id>");
       const state = await pipeline.load(id);
@@ -397,7 +404,7 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|voice|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|discard-change|select|voice|audit|shorts");
   }
 }
 
@@ -453,6 +460,7 @@ function printSummary(s: EpisodeState): void {
     if (clipUpperUsd !== undefined) console.log(`  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok ${formatUsd(usd(clipUpperUsd))}`);
   }
   else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+  if (s.keptDraft) console.log(`↩ Son çalışan taslak${s.keptDraft.rendered ? " ve videosu" : ""} saklı; değişiklikten vazgeçmek için  →  pnpm ys episode discard-change ${s.id}`);
   // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
   const below = s.waitingFor === "preview" ? draftBelow(s) : [];
   if (below.length) {

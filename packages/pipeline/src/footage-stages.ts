@@ -346,9 +346,9 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
         voice: state.voice ?? {},
         scans: state.footageScan ?? {},
       });
-      state.timeline = timeline;
       if (state.input.sfx !== false) await ctx.soundEffects(state, timeline);
       if (state.input.music !== false) await ctx.music(state, timeline);
+      state.timeline = timeline;
       const sec = timeline.durationInFrames / timeline.fps;
       ctx.log(msg("log.timeline.done", { min: (sec / 60).toFixed(1), visuals: timeline.visuals.length }));
     },
