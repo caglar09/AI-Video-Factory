@@ -1,7 +1,7 @@
 import { STYLE_CRAFTS, type StyleCraft } from "./style-craft.ts";
 import type { FigureSpec } from "./figure.ts";
 import type { Texture } from "./texture.ts";
-import type { LineStyle } from "./vector.ts";
+import type { LineStyle, RigProportion } from "./vector.ts";
 
 /**
  * Hazır stil paketleri. Her bölüm bir paketle çizilir: "auto"da ucuz bir ajan konuya göre seçer, kullanıcı formdan
@@ -33,6 +33,7 @@ export interface PackCharacter {
 
 export interface StylePack {
   id: string;
+  proportion?: RigProportion;
   /** Her paket tam bir gruptadır. */
   group: StyleGroup;
   craft?: StyleCraft;

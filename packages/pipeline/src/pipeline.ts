@@ -117,6 +117,7 @@ import {
   reverseAssetId,
   RIG,
   RIG_SIDE,
+  rigFor,
   sanitizeSvg,
   sideAssetId,
   stripBackdrop,
@@ -1311,7 +1312,7 @@ export class EpisodePipeline {
           drawing,
           references,
           examples: brief.examples,
-          style: state.style && { artStyle: state.style.artStyle, palette: state.style.palette },
+          style: state.style && { artStyle: state.style.artStyle, palette: state.style.palette, ...(stylePackOf(state.style.pack)?.proportion === "bigHead" ? { bigHead: true } : {}) },
         },
         this.agentDepsFor(state),
       ),
@@ -1339,6 +1340,7 @@ export class EpisodePipeline {
    */
   private async designAsset(state: EpisodeState, stage: Stage, rawBrief: AssetBrief): Promise<AssetRef> {
     const brief = { ...rawBrief, lineStyle: lineStyleOf(state) };
+    const proportion = brief.kind === "character" ? stylePackOf(state.style?.pack)?.proportion : undefined;
     // Karakter kimliği meta'ya yazılır: kütüphaneden başka bölümlerde tekrar kullanılabilsin.
     const identity =
       brief.kind === "character"
@@ -1554,7 +1556,7 @@ export class EpisodePipeline {
         if (brief.kind === "character") {
           const missing = RIG.required.filter((id) => !svg.includes(`id="${id}"`));
           if (missing.length) throw new LocalizedError(msg("err.asset.rigMissing", { parts: missing.join(", ") }));
-          svg = weldLimbs(svg, lineStyleOf(state), RIG.pivots);
+          svg = weldLimbs(svg, lineStyleOf(state), rigFor({ meta: { proportion } }).pivots);
         }
       } catch (e) {
         lastError = e;
@@ -1588,7 +1590,7 @@ export class EpisodePipeline {
       // En iyi deneme yalnız Stüdyo'da gösterilmek için saklanır; üretimde kullanılmaz.
       const rejectedKey = key.replace(/\.svg$/, ".rejected.svg");
       await this.deps.store.put(rejectedKey, new TextEncoder().encode(best.svg), ref.mimeType);
-      await putJson(this.deps.store, `${rejectedKey}.json`, { ...metaOf(best.out, brief.kind), identity, check: { ...check, rejectedKey } });
+      await putJson(this.deps.store, `${rejectedKey}.json`, { ...metaOf(best.out, brief.kind), ...(proportion ? { proportion } : {}), identity, check: { ...check, rejectedKey } });
       record({ ...check, rejectedKey });
       this.log(msg("log.asset.rejected", { name: brief.name, draws, score: scoreText(brief.kind, best.res), defects: best.res.defects.join("; ") }));
       throw new AssetRejectedError(msg("err.asset.rejected", { name: brief.name, score: scoreText(brief.kind, best.res) }));
@@ -1596,7 +1598,7 @@ export class EpisodePipeline {
 
     await this.deps.store.put(key, new TextEncoder().encode(best.svg), ref.mimeType);
     // Fiziksel bilgi SVG'nin yanında: yerleşim çözücüsü boy, yüzey ve zemin çizgisini buradan alır.
-    await putJson(this.deps.store, `${key}.json`, { ...metaOf(best.out, brief.kind), check, identity });
+    await putJson(this.deps.store, `${key}.json`, { ...metaOf(best.out, brief.kind), ...(proportion ? { proportion } : {}), check, identity });
     record(check);
     this.log(msg("log.asset.drawn", { name: brief.name, kb: (best.svg.length / 1024).toFixed(1), draws }));
     return ref;

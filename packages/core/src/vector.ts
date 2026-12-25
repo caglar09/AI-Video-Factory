@@ -40,6 +40,27 @@ export const RIG = {
 } as const;
 export type RigPart = keyof typeof RIG.pivots;
 
+/** Büyük başlı çizimler için ayrı eklemler; eski çizimlerde RIG kullanılır. */
+export const BIG_HEAD_RIG = {
+  ...RIG,
+  pivots: {
+    head: [200, 335], body: [200, 550],
+    "arm-l": [140, 365], "arm-r": [260, 365],
+    "forearm-l": [140, 435], "forearm-r": [260, 435],
+    "hand-l": [140, 500], "hand-r": [260, 500],
+    "leg-l": [175, 550], "leg-r": [225, 550],
+    "shin-l": [175, 650], "shin-r": [225, 650],
+    brows: [200, 155], eyes: [200, 190], mouth: [200, 270],
+  },
+} as const satisfies { pivots: Record<RigPart, readonly [number, number]> } & Record<string, unknown>;
+
+export const RigProportion = z.enum(["bigHead"]);
+export type RigProportion = z.infer<typeof RigProportion>;
+
+/** Meta alanı olmayan eski varlıkların iskeleti değişmez. */
+export const rigFor = (asset: { meta?: { proportion?: RigProportion } }) =>
+  asset.meta?.proportion === "bigHead" ? BIG_HEAD_RIG : RIG;
+
 /**
  * Yan görünüş iskeleti (31 Eki): önden çizilen karakter yana yürürken gerçekçi görünmüyordu. Aynı karakterin sağa
  * bakan ikinci çizimi; parça kimlikleri ön görünüşle aynı (kod aynı pozları uygular), "-l" uzak, "-r" yakın taraftır.
@@ -169,6 +190,8 @@ export const DrawingRequest = z.object({
 export type DrawingRequest = z.infer<typeof DrawingRequest>;
 
 export const VectorAssetMeta = z.object({
+  /** Çizimle birlikte saklanan iskelet oranı; yoksa eski iskelet. */
+  proportion: RigProportion.optional(),
   /** Gerçek yükseklik (metre): insan ~1,7, masa ~0,75, sandalye ~0,9, kitap ~0,25. */
   realHeight: z.number().positive().optional(),
   /** Üstüne bir şey konabilen yüzeyin yüksekliği, varlık boyunun alttan oranı (masa ~0,95, sandalye oturağı ~0,5). */

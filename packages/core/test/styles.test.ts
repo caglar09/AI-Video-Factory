@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { LineStyle } from "../src/vector.ts";
+import { BIG_HEAD_RIG, LineStyle, RIG, rigFor, VectorAssetMeta } from "../src/vector.ts";
 import { STYLE_GROUPS, STYLE_PACK_IDS, STYLE_PACKS, styleFromPack, stylePackOf } from "../src/styles.ts";
 import { Texture, textureLayer } from "../src/texture.ts";
 
 describe("stil paketleri", () => {
+  it("saklanmayan oran eski iskeleti, büyük baş ise kendi eklemlerini seçer", () => {
+    expect(rigFor({ meta: VectorAssetMeta.parse({}) })).toBe(RIG);
+    expect(rigFor({ meta: VectorAssetMeta.parse({ proportion: "bigHead" }) })).toBe(BIG_HEAD_RIG);
+    expect(VectorAssetMeta.safeParse({ proportion: "unknown" }).success).toBe(false);
+  });
   it("has at least 76 packs with unique names and IDs, valid colours and known line styles", () => {
     expect(STYLE_PACKS.length).toBeGreaterThanOrEqual(76);
     expect(new Set(STYLE_PACKS.map((p) => p.name.tr)).size).toBe(STYLE_PACKS.length);

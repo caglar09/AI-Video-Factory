@@ -1,4 +1,4 @@
-import { FlagSpec, likenessBlock, likenessCues, MapSpec, RIG, RIG_SIDE, SCENE_MOTION_RULES, VectorShot, styleCraftBlock, customStyleBlock, type AssetPlan, type Likeness, type LineStyle } from "@ys/core";
+import { BIG_HEAD_RIG, FlagSpec, likenessBlock, likenessCues, MapSpec, RIG, RIG_SIDE, SCENE_MOTION_RULES, VectorShot, styleCraftBlock, customStyleBlock, stylePackOf, type AssetPlan, type Likeness, type LineStyle } from "@ys/core";
 import { z } from "zod";
 import { ShotIntent } from "@ys/core";
 import { indexWords, NO_INTENT, sceneImagesBlock, type SceneImageBrief, requiredBlock } from "./agents.ts";
@@ -241,10 +241,14 @@ export function vectorDesigner(
   const side = brief.kind === "character" && brief.view === "side";
   const reverse = brief.kind === "background" && brief.view === "reverse";
   const outlined = (brief.lineStyle ?? "outline") !== "flat";
+  const bigHead = brief.kind === "character" && stylePackOf(style.pack)?.proportion === "bigHead";
   const canvas = side
     ? SIDE_CANVAS
     : brief.kind === "character"
-      ? `Canvas: viewBox="0 0 ${RIG.width} ${RIG.height}", character standing, front view, feet at y≈750, centered on x=200. Head about 1/6 of the height (adult proportions, slightly stylised).
+      ? bigHead ? `Canvas: viewBox="0 0 400 800", adult character standing front-on, feet at y≈750, centred on x=200. The head occupies about 40–45% of standing height; the body is compact but reads as an adult.
+Use these exact group ids and rest-pose pivots:
+${pivotList(BIG_HEAD_RIG.pivots)}
+Nest shin-l/r in leg-l/r, forearm-l/r in arm-l/r, hand-l/r in forearm-l/r, and brows, eyes and mouth in head. Draw in order leg-l, leg-r, body, arm-l, arm-r, head. Overlap each joint so it stays connected while rotating. Arms hang down, legs are straight. Draw each limb segment as a continuous tapered fill with rounded matching ends at the joint; no lines or rings at joints. Each hand is a simple shape with a distinct thumb. Keep limbs free of separate shading at the joints. Shoulders at y=365, elbows 435, wrists 500, hips 550, knees 650. Make the character recognisably adult; keep the face expressive.` : `Canvas: viewBox="0 0 ${RIG.width} ${RIG.height}", character standing, front view, feet at y≈750, centered on x=200. Head about 1/6 of the height (adult proportions, slightly stylised).
 The character is a puppet that code animates. Use EXACTLY these group ids; each part rotates around the given point, so draw it in rest pose (arms hanging straight down, legs straight):
 ${pivots}
 Nesting (required): <g id="leg-l"> contains <g id="shin-l"> (lower leg + shoe); same for leg-r/shin-r. <g id="arm-l"> contains the upper arm and <g id="forearm-l">; <g id="forearm-l"> contains the forearm and <g id="hand-l"> (the hand alone, wrist at the hand pivot); same for arm-r/forearm-r/hand-r. <g id="head"> contains neck, face, hair, ears, <g id="brows">, <g id="eyes"> and <g id="mouth">.
