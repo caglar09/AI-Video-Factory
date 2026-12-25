@@ -18,6 +18,7 @@ export * from "./samples.ts";
 export * from "./custom-styles.ts";
 export * from "./series.ts";
 export * from "./series-store.ts";
+export * from "./series-sample.ts";
 export { acquireLock, acquireLockForKey, deadLock, liveLock, liveLockForKey } from "./lock.ts";
 export type { RunLock } from "./lock.ts";
 export type { BankJobForm } from "./cli-jobs.ts";

@@ -262,3 +262,15 @@ export async function deleteSeries(store: AssetStore, id: string, version?: numb
     return previous;
   }, waitMs);
 }
+
+type SeriesEpisodeLike = { input: { series?: string; seriesSetup?: { id: string } } };
+
+/** Serinin bölümleri: bu kayıttan açılanlar ve adını (ya da eski adını) taşıyanlar. */
+export function episodesOfSeries<T extends SeriesEpisodeLike>(series: Pick<SeriesRecord, "id" | "name" | "aliases">, episodes: readonly T[]): T[] {
+  return episodes.filter((e) => e.input.seriesSetup?.id === series.id || isSeriesName(series, e.input.series));
+}
+
+/** Kaydı olmayan (yalnız adla yazılmış) seri adları: listede görünür, istenirse kayda çevrilir. */
+export function nameOnlySeries<T extends { name: string }>(records: readonly Pick<SeriesRecord, "name" | "aliases">[], names: readonly T[]): T[] {
+  return names.filter((n) => !records.some((r) => isSeriesName(r, n.name)));
+}

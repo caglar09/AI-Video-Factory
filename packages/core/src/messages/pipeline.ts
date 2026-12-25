@@ -332,6 +332,7 @@ export const PIPELINE_MESSAGES = {
   // ---- aşamalar ----
   "log.style.custom": { tr: "  özel stil: {style}", en: "  custom style: {style}" },
   "log.style.pack": { tr: "  stil: {pack}", en: "  style: {pack}" },
+  "log.series.sample": { tr: "Merhaba! Bu serideki sesim bu.", en: "Hi! This is how I sound in this series." },
   "log.style.series": { tr: '  stil (seri "{series}"): {pack}', en: '  style (series "{series}"): {pack}' },
   "log.style.auto": { tr: "  stil (otomatik): {pack}: {reason}", en: "  style (automatic): {pack}: {reason}" },
   "log.fonts.chosen": { tr: "  yazı tipleri: başlık {heading}, altyazı {body}", en: "  fonts: heading {heading}, captions {body}" },

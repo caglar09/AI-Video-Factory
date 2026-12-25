@@ -1,9 +1,9 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activeMembers, formatText, isLocalizedError, SERIES_LIMITS, type SeriesRecord } from "@ys/core";
-import type { ProviderAdapter } from "@ys/media-gateway";
+import { InMemoryLedger, MediaGateway, type ProviderAdapter } from "@ys/media-gateway";
 import { wavFile } from "@ys/video/sfx";
-import { acquireLockForKey, createSeries, deleteSeries, EpisodeRepo, findSeries, isSeriesName, listSeries, loadSeries, setCharacterVoice, setMascot, updateSeries, listLibraryCharacters } from "../src/index.ts";
+import { acquireLockForKey, createSeries, deleteSeries, EpisodeRepo, findSeries, isSeriesName, listSeries, loadSeries, setCharacterVoice, setMascot, updateSeries, listLibraryCharacters, castVoiceQuote, castVoiceSample, episodesOfSeries, nameOnlySeries, SAMPLE_CHARS } from "../src/index.ts";
 import { JOIN } from "../src/dialogue-audio.ts";
 import { createEpisode, createNormalEpisode } from "../src/service.ts";
 import { fillFromSeries } from "../src/series-episode.ts";
@@ -347,5 +347,49 @@ describe("seriden bölüm", () => {
     // Varsayılan 220 ms yerine canlı tempo: kırpılmış iki replik (780 ms) ve 90 ms ara.
     expect(run.voice!.s1!.durationMs).toBe(1650);
     expect(formatText("tr", { key: "err.series.needsDialogue" } as never)).toContain("diyaloglu");
+  });
+});
+
+describe("seri görünümü ve ses dinleme", () => {
+  it("serinin bölümleri kayıttan açılanlar ve adı taşıyanlardır; kaydı olmayan adlar ayrı görünür", () => {
+    const series = { id: "abcdefgh", name: "Desk", aliases: ["Old Desk"] };
+    const episodes = [
+      { input: { series: "Gone name", seriesSetup: { id: "abcdefgh" } } },
+      { input: { series: "old desk" } },
+      { input: { series: "DESK" } },
+      { input: { series: "Other" } },
+      { input: {} },
+    ];
+    expect(episodesOfSeries(series, episodes)).toEqual(episodes.slice(0, 3));
+    expect(nameOnlySeries([series], [{ name: "desk" }, { name: "Other" }])).toEqual([{ name: "Other" }]);
+  });
+
+  const tts = (price: ProviderAdapter["price"]): ProviderAdapter =>
+    ({
+      id: "tts:fake",
+      local: false,
+      capabilities: ["tts"],
+      limits: {},
+      qualityPrior: 0.5,
+      price,
+      generate: async () => ({ files: [{ bytes: new Uint8Array([1]), mimeType: "audio/mpeg" }] }),
+    }) as ProviderAdapter;
+
+  it("örnek cümleyi seçilen sesle okur; ücretli çağrı yalnız görülen tutarla", async () => {
+    const paid = tts({ unit: "per_1k_chars", usd: 1 });
+    const ledger = new InMemoryLedger();
+    const gateway = new MediaGateway({ providers: [paid], store: h.store, ledger });
+    const quote = await castVoiceQuote(h.store, gateway, [paid], { providerId: "tts:fake", voiceId: "v", lang: "en" });
+    expect(quote.sentence).toBe("Hi! This is how I sound in this series.");
+    expect(quote.sample.usd).toBeGreaterThan(0);
+    const turkish = await castVoiceQuote(h.store, gateway, [paid], { providerId: "tts:fake", lang: "Turkish", text: `  ${"uzun ".repeat(60)}` });
+    expect(turkish.sentence.length).toBeLessThanOrEqual(SAMPLE_CHARS);
+    expect((await castVoiceQuote(h.store, gateway, [paid], { providerId: "tts:fake", text: 4 })).sentence).toBe("Merhaba! Bu serideki sesim bu.");
+    const deps = { store: h.store, gateway, ledger, providers: [paid] };
+    await expect(castVoiceSample(deps, { providerId: "tts:fake", lang: "en" })).rejects.toThrow();
+    const sample = await castVoiceSample(deps, { providerId: "tts:fake", lang: "en" }, { approvedUsd: quote.sample.usd });
+    expect(sample.key).toContain("assets/");
+    expect(await ledger.spent("voice-sample")).toBeGreaterThan(0);
+    expect(await key(() => castVoiceQuote(h.store, gateway, [paid], { lang: "en" }))).toBe("err.voice.choice");
   });
 });
