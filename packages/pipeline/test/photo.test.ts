@@ -19,7 +19,7 @@ const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unkno
 }));
 const guessImage = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const gateImage = vi.hoisted(() => vi.fn(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
-vi.mock("@ys/agents", () => ({ improvePhotoPrompt: improveAgent, assetGuess: guessImage, assetGate: gateImage }));
+vi.mock("@ys/agents", () => ({ improvePhotoPrompt: improveAgent, assetGuess: guessImage, assetGate: gateImage, AgentError: class extends Error {} }));
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-photo-")));
 
@@ -264,6 +264,44 @@ describe("photo work module", () => {
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" });
     expect(gateway.generate).toHaveBeenCalledTimes(1);
     expect((await listGallery(s, { kind: "photo", projectId: project.id }))[0]?.tags).toContain("quality:passed");
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("keeps the best candidate apart from the one waiting for a score, so a resume picks what an unbroken run picks (E3)", async () => {
+    const run = async (scores: (number | "crash")[]) => {
+      const s = store();
+      const project = await new ProjectRepo(s).create("Interrupted scoring");
+      const character = await readyCharacter(s, project.id);
+      gateImage.mockImplementation(async () => {
+        const next = scores.shift()!;
+        if (next === "crash") throw new Error("scoring stopped");
+        return { data: { recognizable: next, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 };
+      });
+      const gateway = fakeGateway(s);
+      const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina at home", characterId: character.id, budgetUsd: 1 }));
+      work.input.resolvedPrompts = ["Mina at home"];
+      await new ProjectRepo(s).saveWork(work);
+      const module = PhotoWorkModule({ store: s, gateway });
+      for (let i = 0; i < 4; i++) {
+        const saved = (await new ProjectRepo(s).getWork(project.id, work.id))!;
+        const error = await runWork(s, saved, module, { only: "generate" }).then(() => undefined, (e: Error) => e.message);
+        if (error !== "scoring stopped") break;
+      }
+      const output = ((await new ProjectRepo(s).getWork(project.id, work.id))!.input.photoOutputs as Record<string, unknown>[])[0]!;
+      delete output.galleryItemId;
+      return { output, requests: gateway.generate.mock.calls.map(([request]) => request.prompt as string) };
+    };
+    const unbroken = await run([6, 5, 4]);
+    const broken = await run([6, "crash", 5, 4]);
+    expect(unbroken.output).toMatchObject({ fileKey: "assets/fake/0.png", scores: { recognizable: 6 }, draws: 3, passed: false });
+    expect(broken.output).toEqual(unbroken.output);
+    // Kesinti ne çekim sayısını ne de gönderilen tarifleri değiştirir.
+    expect(broken.requests).toEqual(unbroken.requests);
+    expect(broken.requests).toHaveLength(3);
+    // Puan bekleyen geçerse en iyi olur; geçmeyen ama daha iyi olan da.
+    expect((await run([4, "crash", 8])).output).toMatchObject({ fileKey: "assets/fake/1.png", passed: true, draws: 2 });
+    expect((await run([4, "crash", 6, 5])).output).toMatchObject({ fileKey: "assets/fake/1.png", passed: false, draws: 3 });
     gateImage.mockReset();
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });

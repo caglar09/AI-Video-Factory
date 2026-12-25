@@ -504,7 +504,7 @@ describe("süren yükleme (S4)", () => {
   /** Yüklemeler elle bitirilir: sıra testte. */
   const held = () => {
     const uploads: ((response: Response) => void)[] = [];
-    const rest = api.getMockImplementation()!;
+    const rest = api.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
     api.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith("/api/gallery/upload") ? new Promise<Response>((resolve) => uploads.push(resolve)) : rest(url, init)));
     return uploads;
   };

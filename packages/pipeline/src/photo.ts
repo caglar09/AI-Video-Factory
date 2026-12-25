@@ -24,7 +24,20 @@ interface PhotoOutput {
   attempts?: number;
   scores?: GateScores;
   passed?: boolean;
+  /** Puan bekleyen yeni çekim: puanlanana kadar en iyi çekimin yerine geçmez; bu sürede kayıtta `passed` yoktur. */
+  pending?: PhotoOutput;
 }
+
+/** Puanı alınmış çekimi en iyiyle tartar; kalan kayıt en iyidir ve harcanan toplam çekimi tutar. */
+function settle(best: PhotoOutput | undefined, candidate: PhotoOutput, draws: number): PhotoOutput {
+  const bestWins = best?.scores && !candidate.passed && !betterGate("character", candidate.scores!, best.scores);
+  const { pending: _pending, ...winner } = bestWins ? best : candidate;
+  // Puan beklerken silinen `passed`, geçemeyen en iyiye geri yazılır.
+  return { ...winner, passed: winner.passed ?? false, draws };
+}
+
+/** Geçemeyen her çekimden sonra tarife eklenen uyarı; devam eden iş aynı tarifi kurar (aynı istek önbellekten döner). */
+const LIKENESS_HINT = " Keep the same facial identity and distinctive features more closely aligned with the provided reference card.";
 
 export interface PhotoWorkDependencies {
   store: AssetStore;
@@ -41,14 +54,15 @@ const parsedInput = (state: WorkState): PhotoInput => parsePhotoWorkInput(state.
 
 function outputsOf(state: WorkState): PhotoOutput[] {
   const outputs = state.input.photoOutputs ?? [];
-  if (!Array.isArray(outputs) || outputs.some((output) => {
+  const invalid = (output: unknown): boolean => {
     if (!output || typeof output !== "object") return true;
     const value = output as Partial<PhotoOutput>;
-    return !Number.isInteger(value.index) || typeof value.prompt !== "string" || typeof value.fileKey !== "string" ||
+    return (value.pending !== undefined && invalid(value.pending)) || !Number.isInteger(value.index) || typeof value.prompt !== "string" || typeof value.fileKey !== "string" ||
       typeof value.mimeType !== "string" || typeof value.providerId !== "string" || typeof value.costMicros !== "number" || typeof value.cacheHit !== "boolean" ||
       (value.attempts !== undefined && !Number.isInteger(value.attempts)) || (value.draws !== undefined && !Number.isInteger(value.draws)) || (value.passed !== undefined && typeof value.passed !== "boolean") ||
       (value.scores !== undefined && (!value.scores || typeof value.scores !== "object" || typeof value.scores.recognizable !== "number"));
-  })) throw new LocalizedError(msg("err.photo.outputInvalid"));
+  };
+  if (!Array.isArray(outputs) || outputs.some(invalid)) throw new LocalizedError(msg("err.photo.outputInvalid"));
   // Eski sürümün aynı kare için yazdığı ikinci kayıt sayılmaz.
   return (outputs as PhotoOutput[]).filter((output, at, all) => all.findIndex((other) => other.index === output.index) === at);
 }
@@ -237,13 +251,25 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             continue;
           }
           if (best?.passed) continue;
-          if (best && hasCharacters && best.scores === undefined) {
-            const bytes = await deps.store.get(best.fileKey);
-            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, input.agentModels, signal, log);
-            best.scores = gate.scores;
-            best.passed = gate.passed;
+          const store = async (output: PhotoOutput) => {
+            const at = outputs.findIndex((item) => item.index === index);
+            if (at < 0) outputs.push(output); else outputs[at] = output;
+            state.input.photoOutputs = outputs;
             await repo.saveWork(state);
+          };
+          const score = async (candidate: PhotoOutput) => {
+            const bytes = await deps.store.get(candidate.fileKey);
+            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: candidate.mimeType }, deps, input.agentModels, signal, log);
+            candidate.scores = gate.scores;
+            candidate.passed = gate.passed;
+          };
+          // Kesintide puansız kalan çekim: ayrı tutulan `pending`, ya da eski kayıtta kaydın kendisi.
+          const waiting = best && hasCharacters ? best.pending ?? (best.scores === undefined ? best : undefined) : undefined;
+          if (waiting) {
+            await score(waiting);
+            best = settle(waiting === best ? undefined : best, waiting, best!.draws ?? best!.attempts ?? 0);
+            await store(best);
             if (best.passed) {
               await persistGalleryItem(deps, state, input, outputs, best, repo);
               continue;
@@ -251,11 +277,10 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           // `attempts` en iyi görselin çekim sırasını, `draws` işte harcanan toplam çekimi tutar.
           let draws = best?.draws ?? best?.attempts ?? 0;
-          let bestScores = best?.scores;
+          if (hasCharacters) prompt += LIKENESS_HINT.repeat(draws);
           for (; hasCharacters && draws < photoDrawLimit(state.input, index) && !best?.passed;) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             const attempt = draws + 1;
-            const refs = generationRefs;
             const result = await gateway.generate({
               capability: "i2i_multiref",
               quality: input.quality,
@@ -265,7 +290,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               aspectRatio: input.aspectRatio,
               sizePreset: input.sizePreset,
               seed: seedFor(state.projectId, state.id, index + attempt - 1),
-              refs,
+              refs: generationRefs,
             }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
               episodeId: state.id,
@@ -280,25 +305,12 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
             draws = attempt;
             const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit, attempts: attempt, draws };
-            const oldIndex = outputs.findIndex((output) => output.index === index);
-            if (oldIndex < 0) outputs.push(candidate); else outputs[oldIndex] = candidate;
-            state.input.photoOutputs = outputs;
-            await repo.saveWork(state);
-            const bytes = await deps.store.get(file.key);
-            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, input.agentModels, signal, log);
-            candidate.scores = gate.scores;
-            candidate.passed = gate.passed;
-            state.input.photoOutputs = outputs;
-            await repo.saveWork(state);
-            if (!best || betterGate("character", candidate.scores, bestScores)) {
-              best = candidate;
-              bestScores = candidate.scores;
-            }
-            if (candidate.passed) best = candidate;
-            else prompt += " Keep the same facial identity and distinctive features more closely aligned with the provided reference card.";
+            await store(best ? { ...best, passed: undefined, draws, pending: candidate } : candidate);
+            await score(candidate);
+            best = settle(best, candidate, draws);
+            await store(best);
+            if (!best.passed) prompt += LIKENESS_HINT;
           }
-          if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
             const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
@@ -311,7 +323,6 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);
           }
-          if (hasCharacters) outputs[outputs.findIndex((output) => output.index === index)] = best!;
           state.input.photoOutputs = outputs;
           await repo.saveWork(state);
           await persistGalleryItem(deps, state, input, outputs, best!, repo);
