@@ -136,19 +136,48 @@ describe("diyalog girdisi", () => {
     expect((await read(h, { ...raw, elements: Array(DIALOGUE_LIMITS.elements).fill(atLimit) })).elements).toHaveLength(DIALOGUE_LIMITS.elements);
   });
 
+  it("öğe sahibi replik gibi ad veya kimlikle seçilir ve kimlik saklanır", async () => {
+    const h = harness();
+    const name = "A very long speaker name indeed";
+    const raw = { speakers: [{ id: "p1", name, voice: voice("a") }, { id: "p2", name: "Diğer", voice: voice("b") }], lines: [{ speaker: name, text: "bir" }], elements: [{ text: "x", speaker: `  ${name.toUpperCase()}  ` }, { text: "y", speaker: "p2" }] };
+    const result = await read(h, raw);
+    expect(result.elements?.map((e) => e.speaker)).toEqual(["p1", "p2"]);
+  });
+
   it("bozuk ekran öğelerini ve bilinmeyen bağları yerelleştirilmiş hatayla reddeder", async () => {
     const h = harness();
     const raw = { speakers: [{ name: "A", voice: voice("a") }], scenes: [{ lines: [{ text: "bir" }] }, { lines: [{ text: "iki" }] }] };
     const valid = { text: "x" };
-    for (const elements of [null, {}, Array(DIALOGUE_LIMITS.elements + 1).fill(valid), [null], [[]], [{}], [{ text: "  " }], [{ text: 1 }], [{ text: "x".repeat(DIALOGUE_LIMITS.elementTextMax + 1) }], [{ ...valid, kind: "bad" }], [{ ...valid, items: "x" }], [{ ...valid, items: [] }], [{ ...valid, items: [" "] }], [{ ...valid, items: ["x".repeat(DIALOGUE_LIMITS.elementTextMax + 1)] }], [{ ...valid, items: Array(DIALOGUE_LIMITS.elementItems + 1).fill("x") }], [{ ...valid, note: null }], [{ ...valid, note: "x".repeat(DIALOGUE_LIMITS.noteMax + 1) }], [{ ...valid, speaker: "sp9" }], [{ ...valid, scene: "s9" }], [{ ...valid, line: "l9" }], [{ ...valid, scene: "s1", line: "l2" }]]) {
+    const cases: [unknown, string, string, string, boolean][] = [
+      [null, "err.dialogue.elementsList", "liste", "list", false],
+      [{}, "err.dialogue.elementsList", "liste", "list", false],
+      [Array(DIALOGUE_LIMITS.elements + 1).fill(valid), "err.dialogue.elementsCount", "100", "100", false],
+      [null, "err.dialogue.elementRow", "nesne", "object", true],
+      [[], "err.dialogue.elementRow", "nesne", "object", true],
+      [{}, "err.dialogue.elementText", "metni", "text", true],
+      [{ text: "  " }, "err.dialogue.elementText", "metni", "text", true],
+      [{ text: 1 }, "err.dialogue.elementText", "metni", "text", true],
+      [{ text: "x".repeat(DIALOGUE_LIMITS.elementTextMax + 1) }, "err.dialogue.elementText", "1000", "1000", true],
+      [{ ...valid, kind: "bad" }, "err.dialogue.elementKind", "türü", "kind", true],
+      ...["x", [], [" "], ["x".repeat(DIALOGUE_LIMITS.elementTextMax + 1)], Array(DIALOGUE_LIMITS.elementItems + 1).fill("x")].map((items): [unknown, string, string, string, boolean] => [{ ...valid, items }, "err.dialogue.elementItems", "listesi", "list items", true]),
+      ...[null, "x".repeat(DIALOGUE_LIMITS.noteMax + 1)].map((note): [unknown, string, string, string, boolean] => [{ ...valid, note }, "err.dialogue.elementNote", "notu", "note", true]),
+      ...["Bilinmeyen", "sp9", "", 5, "x".repeat(DIALOGUE_LIMITS.nameMax + 1)].map((speaker): [unknown, string, string, string, boolean] => [{ ...valid, speaker }, "err.dialogue.elementSpeaker", "konuşanı", "speaker", true]),
+      ...["s9", 2].map((scene): [unknown, string, string, string, boolean] => [{ ...valid, scene }, "err.dialogue.elementScene", "sahnesi", "scene", true]),
+      ...[{ line: "l9" }, { line: 4 }, { scene: "s1", line: "l2" }].map((ref): [unknown, string, string, string, boolean] => [{ ...valid, ...ref }, "err.dialogue.elementLine", "repliği", "line", true]),
+    ];
+    for (const [value, key, tr, en, isRow] of cases) {
+      const elements = isRow ? [valid, value] : value;
       const error = await read(h, { ...raw, elements }).then(() => undefined, (e: unknown) => e);
       expect(isLocalizedError(error)).toBe(true);
-      expect(formatText("tr", (error as { text: ReturnType<typeof msg> }).text)).toContain("Ekran öğeleri geçersiz");
-      expect(formatText("en", (error as { text: ReturnType<typeof msg> }).text)).toContain("on-screen elements are invalid");
+      const detail = (error as { text: ReturnType<typeof msg> }).text;
+      expect(detail.key).toBe(key);
+      expect(formatText("tr", detail)).toContain(tr);
+      expect(formatText("en", detail)).toContain(en);
+      if (isRow) {
+        expect(formatText("tr", detail)).toContain("2.");
+        expect(formatText("en", detail)).toContain("element 2");
+      }
     }
-    const error = msg("err.dialogue.elements", { what: "element" });
-    expect(formatText("tr", error)).toContain("Ekran öğeleri");
-    expect(formatText("en", error)).toContain("on-screen elements");
   });
 
   it("konuşanın sesi istekten, yoksa karakterin videonun dilindeki varsayılanından gelir; kimlik başı yeter", async () => {

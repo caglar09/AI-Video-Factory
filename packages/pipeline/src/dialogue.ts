@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type VoicePick } from "@ys/core";
+import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
 import type { StoryOut } from "@ys/agents";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -72,6 +72,7 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     speakers.push({ id, name, ...(character ? { characterId: character.id } : {}), voice });
   }
 
+  const findSpeaker = (who: string) => speakers.find((s) => s.id === who || s.name.toLowerCase() === who.toLowerCase());
   const sceneList = body.scenes ?? (body.lines === undefined ? undefined : [{ lines: body.lines }]);
   if (!Array.isArray(sceneList) || sceneList.length < 1 || sceneList.length > DIALOGUE_LIMITS.scenes) throw new LocalizedError(msg("err.dialogue.lines", { max: DIALOGUE_LIMITS.lines }));
   let count = 0;
@@ -85,7 +86,7 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
       const line = record(item, "line");
       const who = text(line.speaker, DIALOGUE_LIMITS.nameMax, "line.speaker");
       // Konuşan adıyla da verilebilir; tek konuşanlı diyalogda hiç yazılmayabilir.
-      const speaker = !who && speakers.length === 1 ? speakers[0] : speakers.find((s) => s.id === who || s.name.toLowerCase() === who.toLowerCase());
+      const speaker = !who && speakers.length === 1 ? speakers[0] : findSpeaker(who);
       if (!speaker) throw new LocalizedError(msg("err.dialogue.speaker", { name: who || "?" }));
       const said = text(line.text, DIALOGUE_LIMITS.textMax, "line.text") || invalid("line.text");
       const note = text(line.note, DIALOGUE_LIMITS.noteMax, "line.note");
@@ -94,22 +95,37 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     return { ...(location ? { location } : {}), lines };
   });
   if (body.elements === undefined) return { speakers, scenes };
-  const badElement = (what: string): never => { throw new LocalizedError(msg("err.dialogue.elements", { what })); };
-  if (!Array.isArray(body.elements) || body.elements.length > DIALOGUE_LIMITS.elements) return badElement("elements");
+  const badElement = (message: Msg): never => { throw new LocalizedError(message); };
+  if (!Array.isArray(body.elements)) return badElement(msg("err.dialogue.elementsList"));
+  if (body.elements.length > DIALOGUE_LIMITS.elements) return badElement(msg("err.dialogue.elementsCount", { max: DIALOGUE_LIMITS.elements }));
   const linesByScene = scenes.map((scene, index) => {
     const before = scenes.slice(0, index).reduce((n, s) => n + s.lines.length, 0);
     return scene.lines.map((_, i) => `l${before + i + 1}`);
   });
   const elements = body.elements.map((entry, i) => {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return badElement("element");
-    const parsed = DialogueElement.safeParse({ ...entry, id: `e${i + 1}` });
-    if (!parsed.success) return badElement("element");
+    const row = i + 1;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return badElement(msg("err.dialogue.elementRow", { row }));
+    const data = entry as Record<string, unknown>;
+    const parsed = DialogueElement.omit({ speaker: true }).safeParse({ ...data, id: `e${row}` });
+    if (!parsed.success) {
+      const errors: Record<string, Msg> = {
+        text: msg("err.dialogue.elementText", { row, max: DIALOGUE_LIMITS.elementTextMax }),
+        kind: msg("err.dialogue.elementKind", { row }),
+        items: msg("err.dialogue.elementItems", { row, max: DIALOGUE_LIMITS.elementItems, length: DIALOGUE_LIMITS.elementTextMax }),
+        note: msg("err.dialogue.elementNote", { row, max: DIALOGUE_LIMITS.noteMax }),
+        scene: msg("err.dialogue.elementScene", { row }),
+        line: msg("err.dialogue.elementLine", { row }),
+      };
+      return badElement(errors[String(parsed.error.issues[0]?.path[0])] ?? msg("err.dialogue.elementRow", { row }));
+    }
     const element = parsed.data;
-    if (element.speaker !== undefined && !speakers.some((s) => s.id === element.speaker)) return badElement("element.speaker");
+    const who = typeof data.speaker === "string" ? data.speaker.trim() : "";
+    const speaker = who.length <= DIALOGUE_LIMITS.nameMax ? findSpeaker(who) : undefined;
+    if (data.speaker !== undefined && !speaker) return badElement(msg("err.dialogue.elementSpeaker", { row, name: who.slice(0, DIALOGUE_LIMITS.nameMax) || "?" }));
     const sceneIndex = element.scene === undefined ? undefined : scenes.findIndex((_, index) => `s${index + 1}` === element.scene);
-    if (sceneIndex === -1) return badElement("element.scene");
-    if (element.line !== undefined && !(sceneIndex === undefined ? linesByScene.flat() : linesByScene[sceneIndex]!).includes(element.line)) return badElement("element.line");
-    return element;
+    if (sceneIndex === -1) return badElement(msg("err.dialogue.elementScene", { row }));
+    if (element.line !== undefined && !(sceneIndex === undefined ? linesByScene.flat() : linesByScene[sceneIndex]!).includes(element.line)) return badElement(msg("err.dialogue.elementLine", { row }));
+    return { ...element, ...(speaker ? { speaker: speaker.id } : {}) };
   });
   return { speakers, scenes, elements };
 }

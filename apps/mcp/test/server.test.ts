@@ -201,7 +201,7 @@ describe("apps/mcp server and jobs", () => {
           topic: "Sohbet",
           lang: "tr",
           startRun: false,
-          dialogue: { speakers: [{ name: "Anlatıcı", voice: { providerId: "fake:tts", voiceId: "nova" } }], lines: [{ text: "Merhaba.", note: "selam" }], elements: [{ text: " Başlık ", kind: "card", scene: "s1", line: "l1", speaker: "sp1", note: "gizli" }] },
+          dialogue: { speakers: [{ name: "Anlatıcı", voice: { providerId: "fake:tts", voiceId: "nova" } }], lines: [{ text: "Merhaba.", note: "selam" }], elements: [{ text: " Başlık ", kind: "card", scene: "s1", line: "l1", speaker: "Anlatıcı", note: "gizli" }] },
         },
       });
       const { episodeId: id } = made.structuredContent as { episodeId: string };
