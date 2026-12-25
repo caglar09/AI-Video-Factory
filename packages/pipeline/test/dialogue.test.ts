@@ -543,6 +543,22 @@ describe("diyaloglu bölüm üretimi", () => {
   });
 });
 
+describe("repliği olmayan bölüm eskisi gibidir", () => {
+  it("ses isteği sahne başınadır ve aynı alanları taşır; sürüm kimliği, sözler ve altyazı konuşan taşımaz", async () => {
+    const h = harness();
+    speak(h);
+    const script = { title: "t", scenes: [{ id: "s1", beatId: "b1", narration: "Kervan yola çıktı.", visualIntent: "x", emotion: "calm", location: "yol" }] };
+    const state = makeState({ lang: "tr", voiceChoice: voice("nova") }, { script, done: { style: "t", story: "t", script: "t", cast: "t", concept: "t" }, approvals: { script: "t", concept: "t" } } as never);
+    await h.pipeline.save(state);
+    const voiced = await h.pipeline.run(state.id, { only: "voice" });
+    expect(h.gateway.requests.map((r) => r.req)).toEqual([{ capability: "tts", quality: "standard", text: "Kervan yola çıktı.", voiceId: "nova", voicePinned: true, providerId: "tts:fake", language: "tr" }]);
+    expect(voiced.voice!.s1!.lines).toBeUndefined();
+    expect(voiced.voice!.s1!.words.some((w) => "speaker" in w)).toBe(false);
+    expect(voiceIdOf(voiced)).toBe(JSON.stringify(["tts:fake", "nova", ""]));
+    expect(voiced.input.dialogue).toBeUndefined();
+  });
+});
+
 describe("diyalog eylemleri (servis)", () => {
   const act = (h: Harness, id: string, action: Record<string, unknown>) => dispatchEpisodeAction({ ...deps(h), isBusy: async () => false, forgetJob: () => {} } as never, id, action as never);
 
