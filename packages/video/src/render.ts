@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { stageTypography } from "./typography-assets.ts";
 import { existsSync } from "node:fs";
-import { mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +9,9 @@ import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposit
 import { LocalizedError, msg, readRuntimeEnv, type FigureSpec, type Timeline } from "@ys/core";
 import { audioKey, chunkKeys, chunkRanges, renderCode } from "./chunks.ts";
 import { runMediaTool } from "./tools.ts";
+import { ifRenderFree, withRenderLock } from "./render-lock.ts";
+
+export { ifRenderFree, withRenderLock };
 
 export { THUMB, thumbnailShot, thumbnailTitle } from "./thumbnail.ts";
 import type { ThumbnailSide } from "./thumbnail.ts";
@@ -150,80 +152,6 @@ async function withTempDir<R>(dir: string, fn: () => Promise<R>): Promise<R> {
     keys.forEach((k, i) => (saved[i] === undefined ? delete process.env[k] : (process.env[k] = saved[i])));
     await rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
   }
-}
-
-/** Makinedeki render kilidi; yol modül yüklenirken alınır (render sırasında TEMP yönlendirilir). */
-const RENDER_LOCK = process.env.YS_RENDER_LOCK ?? join(tmpdir(), "ys-render.lock");
-const LOCK_POLL_MS = 5000;
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-/**
- * Makinede aynı anda tek Remotion işi (render ya da kare çıkarma). İki bölüm aynı anda render'a girince yeni başlayan
- * süreç ilk saniyelerde düşüyordu ("write EOF" ya da sessizce; 30 Eki): iki Remotion aynı webpack önbelleğini, port
- * aralığını ve 8'er Chrome sekmesini paylaşıyor. Kilidin sahibi ölmüşse kilit bayattır.
- */
-export async function withRenderLock<R>(fn: () => Promise<R>, onWait?: (holderPid: number) => void): Promise<R> {
-  const token = (await acquireRenderLock(onWait, false))!;
-  try {
-    return await fn();
-  } finally {
-    await releaseRenderLock(token);
-  }
-}
-
-/**
- * Makine boşsa kilidi alıp çalıştırır; başka bir süreç render ediyorsa beklemeden undefined döner. Yardımcı işler için
- * (3D figür önizlemesi): uzun bir bölüm render'ının bitmesini beklemek konsept aşamasını yarım saat durdururdu.
- */
-export async function ifRenderFree<R>(fn: () => Promise<R>): Promise<R | undefined> {
-  const token = await acquireRenderLock(undefined, true);
-  if (!token) return undefined;
-  try {
-    return await fn();
-  } finally {
-    await releaseRenderLock(token);
-  }
-}
-
-/** Kilidi alır ve sahiplik belirtecini döner; `skipIfBusy` iken canlı bir sahip varsa undefined. */
-async function acquireRenderLock(onWait: ((holderPid: number) => void) | undefined, skipIfBusy: boolean): Promise<string | undefined> {
-  const token = `${process.pid}:${randomUUID()}`;
-  let waiting = false;
-  let empty = 0;
-  for (;;) {
-    try {
-      const fh = await open(RENDER_LOCK, "wx");
-      await fh.writeFile(token);
-      await fh.close();
-      return token;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const holder = Number((await readFile(RENDER_LOCK, "utf8").catch(() => "")).split(":")[0]);
-      // Boş dosya: sahibi henüz yazmadı, kısa beklenir; uzun süre boş kaldıysa sahibi yazamadan öldü.
-      empty = holder ? 0 : empty + 1;
-      if ((holder && !alive(holder)) || empty > 50) {
-        empty = 0;
-        await rm(RENDER_LOCK, { force: true });
-        continue;
-      }
-      if (holder && skipIfBusy) return undefined;
-      if (!waiting && holder) onWait?.(holder);
-      waiting ||= Boolean(holder);
-      await new Promise((r) => setTimeout(r, holder ? LOCK_POLL_MS : 200));
-    }
-  }
-}
-
-async function releaseRenderLock(token: string): Promise<void> {
-  if ((await readFile(RENDER_LOCK, "utf8").catch(() => "")) === token) await rm(RENDER_LOCK, { force: true });
 }
 
 /** Timeline'ı yerelde MP4'e render eder (Remotion; ≤3 kişilik ekipte lisans ücretsiz). Geçici hatada bir kez yeniden dener. */

@@ -22,6 +22,7 @@ export interface McpJobRunner {
     label: string,
     args: string[],
     busyState?: { heartbeatAt?: string; fileStatus: string },
+    prepare?: () => Promise<unknown>,
   ): Promise<McpJobStartResult>;
   get(episodeId: string): CliJobView | undefined;
   isBusy(episodeId: string, state: { heartbeatAt?: string }, fileStatus: string): Promise<boolean>;
@@ -43,8 +44,10 @@ export interface CreateJobRunnerOptions {
  */
 export function createJobRunner(options: CreateJobRunnerOptions): McpJobRunner {
   const jobs = new Map<string, CliJob>();
+  // Denetimi süren, süreci henüz açılmamış başlatmalar: aynı bölüme ikinci süreç açılmasın.
+  const starting = new Set<string>();
 
-  const isBusy = async (episodeId: string, state: { heartbeatAt?: string }, fileStatus: string): Promise<boolean> =>
+  const check = async (episodeId: string, state: { heartbeatAt?: string }, fileStatus: string): Promise<boolean> =>
     checkEpisodeBusy({
       store: options.store,
       episodeId,
@@ -52,28 +55,35 @@ export function createJobRunner(options: CreateJobRunnerOptions): McpJobRunner {
       fileStatus,
       job: jobs.get(episodeId),
     });
+  const isBusy: McpJobRunner["isBusy"] = async (episodeId, state, fileStatus) =>
+    starting.has(episodeId) || check(episodeId, state, fileStatus);
 
   return {
-    async start(episodeId, label, args, busyState) {
-      const current = jobs.get(episodeId);
-      if (current?.status === "running") {
+    async start(episodeId, label, args, busyState, prepare) {
+      if (starting.has(episodeId) || jobs.get(episodeId)?.status === "running") {
         throw new LocalizedError(msg("api.busy"));
       }
-      if (busyState && await isBusy(episodeId, { heartbeatAt: busyState.heartbeatAt }, busyState.fileStatus)) {
-        throw new LocalizedError(msg("api.busy"));
+      // Hak ilk beklemeden önce ayrılır.
+      starting.add(episodeId);
+      try {
+        if (busyState && await check(episodeId, { heartbeatAt: busyState.heartbeatAt }, busyState.fileStatus)) {
+          throw new LocalizedError(msg("api.busy"));
+        }
+        await prepare?.();
+        const job = spawnCliJob({
+          rootDir: options.rootDir,
+          store: options.store,
+          episodeId,
+          label,
+          args,
+          dotenvLoadedKeys: options.dotenvLoadedKeys,
+          spawnImpl: options.spawnImpl,
+        });
+        jobs.set(episodeId, job);
+        return { jobId: job.jobId, episodeId, status: "running" };
+      } finally {
+        starting.delete(episodeId);
       }
-
-      const job = spawnCliJob({
-        rootDir: options.rootDir,
-        store: options.store,
-        episodeId,
-        label,
-        args,
-        dotenvLoadedKeys: options.dotenvLoadedKeys,
-        spawnImpl: options.spawnImpl,
-      });
-      jobs.set(episodeId, job);
-      return { jobId: job.jobId, episodeId, status: "running" };
     },
 
     get(episodeId) {
