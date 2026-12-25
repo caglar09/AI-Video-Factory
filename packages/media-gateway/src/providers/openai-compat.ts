@@ -16,6 +16,7 @@ import {
   openAiRequest,
   openAiRequestJson,
   resolveInstanceKey,
+  withoutFinalDot,
   type OpenAiCompatOptions,
 } from "@ys/core/openai-network";
 import { fromBase64 } from "../http.ts";
@@ -223,9 +224,28 @@ function resolveAudioMimeType(rawContentType: string | undefined, bytes: Uint8Ar
   return "audio/wav";
 }
 
+/** Süreç içinde `wav` biçimini reddedip `mp3` ile ses veren `<instanceId>:<baseUrl>:<model>` üçlüleri. */
+const mp3OnlyTts = new Set<string>();
+
+/** Test temizliği için süreç içi ses biçimi önbelleğini sıfırlar. */
+export function clearOpenAiTtsFormatCache(): void {
+  mp3OnlyTts.clear();
+}
+
+/** 400/422 nedeni açıkça istenen ses biçimini mi reddediyor? Yalnız bu durumda istek yinelenir: reddedilen istek ses üretmez. */
+function isAudioFormatRejection(err: unknown): boolean {
+  return (
+    err instanceof OpenAiHttpError &&
+    (err.status === 400 || err.status === 422) &&
+    /response[_ ]?format|(?:unsupported|invalid) (?:audio|output|response) format|\bwav\b.{0,48}(?:not supported|unsupported)|(?:not supported|unsupported).{0,48}\bwav\b/i.test(
+      err.reason ?? "",
+    )
+  );
+}
+
 /**
  * Genel OpenAI uyumlu seslendirme (`tts`) adaptörü: `POST /v1/audio/speech`.
- * `response_format: "wav"` ister, hem WAV hem MP3 yanıtlarını kabul eder; seslendirme aşaması düz sesi `detectSilences` + `alignWords` ile hizalar.
+ * `response_format: "wav"` ister; sunucu biçimi reddederse bir kez `mp3` ile yineler. Hem WAV hem MP3 yanıtlarını kabul eder; seslendirme aşaması düz sesi `detectSilences` + `alignWords` ile hizalar.
  */
 export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   readonly id: string;
@@ -275,25 +295,53 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     });
     const apiKey = resolveInstanceKey(this.instance.id, this.opts);
     const endpoint = `${openAiBaseRoot(this.instance.baseUrl)}/v1/audio/speech`;
-    const res = await openAiRequest(
-      endpoint,
-      {
-        method: "POST",
-        headers: openAiAuthHeaders(apiKey, { "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          model: this.model,
-          input: req.text,
-          ...(voice ? { voice } : {}),
-          response_format: "wav",
-        }),
-        signal: ctx.signal,
-      },
-      networkOpts,
-    ).catch((err: unknown) => {
-      // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
-      if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
+    const speak = (format: "wav" | "mp3") =>
+      openAiRequest(
+        endpoint,
+        {
+          method: "POST",
+          headers: openAiAuthHeaders(apiKey, { "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            model: this.model,
+            input: req.text,
+            ...(voice ? { voice } : {}),
+            response_format: format,
+          }),
+          signal: ctx.signal,
+        },
+        networkOpts,
+      );
+    const formatKey = `${this.instance.id}:${this.instance.baseUrl}:${this.model}`;
+    const request = async (): Promise<Response> => {
+      // Eşzamanlı sahneler: karar önbelleğe göre değil, bu çağrının gönderdiği biçime göre verilir.
+      if (mp3OnlyTts.has(formatKey)) {
+        return speak("mp3").catch((err: unknown) => {
+          if (isAudioFormatRejection(err)) mp3OnlyTts.delete(formatKey);
+          throw err;
+        });
+      }
+      try {
+        return await speak("wav");
+      } catch (rejected) {
+        if (!isAudioFormatRejection(rejected)) throw rejected;
+        ctx.signal?.throwIfAborted();
+        const res = await speak("mp3").catch((err: unknown) => {
+          // İki biçim de reddedildiyse ilk neden (desteklenen biçimleri söyleyen) gösterilir.
+          throw isAudioFormatRejection(err) ? rejected : err;
+        });
+        mp3OnlyTts.add(formatKey);
+        return res;
+      }
+    };
+    const res = await request().catch((err: unknown) => {
+      // Ses kimliği boşken sunucu biçim dışı bir nedenle 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
+      if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422) && !isAudioFormatRejection(err)) {
         throw new LocalizedError(
-          msg(req.voicePinned ? "gw.openai.chosenVoiceHint" : "gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.emptyHttp", { status: err.status }) }),
+          msg(req.voicePinned ? "gw.openai.chosenVoiceHint" : "gw.openai.ttsVoiceHint", {
+            status: err.status,
+            host: err.host,
+            reason: err.reason ? withoutFinalDot(err.reason) : msg("gw.emptyHttp", { status: err.status }),
+          }),
         );
       }
       throw err;
