@@ -38,7 +38,7 @@ beforeEach(() => {
     const body = JSON.parse(String(init.body)) as (typeof posted)[number];
     posted.push(body);
     if (body.id === "lora") return new Response("", { status: 404 });
-    return Response.json({ weight: 700, files: { latin: `library/fonts/${body.id}/latin.woff`, "latin-ext": `library/fonts/${body.id}/latin-ext.woff` } });
+    return Response.json({ weight: body.role === "body" && body.look === "plain" ? 600 : 700, files: { latin: `library/fonts/${body.id}/latin.woff`, "latin-ext": `library/fonts/${body.id}/latin-ext.woff` } });
   }));
 });
 afterEach(() => {

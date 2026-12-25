@@ -29,9 +29,10 @@ export function loadCatalogue(): Promise<CatalogueItem[]> {
   return catalogue;
 }
 
-const previews = new Map<string, Promise<string>>();
-/** Önizleme yüzünü bizim sunucudan yükler; dönen değer CSS `font-family` adıdır. */
-export function loadPreview(id: string, role: Slot, look: "plain" | "bold", lang: string): Promise<string> {
+interface Preview { family: string; weight: number }
+const previews = new Map<string, Promise<Preview>>();
+/** Önizleme yüzünü bizim sunucudan yükler; dönen CSS adı ve ağırlık videonun kullanacağı dosyanındır. */
+export function loadPreview(id: string, role: Slot, look: "plain" | "bold", lang: string): Promise<Preview> {
   const key = `${id}/${role}/${look}/${lang}`;
   let task = previews.get(key);
   if (!task) {
@@ -44,7 +45,7 @@ export function loadPreview(id: string, role: Slot, look: "plain" | "bold", lang
         document.fonts.add(await new FontFace(family, `url(${JSON.stringify(`/api/assets/${file}`)})`, { weight: String(weight) }).load());
         return `'${family}'`;
       }));
-      return families.join(", ");
+      return { family: families.join(", "), weight };
     })();
     previews.set(key, task);
     task.catch(() => previews.delete(key));
@@ -62,12 +63,12 @@ export function forgetFonts(): void {
 function Ornek({ font, role, look, lang }: { font: CatalogueItem; role: Slot; look: "plain" | "bold"; lang: string }) {
   const { t } = useI18n();
   const box = useRef<HTMLSpanElement>(null);
-  const [face, setFace] = useState<{ family?: string; failed?: boolean }>({});
+  const [face, setFace] = useState<Partial<Preview> & { failed?: boolean }>({});
   useEffect(() => {
     setFace({});
     let live = true;
     const load = () => loadPreview(font.id, role, look, lang).then(
-      (family) => { if (live) setFace({ family }); },
+      (preview) => { if (live) setFace(preview); },
       () => { if (live) setFace({ failed: true }); },
     );
     const watcher = new IntersectionObserver((entries) => {
@@ -79,7 +80,7 @@ function Ornek({ font, role, look, lang }: { font: CatalogueItem; role: Slot; lo
     return () => { live = false; watcher.disconnect(); };
   }, [font.id, role, look, lang]);
   return (
-    <span ref={box} data-part="yazi-ornegi" className={`block min-h-8 text-[20px]/[32px] [overflow-wrap:anywhere] ${face.family ? "" : "text-kit-soft"}`} style={face.family ? { fontFamily: face.family, fontWeight: look === "bold" || role === "heading" ? 700 : 600 } : undefined}>
+    <span ref={box} data-part="yazi-ornegi" className={`block min-h-8 text-[20px]/[32px] [overflow-wrap:anywhere] ${face.family ? "" : "text-kit-soft"}`} style={face.family ? { fontFamily: face.family, fontWeight: face.weight } : undefined}>
       {face.failed ? <span className="text-kit-small">{t("fonts.unavailable")}</span> : FONT_SENTENCE}
     </span>
   );
