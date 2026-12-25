@@ -1,4 +1,4 @@
-import { VERTICAL_SAFE, type DialogueLayout } from "@ys/core";
+import { VERTICAL_SAFE, keepShotLayers, namesMatch, type DialogueLayout, type Timeline, type VectorShot } from "@ys/core";
 
 export interface DialogueBox { x: number; y: number; w: number; h: number }
 export interface DialogueRegions { safe: DialogueBox; panels: DialogueBox[]; free?: DialogueBox }
@@ -27,4 +27,24 @@ export function dialogueRegions(layout: DialogueLayout, width: number, height: n
     return { safe, free: { ...safe, w }, panels: [{ ...safe, x: safe.x + w, w: safe.w - w }] };
   }
   return { safe, panels: [safe] };
+}
+
+/** Bölünmüş ekrandaki iki bağımsız sahne; kalan katmanların başvuruları yeniden eşlenir. */
+export function splitPanelSpecs(spec: VectorShot, assets: Timeline["vectorAssets"]): { spec: VectorShot; indices: number[]; person: string }[] {
+  const people = spec.layers.flatMap((layer, i) => assets[layer.asset]?.kind === "character" ? [i] : []);
+  if (people.length !== 2) return [];
+  return people.map((person) => {
+    const keep = spec.layers.map((layer, i) => {
+      if (assets[layer.asset]?.kind === "character") return i === person;
+      return layer.heldBy === undefined || assets[spec.layers[layer.heldBy]?.asset ?? ""]?.kind !== "character" || layer.heldBy === person;
+    });
+    const indices = keep.flatMap((yes, i) => yes ? [i] : []);
+    const texts = spec.texts.filter((text) => {
+      if (text.style !== "label") return person === people[0];
+      const named = people.find((i) => namesMatch(assets[spec.layers[i]!.asset]?.meta?.check?.name ?? "", text.text));
+      const nearest = [...people].sort((a, b) => Math.abs(spec.layers[a]!.x - text.x) - Math.abs(spec.layers[b]!.x - text.x))[0];
+      return (named ?? nearest) === person;
+    });
+    return { spec: { ...keepShotLayers(spec, keep), texts, dialogueLayout: "close" }, indices, person: spec.layers[person]!.asset };
+  });
 }

@@ -2721,7 +2721,7 @@ export class EpisodePipeline {
   private async narratedActions(state: EpisodeState): Promise<void> {
     try {
       const timeline = buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes"));
-      const lint = (v: (typeof timeline.visuals)[number]) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps });
+      const lint = (v: (typeof timeline.visuals)[number]) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps, width: timeline.width, height: timeline.height });
       let n = 0;
       for (const v of timeline.visuals.filter((x) => x.vector)) {
         const shot = state.shots!.find((s) => s.id === v.shotId)!;
@@ -2810,7 +2810,7 @@ export class EpisodePipeline {
   private async lintRevise(state: EpisodeState): Promise<void> {
     const check = async () => {
       const timeline = withSets(buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes")), state);
-      return { shots: timeline.visuals.length, issues: timeline.visuals.flatMap((v) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps })) };
+      return { shots: timeline.visuals.length, issues: timeline.visuals.flatMap((v) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps, width: timeline.width, height: timeline.height })) };
     };
     try {
       const first = await check();

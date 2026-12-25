@@ -4,6 +4,7 @@ import { FAST_GESTURES } from "./motion.ts";
 import { coverIn, gridFor, screenFor } from "./screen.ts";
 import type { StagingCode } from "./staging.ts";
 import { cameraPoint, faceBox, shotFrame, shotModel, textBoxOf, type Motion, type ShotFrame, type ShotModel } from "./Vector.tsx";
+import { dialogueRegions, splitPanelSpecs } from "./dialogue-regions.ts";
 
 /**
  * Çekim denetimi (3 Kas, kullanıcı: "SVG ve animasyonda sıfır hata, anlamsız hata olmasın; gerekirse sahneyi yeniden
@@ -116,13 +117,25 @@ function drawingCover(m: ShotModel, f: ShotFrame, pl: PlacedLayer): ((r: Box) =>
 }
 
 /** Bir çekimin bütün nesnel hataları (her tür ve katman için bir kez, ilk görüldüğü kareyle). */
-export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number } = {}): LintIssue[] {
+export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number; width?: number; height?: number; panel?: boolean } = {}): LintIssue[] {
   if (!visual.vector) return [];
   const fps = o.fps ?? 30;
   const step = o.step ?? LINT.step;
+  const width = visual.vector.dialogueLayout ? (o.width ?? 1920) : 1920;
+  const height = visual.vector.dialogueLayout ? (o.height ?? 1080) : 1080;
+  if (visual.vector.dialogueLayout === "split" && !o.panel) {
+    const panels = splitPanelSpecs(visualVector(visual, assets, fps)!, assets);
+    if (panels.length === 2) {
+      const boxes = dialogueRegions("split", width, height).panels;
+      return panels.flatMap((panel, i) => lintShot({ ...visual, vector: panel.spec, enter: false }, assets,
+        { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: true }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
+    }
+  }
   const dur = visual.durationInFrames / fps;
-  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", 1920, 1080, Boolean(visual.overlay), dur, visual.dressing);
+  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, Boolean(o.panel));
   const { spec, safe, placed } = model;
+  const safeArea = model.dialogueRegions?.safe;
+  const screen = safeArea ? { x: (safeArea.x - (width - 1920 * model.fit) / 2) / model.fit, y: (safeArea.y - (height - 1080 * model.fit) / 2) / model.fit, w: safeArea.w / model.fit, h: safeArea.h / model.fit } : SCREEN;
   const shotId = visual.shotId;
   const issues = new Map<string, LintIssue>();
   const add = (code: LintCode, detail: string, replan: boolean, layer?: number, frame?: number) => {
@@ -132,7 +145,7 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
   const person = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]?.kind === "character";
   const people = placed.filter(person);
   const anims = (pl: PlacedLayer) => spec.layers[pl.index]!.anims;
-  const at = (frame: number) => shotFrame(model, { shotId, frame, fps, durationInFrames: visual.durationInFrames, width: 1920, height: 1080, insets: true, overlay: Boolean(visual.overlay) });
+  const at = (frame: number) => shotFrame(model, { shotId, frame, fps, durationInFrames: visual.durationInFrames, width, height, insets: true, overlay: Boolean(visual.overlay) });
 
   // --- sahneleme: kodun düzelttiği ya da düşürdüğü jestler (staging.ts).
   for (const p of model.problems) add(p.code, p.detail, p.replan, p.layer);
@@ -174,11 +187,12 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
             x: pl.x + tr.x,
             z: pl.z,
             width: pl.width,
-            ...(person(pl) ? { face: faceBox(model, f.motions, f.k, pl) } : {}),
+            ...(person(pl) ? { face: faceBox(model, f.motions, f.k, pl, Boolean(safeArea)) } : {}),
             ...(cover ? { cover } : {}),
           };
         }),
-        texts: f.texts.map((tx) => ({ text: tx.text.text, box: textBoxOf(tx) })),
+        texts: [...f.texts.map((tx) => ({ text: tx.text.text, box: textBoxOf(tx) })), ...(safeArea ? f.bubbles.map((b) => ({ text: "bubble", box: b.box })) : [])],
+        ...(safeArea ? { screen } : {}),
       },
       (code, detail, layer) => {
         if (code !== "face_cut") return add(code, detail, true, layer, frame);
@@ -210,14 +224,15 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
   // Boş kadraj: ortadaki karede görünen (saydam olmayan) içerik. Harita tuvalin tamamıdır; katmansız çekim (yalnız mekân)
   // bilerek boştur.
   const mid = at(Math.floor(visual.durationInFrames / 2));
-  const content = placed.reduce((s, pl) => s + (mid.motions.get(pl.index)!.tr.opacity < 0.5 ? 0 : overlap(screenBox(model, mid, pl, person(pl)), SCREEN)), 0);
+  const content = placed.reduce((s, pl) => s + (mid.motions.get(pl.index)!.tr.opacity < 0.5 ? 0 : overlap(screenBox(model, mid, pl, person(pl)), screen)), 0);
   // Figüranlar (crowd.tsx) kadrajı doldurur: kalabalıklı çekim boş değildir.
-  if (placed.length && !model.bg?.meta.exact && !model.crowd?.figures.length && content / area(SCREEN) < LINT.emptyBelow) add("empty_frame", `visible content covers ${Math.round((100 * content) / area(SCREEN))}% of the frame`, true);
+  if (placed.length && !model.bg?.meta.exact && !model.crowd?.figures.length && content / area(screen) < LINT.emptyBelow) add("empty_frame", `visible content covers ${Math.round((100 * content) / area(screen))}% of the frame`, true);
   return [...issues.values()];
 }
 
 /** Bir karenin denetlenecek görünümü: katmanlar çizim sırasıyla (sonra gelen önde), ekran kutuları, yazılar. */
 export interface FrameView {
+  screen?: Box;
   layers: {
     index: number;
     person: boolean;
@@ -240,17 +255,18 @@ export interface FrameView {
 
 /** Bir karenin kural denetimi (saf): yarım yüz, örtülen yüz, yüzdeki yazı, iç içe yürüme. */
 export function frameIssues(v: FrameView, add: (code: LintCode, detail: string, layer: number) => void): void {
+  const screen = v.screen ?? SCREEN;
   v.layers.forEach((l, order) => {
     if (!l.face) return;
     const a = area(l.face);
     if (a <= 0) return;
     // Yarım kalan yüz (kadraja giren/çıkan hariç).
-    const visible = overlap(l.face, SCREEN) / a;
-    if (!l.moving && visible > LINT.faceVisible[0] && visible < LINT.faceVisible[1]) add("face_cut", `only ${Math.round(visible * 100)}% of the face is in frame`, l.index);
+    const visible = overlap(l.face, screen) / a;
+    if (!l.moving && (v.screen ? l.opacity >= 0.5 : visible > LINT.faceVisible[0]) && visible < LINT.faceVisible[1]) add("face_cut", `only ${Math.round(visible * 100)}% of the face is in frame`, l.index);
     // Örtülme ve yazı yalnız ekranda görünen yüzde ve görünen katmanlarla (sahneye kayan ya da beliren katman kadraj
     // dışında üst üste durabilir). Önünden geçen ya da önünden geçilen kişi bir an örtülür: olağan.
     if (visible <= LINT.faceVisible[0] || l.opacity < 0.5) return;
-    const shown = clip(l.face, SCREEN);
+    const shown = clip(l.face, screen);
     const sa = area(shown);
     for (const q of v.layers.slice(order + 1)) {
       if (q.opacity < 0.5 || l.moving || q.moving) continue;
@@ -268,7 +284,7 @@ export function frameIssues(v: FrameView, add: (code: LintCode, detail: string, 
     for (let j = i + 1; j < people.length; j++) {
       const a = people[i]!;
       const b = people[j]!;
-      if (Math.abs(a.z - b.z) >= 10 || (!a.moving && !b.moving) || (!overlap(a.box, SCREEN) && !overlap(b.box, SCREEN))) continue;
+      if (Math.abs(a.z - b.z) >= 10 || (!a.moving && !b.moving) || (!overlap(a.box, screen) && !overlap(b.box, screen))) continue;
       if (Math.abs(a.x - b.x) < (a.width + b.width) * LINT.through) add("walk_through", `walks through layer ${b.index}`, a.index);
     }
 }

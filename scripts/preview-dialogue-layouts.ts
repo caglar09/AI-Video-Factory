@@ -33,7 +33,8 @@ for (const vertical of [true, false]) {
     width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, vertical, durationInFrames: duration * chosen.length,
     palette: ["#20243f", "#513b68", "#238c87", "#df8557", "#f4c76a", "#f4e7ce"], lineStyle: "outline", texture: "none", vectorAssets: assets,
     visuals: chosen.map((entry, i) => ({ shotId: `s${i + 1}-sh1`, kind: "motion_graphic", assetUrl: "", fromFrame: i * duration, durationInFrames: duration,
-      vector: core.VectorShot.parse({ dialogueLayout: entry.kind, background: "room", layers: entry.members.map((asset, j) => ({ asset, x: 760 + j * 220, depth: 0.3, anims: [{ type: "talk" }] })) }) })),
+      vector: core.VectorShot.parse({ dialogueLayout: entry.kind, background: "room", layers: entry.members.map((asset, j) => ({ asset, x: 760 + j * 220, depth: 0.3, anims: [{ type: "talk" }], ...(["close", "split"].includes(entry.name) && j === 0 ? { say: { text: "Merhaba", start: 0, end: 1 } } : {}) })),
+        texts: ["close", "split"].includes(entry.name) ? [{ text: "Konuşan", style: "label", x: 760, y: 300 }] : [] }) })),
     audio: [], captions: chosen.map((_, i) => ({ text: "Birlikte çözeriz.", startMs: i * 5000, endMs: i * 5000 + 4900 })),
     speech: chosen.flatMap((_, i) => [{ text: "Birlikte", startMs: i * 5000, endMs: i * 5000 + 2400, speaker: "a" }, { text: "çözeriz", startMs: i * 5000 + 2500, endMs: i * 5000 + 4900, speaker: "b" }]),
   });

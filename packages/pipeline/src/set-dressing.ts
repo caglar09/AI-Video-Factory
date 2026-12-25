@@ -15,5 +15,5 @@ export function setsOf(state: EpisodeState): Record<string, string[]> {
  */
 export function withSets(timeline: Timeline, state: EpisodeState): Timeline {
   if (state.input.setDressing === false || !state.sets) return timeline;
-  return { ...timeline, visuals: dressVisuals(timeline.visuals, timeline.vectorAssets, setsOf(state), timeline.fps) };
+  return { ...timeline, visuals: dressVisuals(timeline.visuals, timeline.vectorAssets, setsOf(state), timeline.fps, { width: timeline.width, height: timeline.height }) };
 }
