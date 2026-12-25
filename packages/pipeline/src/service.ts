@@ -489,11 +489,11 @@ export async function createNormalEpisode(
   const projectId = await resolveProjectId(deps.store, body.projectId);
   const defaults = await inheritedDefaults(deps, projectId, body.series);
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
-  const dialogue =
-    body.dialogue === undefined
-      ? undefined
-      : await readDialogue(body.dialogue, { store: deps.store, lang, providers: typeof deps.providers === "function" ? deps.providers() : deps.providers });
-  if (dialogue) body = dialogueBody(body, dialogue);
+  let dialogue: Awaited<ReturnType<typeof readDialogue>> | undefined;
+  if (body.dialogue !== undefined) {
+    dialogue = await readDialogue(body.dialogue, { store: deps.store, lang, providers: typeof deps.providers === "function" ? deps.providers() : deps.providers });
+    body = dialogueBody(body, dialogue);
+  }
   const askedLook = VideoLook.optional().safeParse(body.look);
   if (!askedLook.success) throw new LocalizedError(msg("api.video.look"));
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);

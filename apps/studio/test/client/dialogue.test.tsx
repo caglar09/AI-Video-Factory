@@ -61,6 +61,17 @@ describe("diyaloglu videoda senaryo durağı", () => {
     expect(document.querySelector('[data-part="not-alani"]')).toBeNull();
   });
 
+  it("replikte seçilen kelime için okunuş düzeltmesi önerilir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ lang: "tr", revision: 1, overrides: {}, shared: [], lines: { s1: [] }, outdated: [] })));
+    renderIn(<ScriptStop data={make()} busy={false} act={vi.fn(async () => true)} />);
+    await act(async () => {});
+    expect(screen.queryByRole("button", { name: tr("video-stops.reads.fix") })).toBeNull();
+    const line = box(1, "Bo");
+    line.setSelectionRange(0, 5);
+    await act(async () => void fireEvent.select(line));
+    expect(screen.getByRole("button", { name: tr("video-stops.reads.fix") })).toBeTruthy();
+  });
+
   it("bir replik tek başına kaydedilir; kaydedilmemiş replikler onaydan önce kaydedilir ve özet ilerler", async () => {
     const send = vi.fn<Send>(async (action, onBody) => {
       if (action.type === "edit-line") onBody?.({ seen: `ozet-${action.lineId}` });

@@ -33,7 +33,7 @@ const EXTENSIONS: Record<string, string> = { "audio/mpeg": "mp3", "audio/wav": "
 /** Sahnenin elindeki ses bu repliklere, konuşanlara ve seslere ait mi. */
 export function dialogueOutdated(state: EpisodeState, scene: ScriptScene, previous: SceneVoice | undefined, terms: Terms, language: Language): boolean {
   if (outdatedVoice(scene.narration, previous, terms, language)) return true;
-  const key = (id: string, speaker: string, text: string, voice: { providerId: string; voiceId?: string } | undefined) => [id, speaker, text, voice?.providerId ?? "", voice?.voiceId ?? ""];
+  const key = (id: string, speaker: string, text: string, voice: { providerId: string; voiceId?: string } | undefined) => [id, speaker, text, voice?.providerId, voice?.voiceId];
   const now = scene.lines!.map((l) => key(l.id, l.speaker, l.text, speakerOf(state, l.speaker)?.voice));
   return JSON.stringify(now) !== JSON.stringify(previous!.lines?.map((l) => key(l.id, l.speaker, l.text, l.voice)));
 }
