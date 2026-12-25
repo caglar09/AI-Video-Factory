@@ -1,6 +1,6 @@
 import type { FontChoice, ResolvedTypography } from "@ys/core/typography";
 import { createHash } from "node:crypto";
-import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
+import { DIALOGUE_LIMITS, LocalizedError, lookForMotion, msg, narrationOf, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
@@ -126,7 +126,7 @@ export async function releaseUploads(store: AssetStore, keys: string[]): Promise
   for (const key of keys) if (!waiting.has(key)) await store.delete(key);
 }
 
-export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `unknown/${id}/`, `episodes/${id}/`];
+export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/voice/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `unknown/${id}/`, `episodes/${id}/`];
 
 /**
  * Bölümü depodan siler (yarım kalmış ya da bitmiş); silinen dosya sayısını döner. Durum dosyası en son gider: yarıda
@@ -313,6 +313,8 @@ export function editNarration(state: EpisodeState, sceneId: string, narration: s
   if (state.approvals?.script) throw new LocalizedError(msg("err.action.scriptApproved"));
   const scene = state.script?.scenes.find((s) => s.id === sceneId);
   if (!scene) throw new LocalizedError(msg("err.action.noScene", { id: sceneId }));
+  // Replikli sahnede anlatım repliklerden türer: yalnız `editLine` değiştirir.
+  if (scene.lines) throw new LocalizedError(msg("err.dialogue.editLines"));
   if (typeof narration !== "string" || !narration.trim() || narration.length > 20_000) throw new LocalizedError(msg("err.edit.invalid"));
   const text = narration.trim();
   if (scene.narration === text) return;
@@ -323,6 +325,44 @@ export function editNarration(state: EpisodeState, sceneId: string, narration: s
   if (beat) beat.narration = text;
   // Eski ses yeni metni okumaz.
   delete state.voice?.[sceneId];
+  delete state.timeline;
+  delete state.lastError;
+  delete state.waitingFor;
+  reviewAgain(state);
+  invalidateFrom(state, "voice");
+}
+
+/**
+ * Onaydan önce bir repliğin metni, açıklaması ya da konuşanı düzenlenir. Sahnenin anlatımı repliklerinden yeniden
+ * kurulur (tek yazar burasıdır), böylece onay parmak izi ve ses bu metne bağlı kalır. Yalnız açıklama değişirse ses
+ * durur. Değişen replik dışındakiler yeniden üretilmez (ağ geçidi önbelleği).
+ */
+export function editLine(state: EpisodeState, sceneId: unknown, lineId: unknown, patch: { text?: unknown; note?: unknown; speaker?: unknown; before?: unknown }): void {
+  if (state.approvals?.script) throw new LocalizedError(msg("err.action.scriptApproved"));
+  const scene = state.script?.scenes.find((s) => s.id === sceneId);
+  const line = scene?.lines?.find((l) => l.id === lineId);
+  if (!scene || !line) throw new LocalizedError(msg("err.dialogue.noLine", { id: String(lineId) }));
+  // Ekrandaki metin bayatsa (başka sekme, CLI, MCP) üstüne yazılmaz.
+  if (patch.before !== undefined && patch.before !== line.text) throw new LocalizedError(msg("err.dialogue.lineChanged"));
+  const read = (value: unknown, max: number): string | undefined => {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || value.trim().length > max) throw new LocalizedError(msg("err.edit.invalid"));
+    return value.trim();
+  };
+  const text = read(patch.text, DIALOGUE_LIMITS.textMax);
+  if (text === "") throw new LocalizedError(msg("err.edit.invalid"));
+  const note = read(patch.note, DIALOGUE_LIMITS.noteMax);
+  const speaker = read(patch.speaker, DIALOGUE_LIMITS.nameMax);
+  if (speaker !== undefined && !state.input.dialogue?.speakers.some((s) => s.id === speaker)) throw new LocalizedError(msg("err.dialogue.noSpeaker", { id: speaker }));
+  if (note !== undefined) {
+    if (note) line.note = note;
+    else delete line.note;
+  }
+  if ((text === undefined || text === line.text) && (speaker === undefined || speaker === line.speaker)) return;
+  line.text = text ?? line.text;
+  line.speaker = speaker ?? line.speaker;
+  scene.narration = narrationOf(scene.lines!);
+  delete state.voice?.[scene.id];
   delete state.timeline;
   delete state.lastError;
   delete state.waitingFor;
@@ -378,6 +418,7 @@ export const plansShots = (input: EpisodeInput) => !input.footage && !input.moti
  */
 export function setScriptNote(state: EpisodeState, note: unknown): void {
   if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (state.input.dialogue) throw new LocalizedError(msg("err.dialogue.fixed"));
   if (!state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
   const text = typeof note === "string" ? note.trim().slice(0, SCRIPT_NOTE_MAX) : "";
   if (text) state.scriptNote = text;
@@ -401,6 +442,7 @@ export const langLocked = (state: Pick<EpisodeState, "approvals" | "done">): boo
  */
 export function setLang(state: EpisodeState, lang: unknown): boolean {
   if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (state.input.dialogue) throw new LocalizedError(msg("err.dialogue.fixed"));
   if (typeof lang !== "string" || !(VIDEO_PROJECT_LANGS as readonly string[]).includes(lang)) throw new LocalizedError(msg("err.action.badLang"));
   if (state.input.lang === lang) return false;
   if (langLocked(state)) throw new LocalizedError(msg("err.action.langLocked"));
@@ -593,6 +635,7 @@ export function replanShots(state: EpisodeState, shotIds: string[], note: string
  */
 export function changeVoice(state: EpisodeState, voiceId: string | undefined): void {
   if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
+  if (state.input.dialogue) throw new LocalizedError(msg("err.dialogue.speakerVoice"));
   state.input.voiceId = voiceId || undefined;
   delete state.input.voiceChoice;
   delete state.voice;
@@ -636,8 +679,32 @@ export const keepsPlan = (state: EpisodeState): boolean =>
  */
 export function setVoice(state: EpisodeState, next: VoiceSelection): boolean {
   if (!voiceChangeable(state.input)) throw new LocalizedError(msg("err.action.voiceNone"));
+  if (state.input.dialogue) throw new LocalizedError(msg("err.dialogue.speakerVoice"));
   if (sameVoice(state.input, next)) return false;
   writeVoice(state.input, next);
+  return revoice(state);
+}
+
+/** Diyalogda konuşanın sesini yazar; servis verilmelidir ("Otomatik" yoktur). Aynı sesse false. */
+function writeSpeakerVoice(input: EpisodeInput, speaker: unknown, { providerId, voiceId }: VoiceSelection): boolean {
+  if (!providerId || speaker === undefined) throw new LocalizedError(msg("err.dialogue.speakerVoice"));
+  const found = input.dialogue?.speakers.find((s) => s.id === speaker);
+  if (!found) throw new LocalizedError(msg("err.dialogue.noSpeaker", { id: String(speaker) }));
+  if (found.voice.providerId === providerId && found.voice.voiceId === voiceId) return false;
+  found.voice = { providerId, ...(voiceId ? { voiceId } : {}) };
+  return true;
+}
+
+/**
+ * Bir konuşanın sesini değiştirir (yalnız bu bölümde). `setVoice` gibi: yalnız o konuşanın replikleri yeniden üretilir,
+ * kalanlar önbellekten gelir.
+ */
+export function setSpeakerVoice(state: EpisodeState, speaker: unknown, next: VoiceSelection): boolean {
+  return writeSpeakerVoice(state.input, speaker, next) ? revoice(state) : false;
+}
+
+/** Ses seçimi değişti: sesi yeniden üretilecek biçimde açar; ses henüz yoksa false. */
+function revoice(state: EpisodeState): boolean {
   delete state.voiceProviderId;
   delete state.voiceSalt;
   delete state.lastError;
@@ -670,11 +737,12 @@ const PLANNED = [
  * "Videoyu yeni sesle kopyala" (K10): yeni bölüm; eski video durur. Çekim planı güncelse kareler ve çizimler kopyaya
  * geçer, yalnız ses ve zamanlar yeniden üretilir. Yalnız konudan yazılan videoda.
  */
-export function voiceCopy(source: EpisodeState, next: VoiceSelection): EpisodeState {
+export function voiceCopy(source: EpisodeState, next: VoiceSelection, speaker?: unknown): EpisodeState {
   const { input, done } = source;
   if (input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
   const copy = newEpisodeState(structuredClone(input));
-  writeVoice(copy.input, next);
+  if (input.dialogue) writeSpeakerVoice(copy.input, speaker, next);
+  else writeVoice(copy.input, next);
   const keep = keepsPlan(source);
   for (const key of keep ? [...COPIED, ...PLANNED] : COPIED) {
     if (source[key] !== undefined) Object.assign(copy, { [key]: structuredClone(source[key]) });

@@ -206,6 +206,15 @@ describe("yönetmen", () => {
     expect(vector.prompt).toContain(note);
   });
 
+  it("diyalog sahnesinde yönetmene replikler konuşanıyla verilir; tek anlatıcıda istem değişmez", async () => {
+    const scene = script.scenes[0]!;
+    const run = async (lines?: { from: number; to: number; name: string; asset?: string }[]) =>
+      (await capture((d) => vectorDirector({ scene, durationSec: 4, cast, props: {}, lang: "tr", ...(lines ? { lines } : {}) }, style, d))).prompt;
+    const prompt = await run([{ from: 0, to: 2, name: "Ada", asset: "c1" }, { from: 3, to: 3, name: "Anlatıcı" }]);
+    expect(prompt).toContain("- words 0-2: c1 (Ada)\n- words 3-3: Anlatıcı, off-screen");
+    expect(await run()).not.toContain("dialogue");
+  });
+
   it("yapımcının eklediği üyeler yalnız kendi sahnesinin bloğuna zorunlu yazılır", async () => {
     const { prompt } = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, required: [{ id: "u1", name: "Nadia", sceneId: "s2" }] }, d));
     expect(prompt).toContain('at least one shot of this scene must show each of them: u1 ("Nadia")');

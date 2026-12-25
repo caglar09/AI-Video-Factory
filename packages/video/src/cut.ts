@@ -142,7 +142,8 @@ function pageEnds(words: Timeline["captions"]): Set<number> {
   let first = 0;
   words.forEach((w, i) => {
     const next = words[i + 1];
-    if (next && !next.sceneStart && !endsSentence(w.text, next.text)) return;
+    // Konuşan değişince sayfa biter (diyalog); tek anlatıcıda ikisi de boştur.
+    if (next && !next.sceneStart && next.speaker === w.speaker && !endsSentence(w.text, next.text)) return;
     const pages = [first];
     for (let k = first + 1; k <= i; k++) if (words[k - 1]!.endMs - words[pages.at(-1)!]!.startMs > PAGE_MS) pages.push(k);
     if (pages.length > 1 && pages.at(-1) === i) {

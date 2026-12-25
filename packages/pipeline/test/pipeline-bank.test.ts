@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stylePackOf } from "@ys/core";
 import sharp from "sharp";
-import { AssetRejectedError, CHARACTER_BANK_ID, type EpisodeState } from "../src/index.ts";
+import { AssetRejectedError, CHARACTER_BANK_ID, listLibraryCharacters, type EpisodeState } from "../src/index.ts";
+import { listRejectedDrawings } from "../src/drawings.ts";
 import { callsOf, onAgent, refs, resetFakes } from "./pipeline-fakes.ts";
 import { CAST, CHARACTER_SVG, harness, makeState, SCRIPT, STYLE, voiceOf, vshot, type Harness } from "./pipeline-harness.ts";
 
@@ -36,6 +37,8 @@ function putCharacter(h: Harness, id: string, name: string, extra: object = {}) 
     identity: { name, description: `${name} look`, pack: "flat-explainer", artStyle: STYLE.artStyle, lineStyle: "outline", episodes: [], ...extra },
   });
 }
+
+const textOf = (h: Harness, key: string) => new TextDecoder().decode(h.store.map.get(key)!);
 
 const beforeCast = (input: object = {}, extra: Partial<EpisodeState> = {}) =>
   makeState(
@@ -321,3 +324,63 @@ describe("karakter bankası: örnek fotoğraflar, reddedilen çizim ve notla dü
     await expect(h.pipeline.fixBankDrawing(id)).resolves.toMatchObject({ character: { name: "Evliya" }, characterId: undefined });
   });
 });
+
+describe("karakter bankası: hazır çizimi içe alma", () => {
+  const base = { name: "Ada", description: "young host", pack: "office-comedy" };
+  const voices = { tr: { providerId: "openai:ses:model", voiceId: "abc" } };
+  const gate = (recognizable: number, defects: string[] = []) => {
+    onAgent("assetGuess", () => ({ guess: "a woman", confidence: 8 }));
+    onAgent("assetGate", () => ({ recognizable, fidelity: null, limbs: 9, defects }));
+  };
+  /** İskeletli, 400×800 tuvalli hazır çizim. */
+  const DRAWING = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 800">${["leg-l", "leg-r", "body", "arm-l", "arm-r", "head"].map((id) => `<g id="${id}"><rect x="10" y="10" width="20" height="20" fill="#333333"/></g>`).join("")}</svg>`;
+
+  it("yeniden çizmeden kapıdan geçirir; boy, oran, sesler ve banka kimliği yazılır; aynı dosya kapıyı yeniden çalıştırmaz", async () => {
+    const h = harness();
+    gate(9);
+    const added = await h.pipeline.importBankCharacter({ ...base, role: " sunucu ", svg: DRAWING, voices });
+    expect(added).toMatchObject({ name: "Ada", role: "sunucu", bank: true, pack: "office-comedy", voices });
+    expect(callsOf("vectorDesigner")).toEqual([]);
+    const meta = JSON.parse(textOf(h, `${added.key}.json`)) as Record<string, any>;
+    expect(meta).toMatchObject({ realHeight: 1.7, grounded: true, proportion: "bigHead", check: { passed: true, recognizable: 9, limbs: 9, attempts: 1 } });
+    expect(textOf(h, added.key)).toContain('id="arm-l"');
+    expect(h.logs.join("\n")).toContain("Ada: çizim bankaya alındı");
+
+    // İkinci alışta kapı çalışmaz; verilmeyen sesler ve bölüm geçmişi korunur.
+    h.store.putJsonSync(`${added.key}.json`, { ...meta, identity: { ...meta.identity, episodes: ["e1"], mascotOf: ["Seri"] } });
+    resetFakes();
+    const again = await h.pipeline.importBankCharacter({ ...base, name: "Ada K", svg: DRAWING, height: 1.2 });
+    expect(again).toMatchObject({ key: added.key, name: "Ada K", voices, episodes: ["e1"], mascotOf: ["Seri"] });
+    expect(callsOf("assetGate")).toEqual([]);
+    expect(JSON.parse(textOf(h, `${added.key}.json`))).toMatchObject({ realHeight: 1.2 });
+  });
+
+  it("başka paketin iskeletinde büyük baş oranı yazılmaz", async () => {
+    const h = harness();
+    gate(9);
+    const added = await h.pipeline.importBankCharacter({ ...base, pack: "flat-explainer", lineStyle: "ink", svg: DRAWING });
+    expect(JSON.parse(textOf(h, `${added.key}.json`))).not.toHaveProperty("proportion");
+    expect(added.lineStyle).toBe("ink");
+    expect(added.voices).toBeUndefined();
+  });
+
+  it("tuvali ya da iskeleti uymayan dosya ajan çağırmadan reddedilir", async () => {
+    const h = harness();
+    await expect(h.pipeline.importBankCharacter({ ...base, svg: DRAWING.replace("0 0 400 800", "0 0 300 800") })).rejects.toThrow("0 0 300 800");
+    await expect(h.pipeline.importBankCharacter({ ...base, svg: DRAWING.replace(' viewBox="0 0 400 800"', ' width="300" height="800"') })).rejects.toThrow("0 0 300 800");
+    await expect(h.pipeline.importBankCharacter({ ...base, svg: DRAWING.replace('id="leg-r"', 'id="x"') })).rejects.toThrow("iskelet parçası eksik: leg-r");
+    expect(callsOf("assetGate")).toEqual([]);
+  });
+
+  it("kapıdan geçemeyen çizim bankaya girmez, reddedilenlerde durur", async () => {
+    const h = harness();
+    gate(3, ["belirsiz"]);
+    await expect(h.pipeline.importBankCharacter({ ...base, svg: DRAWING, role: "sunucu" })).rejects.toThrow(/kalite kapısından geçemedi[\s\S]*belirsiz/);
+    expect(await listLibraryCharacters(h.store)).toEqual([]);
+    const [rejected] = await listRejectedDrawings(h.store);
+    expect(rejected).toMatchObject({ name: "Ada", role: "sunucu" });
+    gate(3);
+    await expect(h.pipeline.importBankCharacter({ ...base, svg: DRAWING })).rejects.toThrow("Kusurlar: -");
+  });
+});
+

@@ -86,7 +86,8 @@ export function AltyaziKelimeleri({ data, words: given, ms, pause, busy, act, fi
   const index = Math.min(held ?? Math.max(0, pages.findLastIndex((p) => p.startMs <= ms)), pages.length - 1);
   // Footage ve film yeniden okununca resim üretmez; kopya yalnız konudan yazılan videoda çıkarılır.
   const own = Boolean(input.footage || input.motion || input.youtube);
-  const canCopy = !own && Boolean(state.done.concept);
+  // Diyalogda ses konuşan başınadır: kopya tek sesle istenemez, okunuş yerinde yenilenir.
+  const canCopy = !own && !input.dialogue && Boolean(state.done.concept);
   const outdated = view.outdated.length;
 
   const run = async (work: () => Promise<void>) => {

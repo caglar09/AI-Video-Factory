@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { LibraryCharacter } from "@ys/pipeline";
 import { bankCommand } from "../src/bank.ts";
 
@@ -28,6 +31,7 @@ function setup() {
   const lines: string[] = [];
   const created: object[] = [];
   const pipeline = {
+    importBankCharacter: vi.fn(async (o: { name: string }) => ({ id: ID, name: o.name, key: `${DIR}${ID}.svg` }) as LibraryCharacter),
     fixBankDrawing: vi.fn(async () => ({ character: { id: ID, name: "Ada", key: `${DIR}${ID}.svg` } as LibraryCharacter, characterId: undefined as string | undefined })),
     createBankCharacter: vi.fn(async (o: { name: string }) => {
       created.push(o);
@@ -116,5 +120,58 @@ describe("bank komutu", () => {
     deps.pipeline.fixBankDrawing.mockResolvedValueOnce({ character: { id: ID, name: "Ada", key: `${DIR}${ID}.svg` } as LibraryCharacter, characterId: "c-1" });
     await bankCommand(deps, "fix", ID, {});
     expect(JSON.parse(new TextDecoder().decode(store.map.get("library/characters/c-1/character.json")!)).vector.bankKey).toBe(`${DIR}${ID}.svg`);
+  });
+
+  it("import: dosyayı okur, sesleri çizimden önce denetler; eksik ya da yanlış seçenek içe alma yapmaz", async () => {
+    const { deps, lines } = setup();
+    const dir = mkdtempSync(join(tmpdir(), "ys-bank-"));
+    const file = join(dir, "kisi.svg");
+    writeFileSync(file, "<svg/>");
+    const providers = [{ id: "openai:ses:model", capabilities: ["tts"], limits: {} }] as never;
+    const args = { name: " Kişi ", desc: " tarif ", pack: "office-comedy", line: "outline", height: "1.6", voiceService: "openai:ses:model", langVoice: ["tr=abc", "en=def"] };
+    await bankCommand({ ...deps, providers }, "import", file, args);
+    expect(deps.pipeline.importBankCharacter).toHaveBeenCalledWith({
+      name: "Kişi",
+      description: "tarif",
+      role: undefined,
+      pack: "office-comedy",
+      lineStyle: "outline",
+      svg: "<svg/>",
+      height: 1.6,
+      voices: { tr: { providerId: "openai:ses:model", voiceId: "abc" }, en: { providerId: "openai:ses:model", voiceId: "def" } },
+    });
+    expect(lines.at(-1)).toContain("Kişi bankaya eklendi");
+    // Sessiz karakter de alınır.
+    await bankCommand(deps, "import", file, { name: "K", desc: "d", pack: "office-comedy" });
+    expect(deps.pipeline.importBankCharacter).toHaveBeenLastCalledWith(expect.objectContaining({ voices: undefined, height: undefined, lineStyle: undefined }));
+    deps.pipeline.importBankCharacter.mockClear();
+    const run = (over: object, id: string | undefined = file) => bankCommand({ ...deps, providers }, "import", id, { ...args, ...over });
+    await expect(bankCommand(deps, "import", undefined, args)).rejects.toThrow("bank import");
+    await expect(run({ name: " " })).rejects.toThrow("bank import");
+    await expect(run({ height: "9" })).rejects.toThrow("--height");
+    await expect(run({ langVoice: undefined })).rejects.toThrow("--lang-voice");
+    await expect(run({ voiceService: undefined })).rejects.toThrow("--voice-service");
+    await expect(run({ langVoice: ["abc"] })).rejects.toThrow("--lang-voice");
+    await expect(run({ langVoice: ["tr="] })).rejects.toThrow("--lang-voice");
+    await expect(run({ voiceService: "yok:servis" })).rejects.toThrow();
+    await expect(bankCommand(deps, "import", file, args)).rejects.toThrow();
+    expect(deps.pipeline.importBankCharacter).not.toHaveBeenCalled();
+    rmSync(dir, { recursive: true });
+  });
+
+  it("voice: dildeki varsayılan sesi yazar ve kaldırır", async () => {
+    const { deps, lines } = setup();
+    const providers = [{ id: "openai:ses:model", capabilities: ["tts"], limits: {} }] as never;
+    await bankCommand({ ...deps, providers }, "voice", "abcdef12", { lang: "tr", voiceService: "openai:ses:model", voice: "abc" });
+    expect(lines.at(-1)).toBe("abcdef12  Ada: tr=openai:ses:model abc");
+    await bankCommand({ ...deps, providers }, "voice", ID, { lang: "en", voiceService: "openai:ses:model" });
+    expect(lines.at(-1)).toBe("abcdef12  Ada: tr=openai:ses:model abc, en=openai:ses:model");
+    await bankCommand(deps, "voice", ID, { lang: "tr", remove: true });
+    await bankCommand(deps, "voice", ID, { lang: "en", remove: true });
+    expect(lines.at(-1)).toBe("abcdef12  Ada: varsayılan ses yok");
+    await expect(bankCommand(deps, "voice", ID, { lang: "tr" })).rejects.toThrow("bank voice");
+    await expect(bankCommand(deps, "voice", undefined, { lang: "tr", remove: true })).rejects.toThrow("bank voice");
+    await expect(bankCommand(deps, "voice", ID, { lang: "tr", voiceService: "openai:ses:model" })).rejects.toThrow();
+    await expect(bankCommand(deps, "voice", "yok", { lang: "tr", remove: true })).rejects.toThrow();
   });
 });

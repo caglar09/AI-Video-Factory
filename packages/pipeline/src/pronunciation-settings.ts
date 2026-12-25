@@ -6,6 +6,7 @@ import { invalidateFrom, type EpisodeRepo } from "./actions.ts";
 import { episodeFingerprint } from "./editing.ts";
 import { acquireLock } from "./lock.ts";
 import { STAGES, type EpisodeState } from "./state.ts";
+import { spokenOf } from "./voice-choice.ts";
 
 const BOOK_KEY = "settings/pronunciations.json";
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -54,7 +55,7 @@ export const pronunciationRulesFingerprint = (state: Parameters<typeof effective
 export function previewPronunciationImpact(state: EpisodeState, book: PronunciationBook) {
   const terms = pronunciationTerms(state, book), lang = pronunciationLanguage(state.input.lang);
   const scenes = (state.script?.scenes ?? []).map((scene) => {
-    const recorded = state.voice?.[scene.id], spoken = sayPlan(scene.narration, terms, lang).spoken;
+    const recorded = state.voice?.[scene.id], spoken = spokenOf(scene.narration, scene.lines, terms, lang);
     const previous = recorded?.spoken ?? recorded?.text;
     const status = !recorded ? "missing" as const : previous === undefined ? "unknown" as const : recorded.text !== undefined && recorded.text !== scene.narration || previous !== spoken ? "changed" as const : "current" as const;
     return { sceneId: scene.id, script: scene.narration, spoken, ...(previous !== undefined ? { recorded: previous } : {}), status };

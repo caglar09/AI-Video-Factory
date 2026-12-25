@@ -1,7 +1,9 @@
-import { LineStyle, LocalizedError, msg } from "@ys/core";
-import { identityOf, listLibraryCharacters, setMascot, UPLOAD_KEY, type EpisodePipeline } from "@ys/pipeline";
+import { LineStyle, LocalizedError, msg, VoicesByLang } from "@ys/core";
+import type { ProviderAdapter } from "@ys/media-gateway";
+import { identityOf, listLibraryCharacters, readVoiceChoice, setCharacterVoice, setMascot, UPLOAD_KEY, type EpisodePipeline } from "@ys/pipeline";
 import { CharacterRepository } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
+import { readFile } from "node:fs/promises";
 
 export interface BankArgs {
   name?: string;
@@ -18,11 +20,22 @@ export interface BankArgs {
   agentModels?: Record<string, string>;
   series?: string;
   remove?: boolean;
+  /** import: gerçek boy (m). */
+  height?: string;
+  /** import ve voice: varsayılan sesin servisi (`openai:<örnek>:<model>`, `elevenlabs:tts`…). */
+  voiceService?: string;
+  /** import: dil başına ses, `tr=<ses kimliği>` (yinelenebilir). */
+  langVoice?: string[];
+  /** voice: dil ve ses kimliği. */
+  lang?: string;
+  voice?: string;
 }
 
 export interface BankDeps {
-  pipeline: Pick<EpisodePipeline, "createBankCharacter" | "fixBankDrawing">;
+  pipeline: Pick<EpisodePipeline, "createBankCharacter" | "fixBankDrawing" | "importBankCharacter">;
   store: AssetStore;
+  /** Bağlı servisler: varsayılan ses bunlardan biri olmalı. */
+  providers?: readonly ProviderAdapter[];
   print: (line: string) => void;
 }
 
@@ -45,11 +58,30 @@ async function storedImages(store: AssetStore, json: string | undefined): Promis
   }));
 }
 
+/** Varsayılan sesler: servis bağlı olmalı; `tr=ID` biçimi. Verilmemişse undefined. */
+function readVoices(args: BankArgs, providers: readonly ProviderAdapter[]): VoicesByLang | undefined {
+  if (!args.voiceService && !args.langVoice?.length) return undefined;
+  if (!args.voiceService || !args.langVoice?.length) throw new Error("--voice-service ile en az bir --lang-voice <dil>=<ses kimliği> birlikte verilir");
+  const entries = args.langVoice.map((item) => {
+    const at = item.indexOf("=");
+    if (at < 1 || at === item.length - 1) throw new Error(`--lang-voice <dil>=<ses kimliği> biçiminde olmalı: ${item}`);
+    const { providerId, voiceId } = readVoiceChoice({ providerId: args.voiceService, voiceId: item.slice(at + 1) }, providers);
+    return [item.slice(0, at), { providerId: providerId!, voiceId: voiceId! }] as const;
+  });
+  return VoicesByLang.parse(Object.fromEntries(entries));
+}
+
+/** Kısa ya da tam kimlik; bulunamazsa olduğu gibi (sonraki adım "bankada yok" der). */
+const fullId = async (store: AssetStore, id: string) => (await listLibraryCharacters(store)).find((c) => c.id === id || c.id.startsWith(id))?.id ?? id;
+
 /**
  * Karakter bankası: kütüphanedeki onaylı karakterler (bölümlerde çizilenler + bankada çizilenler).
  *   bank [list]                                   listeler
  *   bank add --name --desc --pack [--line] [--role] [--reference]   Claude çizer, kapı denetler (~$0.15–0.35)
  *   bank fix <çizim> [--note "..."]                                  reddedilen çizimi notla yeniden çizer
+ *   bank import <dosya.svg> --name --desc --pack [--line] [--role] [--height] [--voice-service .. --lang-voice tr=..]
+ *                                                                    hazır iskeletli çizimi kalite kapısından geçirip alır
+ *   bank voice <kimlik> --lang tr --voice-service .. [--voice ..] | --remove   dildeki varsayılan sesi
  *   bank mascot <kimlik> --series "Seri" [--remove]                 serinin maskotu yapar/çıkarır
  */
 export async function bankCommand(deps: BankDeps, sub: string | undefined, id: string | undefined, args: BankArgs): Promise<void> {
@@ -83,6 +115,34 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
       });
       if (args.characterId) await new CharacterRepository(deps.store).linkVector(args.characterId, c.key);
       deps.print(`${c.id.slice(0, 8)}  ${c.name} bankaya eklendi`);
+      return;
+    }
+    case "import": {
+      if (!id || !args.name?.trim() || !args.desc?.trim() || !args.pack) throw new Error("Kullanım: bank import <dosya.svg> --name \"...\" --desc \"...\" --pack <paket> [--line ...] [--role \"...\"] [--height 1.7] [--voice-service <servis> --lang-voice tr=<kimlik>]");
+      const height = args.height === undefined ? undefined : Number(args.height);
+      if (height !== undefined && !(height > 0 && height <= 4)) throw new Error("--height metre olarak 0 ile 4 arasında olmalı");
+      // Sesler çizim denetlenmeden önce okunur: yazım hatası kapı harcamasından sonra çıkmasın.
+      const voices = readVoices(args, deps.providers ?? []);
+      const c = await deps.pipeline.importBankCharacter({
+        name: args.name.trim(),
+        description: args.desc.trim(),
+        role: args.role,
+        pack: args.pack,
+        lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
+        svg: await readFile(id, "utf8"),
+        height,
+        voices,
+      });
+      deps.print(`${c.id.slice(0, 8)}  ${c.name} bankaya eklendi`);
+      return;
+    }
+    case "voice": {
+      if (!id || !args.lang || (!args.remove && !args.voiceService)) throw new Error("Kullanım: bank voice <kimlik> --lang <dil> (--voice-service <servis> [--voice <ses kimliği>] | --remove)");
+      const voice = args.remove
+        ? undefined
+        : readVoiceChoice({ providerId: args.voiceService, voiceId: args.voice }, deps.providers ?? []);
+      const c = await setCharacterVoice(deps.store, await fullId(deps.store, id), args.lang, voice && { providerId: voice.providerId!, ...(voice.voiceId ? { voiceId: voice.voiceId } : {}) });
+      deps.print(`${c.id.slice(0, 8)}  ${c.name}: ${Object.entries(c.voices ?? {}).map(([lang, v]) => `${lang}=${v.providerId}${v.voiceId ? ` ${v.voiceId}` : ""}`).join(", ") || "varsayılan ses yok"}`);
       return;
     }
     case "fix": {

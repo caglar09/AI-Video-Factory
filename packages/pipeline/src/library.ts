@@ -1,4 +1,4 @@
-import { LineStyle, LocalizedError, msg, stylePackOf, VectorAssetMeta } from "@ys/core";
+import { LANG_KEY, LineStyle, LocalizedError, msg, stylePackOf, VectorAssetMeta, type VoicePick, type VoicesByLang } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { cleanSeries, sameSeries } from "./series.ts";
 import { lineStyleOf, motionModeOf, type EpisodeInput, type EpisodeState } from "./state.ts";
@@ -23,6 +23,8 @@ export interface LibraryCharacter {
   bank?: boolean;
   /** Maskotu olduğu seriler. */
   mascotOf: string[];
+  /** Dil başına varsayılan sesi (diyaloglu videoda). */
+  voices?: VoicesByLang;
   /** 3D figür önizlemesi (PNG anahtarı; 3D paketlerde). */
   figurePreview?: string;
 }
@@ -136,6 +138,20 @@ export async function setMascot(store: AssetStore, id: string, series: string, o
   const meta = VectorAssetMeta.parse(await getJson(store, `${c.key}.json`));
   const rest = meta.identity!.mascotOf.filter((s) => !sameSeries(s, name));
   await putJson(store, `${c.key}.json`, { ...meta, identity: { ...meta.identity!, mascotOf: on ? [...rest, name] : rest } });
+}
+
+/** Karakterin bir dildeki varsayılan sesini yazar (`voice` yoksa kaldırır). Var olan bölümler kendi kopyasını korur. */
+export async function setCharacterVoice(store: AssetStore, id: string, lang: string, voice: VoicePick | undefined): Promise<LibraryCharacter> {
+  // Geçersiz dil anahtarı kaydı okunmaz kılardı: yazmadan önce denetlenir.
+  if (!LANG_KEY.test(lang)) throw new LocalizedError(msg("err.dialogue.invalid", { what: "lang" }));
+  const c = (await listLibraryCharacters(store)).find((l) => l.id === id);
+  if (!c) throw new LocalizedError(msg("err.bank.notFound", { id }));
+  const meta = VectorAssetMeta.parse(await getJson(store, `${c.key}.json`));
+  const { [lang]: _old, ...rest } = meta.identity!.voices ?? {};
+  const voices = voice ? { ...rest, [lang]: voice } : rest;
+  const identity = { ...meta.identity!, voices: Object.keys(voices).length ? voices : undefined };
+  await putJson(store, `${c.key}.json`, { ...meta, identity });
+  return { ...c, voices: identity.voices };
 }
 
 /** Serinin maskotları (bölüm kadrosuna kendiliğinden eklenir). */

@@ -384,6 +384,8 @@ export interface VectorSceneInput {
   required?: { id: string; name: string }[];
   /** Bu sahnede kullanılabilecek hazır resimler; seçilen çekimi resim tam ekran doldurur. */
   sceneImages?: SceneImageBrief[];
+  /** Diyalog sahnesi: hangi kelimeleri ekranda kim söylüyor (`asset` yoksa görünmeyen anlatıcı). */
+  lines?: { from: number; to: number; name: string; asset?: string }[];
 }
 
 export const STAGING_RULES = `Staging (code does the physics — do not give pixel y or height for things on the floor):
@@ -411,6 +413,13 @@ export const STAGING_RULES = `Staging (code does the physics — do not give pix
  */
 export const WORLD_CAMERA_RULE =
   "- 3D SCENE: every shot is drawn in 3D and the camera always moves a little through the room. Set camera.move to the move that serves the shot: push_in on a key object or a face when a detail or a realisation matters, pull_out to reveal a place or a group after a detail, orbit_left/orbit_right around two people talking or around a machine worth seeing from more than one side, slide_left/slide_right alongside someone walking (their direction) or along a row of things, rise to open on a place, lower to settle on the people. The direction is the camera's own travel. push_in and pull_out follow your zoom: zoomTo above zoomFrom is a push. Vary the move between consecutive shots.";
+
+/** Diyalog sahnesinin replik listesi; tek anlatıcılı sahnede boş (istem değişmez). */
+function linesBlock(lines: VectorSceneInput["lines"]): string {
+  if (!lines) return "";
+  const list = lines.map((l) => `- words ${l.from}-${l.to}: ${l.asset ? `${l.asset} (${l.name})` : `${l.name}, off-screen`}`).join("\n");
+  return `\nThis scene is a dialogue, spoken line by line:\n${list}\nPut each line's speaker in the shots that cover it (never more than 3 characters in one shot) and cut between shots at line starts. Do not add "talk" animations: code moves only the current speaker's mouth and turns the others toward them.`;
+}
 
 /** Bir sahnenin tüm çekimlerini kısa vektör tarifleri olarak planlar. */
 export function vectorDirector(
@@ -469,7 +478,7 @@ ${assets}
 
 ## ${input.scene.id} (${input.durationSec.toFixed(1)} s, location: ${input.scene.location}, emotion: ${input.scene.emotion})
 Visual intent: ${input.scene.visualIntent || NO_INTENT}
-Narration: ${annotated}${requiredBlock(input.required)}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
+Narration: ${annotated}${linesBlock(input.lines)}${requiredBlock(input.required)}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
         // Düzeltme isteği kullanıcı isteminde: sistem talimatı sahneler arasında aynı kalsın (önek önbelleği bozulmasın).
         input.feedback
           ? `\n\nA reviewer looked at the rendered draft of this scene.${input.images?.length ? " The attached images are that draft, one frame per shot in order (shot 1 first): look at what is wrong in them." : ""} Fix these problems in your new plan:\n${input.feedback}`

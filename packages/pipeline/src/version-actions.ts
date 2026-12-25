@@ -28,6 +28,11 @@ function takeVoice(into: EpisodeState, from: EpisodeState): void {
   delete into.input.voiceId;
   if (from.input.voiceChoice) into.input.voiceChoice = structuredClone(from.input.voiceChoice);
   if (from.input.voiceId) into.input.voiceId = from.input.voiceId;
+  // Diyalog: konuşanlar aynı kalır, sesleri o sürümdekine döner.
+  for (const speaker of into.input.dialogue?.speakers ?? []) {
+    const old = from.input.dialogue?.speakers.find((s) => s.id === speaker.id);
+    if (old) speaker.voice = structuredClone(old.voice);
+  }
 }
 
 /** Eldeki çizimlerle yeni sese göre taslağı yeniden kurar (kurgu aşamasının yerel yolu). */

@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fontAsset, renderTypography, typographyPair, sideAssetId, type Timeline } from "@ys/core";
 import { captionPages, cutsOf } from "./cut.ts";
+import { speakersOf } from "./dialogue.ts";
 
 /**
  * Parça parça render önbelleği (4 Kas): yönetmen notuyla yeniden oluşturulan iki sahne için ya da %80'de çöken render'dan
@@ -68,6 +69,8 @@ export async function chunkKeys(timeline: Timeline, ranges: ChunkRange[], public
   const keys: string[] = [];
   const fontHashes: Record<string, string> = {};
   const typography = renderTypography(timeline.typography, timeline.fonts);
+  // Diyalogda bakış konuşan sayısına da bağlı (tek konuşan izleyiciye bakar); parça dışındaki replik de değiştirebilir.
+  const speakers = speakersOf(timeline.speech ?? []);
   if (typography) {
     for (const face of Object.values(typographyPair(typography))) {
       for (const subset of ["latin", "latin-ext"] as const) {
@@ -108,6 +111,7 @@ export async function chunkKeys(timeline: Timeline, ranges: ChunkRange[], public
           look: [timeline.palette, timeline.lineStyle ?? null, timeline.texture ?? null, timeline.typography ?? null],
           speech,
           pages: shown,
+          ...(speakers.length ? { speakers } : {}),
           ...(overlays.length ? { overlays } : {}),
           // Film sahnesi parçada sözü olmasa da bunlara göre yerleşir: altyazı payı (safeBox) ve sayı biçimi (dil).
           ...(motion ? { motion, captioned: timeline.captions.length > 0, lang: timeline.lang } : {}),

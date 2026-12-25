@@ -38,3 +38,19 @@ export function useNarration(id: string, act: Act) {
   const clear = () => setDrafts({});
   return { draftOf, setDraft, save, undo, clear };
 }
+
+/** Replik taslakları ve kaydı (diyaloglu video). Taslak, yazmaya başlanan metne bağlıdır. */
+export function useLineEdits(act: Act) {
+  const { t } = useI18n();
+  const [drafts, setDrafts] = useState<Record<string, { text: string; base: string }>>({});
+  const draftOf = (lineId: string, saved: string) => { const draft = drafts[lineId]; return draft?.base === saved ? draft.text : saved; };
+  const setDraft = useCallback((lineId: string, base: string, text: string) => setDrafts((previous) => ({ ...previous, [lineId]: { text, base } })), []);
+  // Sunucu `before` eşleşmezse reddeder. Dönen değer, `narration` kaydındaki gibi onaya verilecek özettir.
+  const save = useCallback(async (sceneId: string, lineId: string, base: string, text: string, seen?: string) => {
+    let next = seen;
+    if (text !== base && !(await act({ type: "edit-line", sceneId, lineId, text, before: base, ...(seen ? { seen } : {}) }, (body) => { if (typeof body.seen === "string") next = body.seen; }))) throw new Error(t("video-stops.script.saveFailed"));
+    setDrafts((previous) => { const kept = { ...previous }; delete kept[lineId]; return kept; });
+    return next;
+  }, [act, t]);
+  return { draftOf, setDraft, save };
+}

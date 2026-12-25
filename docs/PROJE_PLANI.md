@@ -714,6 +714,25 @@ nesneler referanslı SVG çizimlerimiz sahnede levha, ilk teslim uçtan uca dike
   kendi çiziminde, derinliğini kamera hareketi verir. Yazanın ön kolları dizüstü levhasının hemen önündeki ikinci
   levhada çizilir (2D'deki `keysOver` gibi). Aynı bölümün 14 çekimi yeni kodla çizildi, hepsi tek üslupta.
 
+### 16.5 Diyaloglu video (adım 1: replikler ve sesler, 25 Ara 2026)
+
+İçerik hazır gelir (karar D-0001): 1–4 konuşanın replikleri sırayla verilir, fabrika yalnız videoyu üretir. Hiçbir ajan
+metni yazmaz ya da değiştirmez. Biçim genel bloktur (D-0002): şema, ad ve metinlerde haber, gönderi ya da dile özgü bir
+şey yoktur; dil videonun sıradan ayarıdır.
+
+- **Kurgu:** `input.dialogue` = konuşanlar (ad, bankadaki karakter, sesin bölüme kopyalanmış hali) + sahnelerdeki
+  replikler (metin + yalnız yapımcıya görünen anlam notu). Karakteri olmayan konuşan görünmeyen anlatıcıdır.
+  Senaryodaki `lines[]` çalışma kopyasıdır; `narration` her zaman repliklerin birleşimidir ve tek yazıcısı `editLine`'dır.
+- **Ses:** replik başına bir TTS isteği, konuşanın sesiyle; seçilen ses başarısız olursa başka sese düşülmez. Değişmeyen
+  replik önbellekten gelir; sonucu bilinmeyen ücretli istek yalnız o repliği bekletir. Replikler sabit kazançla aynı
+  düzeye getirilip kısa duraklamayla birleştirilir; kelimeler konuşanı taşır. Sürüm kimliği konuşan başına sestir.
+- **Görüntü:** yalnız konuşanın ağzı oynar, ötekiler ona döner (tek konuşan izleyiciye bakar), altyazı sayfası
+  konuşan değişince biter. Repliği olmayan eski bölümlerin istekleri, önbelleği ve sürümleri değişmez.
+- **Karakter:** hazır iskeletli SVG `bank import` ile temizleyici ve normal kalite kapısından geçerek bankaya girer;
+  karakterin dil başına varsayılan sesi vardır (dil → ses). Videonun dilinde sesi yoksa istek reddedilir.
+- **Sıradaki adımlar:** dikey yerleşim ve kart/şerit/liste bileşenleri (2), seri kaydı ve ekranları (3), diyaloğu
+  yapay zekâyla yazma/düzeltme (4). Aynı sohbette 4'ten fazla konuşan ve aynı karede 4 kişi yok.
+
 ## 17. Pazar Haritası (Ekim 2026)
 
 Pazar her ay değişiyor. Son 6 ayda Sora kapandı, Kling 4.0, Seedance 2.5, Wan 3.0 ve Gemini Omni çıktı. Bu yüzden mimari **"model değil, yetenek"** üzerine kurulu. Aşağıdaki liste bugünkü durum. Model Scout ajanı (§16) bu listeyi canlı tutar.

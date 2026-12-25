@@ -4,6 +4,7 @@ import { carriedObjects, styleCraftOf, LocalizedError, msg, stylePackOf, type Ti
 import type { EpisodeState, PlannedShotState, SceneVoice } from "./state.ts";
 import { lineStyleOf } from "./state.ts";
 import { spokenTexts } from "./text-timing.ts";
+import { speakerAssets } from "./dialogue.ts";
 
 /** Sahneler arasında bırakılan nefes payı. */
 export const SCENE_GAP_MS = 400;
@@ -151,11 +152,14 @@ export function buildTimeline(
   const offsets = sceneOffsets(sceneIds, voice);
   const totalMs = shots.reduce((m, s) => Math.max(m, s.endMs), 0);
 
+  // Diyalog: kelimedeki konuşan kimliği ekrandaki varlığa çevrilir (ağız ve bakış bunu izler).
+  const onScreenAs = speakerAssets(state);
   const captions = sceneIds.flatMap((id) =>
     (voice[id]?.words ?? []).map((w, i) => ({
       text: w.text,
       // Okunuş yazılıştan farklıysa ağız şekilleri ve vurgu onu izler; altyazı yine yazılışı gösterir.
       ...(w.say ? { say: w.say } : {}),
+      ...(w.speaker ? { speaker: onScreenAs[w.speaker]! } : {}),
       startMs: w.startMs + offsets[id]!,
       endMs: w.endMs + offsets[id]!,
       ...(i === 0 ? { sceneStart: true } : {}),

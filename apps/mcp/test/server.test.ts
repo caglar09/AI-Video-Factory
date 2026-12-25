@@ -192,6 +192,38 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("episode_create takes a ready dialogue; a line and one speaker's voice can be changed", async () => {
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const made = await conn.client.callTool({
+        name: "episode_create",
+        arguments: {
+          topic: "Sohbet",
+          lang: "tr",
+          startRun: false,
+          dialogue: { speakers: [{ name: "Anlatıcı", voice: { providerId: "fake:tts", voiceId: "nova" } }], lines: [{ text: "Merhaba.", note: "selam" }] },
+        },
+      });
+      const { episodeId: id } = made.structuredContent as { episodeId: string };
+      const state = await repo.load(id);
+      expect(state.input.dialogue!.scenes[0]!.lines).toEqual([{ speaker: "sp1", text: "Merhaba.", note: "selam" }]);
+      await repo.save({ ...state, approvals: {}, script: { title: "Sohbet", scenes: [{ id: "s1", beatId: "b1", narration: "Merhaba.", lines: [{ id: "l1", speaker: "sp1", text: "Merhaba." }] }] } } as never);
+
+      const edited = await conn.client.callTool({ name: "episode_edit_narration", arguments: { episodeId: id, sceneId: "s1", lineId: "l1", narration: "Selam." } });
+      expect(edited.structuredContent).toMatchObject({ ok: true });
+      expect((await repo.load(id)).script!.scenes[0]!.narration).toBe("Selam.");
+      // Yalnız replikli senaryoda narration'sız düzenleme boş metin sayılır ve reddedilir.
+      const empty = await conn.client.callTool({ name: "episode_edit_narration", arguments: { episodeId: id, sceneId: "s1" } });
+      expect(empty.isError).toBe(true);
+
+      const set = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: id, speaker: "sp1", providerId: "fake:tts", voiceId: "ash" } });
+      expect(set.structuredContent).toMatchObject({ ok: true });
+      expect((await repo.load(id)).input.dialogue!.speakers[0]!.voice).toEqual({ providerId: "fake:tts", voiceId: "ash" });
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_discard_change goes back to the last working draft", async () => {
     const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", timeline: "t" };
     const script = { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] };

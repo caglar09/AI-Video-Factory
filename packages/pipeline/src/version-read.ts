@@ -28,6 +28,8 @@ export type VoiceStale = "text" | "pronunciation" | "plan";
 export interface VoiceRef {
   providerId?: string;
   voiceId?: string;
+  /** Diyalog: konuşan başına ses (o zaman tek servis ve ses adı yoktur). */
+  speakers?: { speaker: string; providerId: string; voiceId?: string }[];
 }
 
 export interface ReadyVoice extends VoiceRef {
@@ -56,7 +58,10 @@ export interface VersionsView {
 
 function voiceRef(id: string): VoiceRef | undefined {
   if (!id) return undefined;
-  const [providerId, voiceId] = JSON.parse(id) as [string, string];
+  const [providerId, voiceId] = JSON.parse(id) as [string, string | [string, string, string][]];
+  if (Array.isArray(voiceId)) {
+    return { speakers: voiceId.map(([speaker, provider, voice]) => ({ speaker, providerId: provider, ...(voice ? { voiceId: voice } : {}) })) };
+  }
   return { ...(providerId ? { providerId } : {}), ...(voiceId ? { voiceId } : {}) };
 }
 
@@ -77,6 +82,8 @@ function staleOf(state: EpisodeState, snapshot: EpisodeState, book: Book): Voice
   const terms = pronunciationTerms(state, book), language = pronunciationLanguage(state.input.lang);
   for (const scene of state.script?.scenes ?? []) {
     if (!scene.narration.trim()) continue;
+    // Diyalogda replik başka konuşana verildiyse metin aynı görünse de ses eskidir.
+    if (scene.lines && JSON.stringify(scene.lines.map((l) => [l.id, l.speaker])) !== JSON.stringify(snapshot.voice?.[scene.id]?.lines?.map((l) => [l.id, l.speaker]))) return "text";
     const why = outdatedVoice(scene.narration, snapshot.voice?.[scene.id], terms, language);
     if (why) return why;
   }

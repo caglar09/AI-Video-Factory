@@ -25,7 +25,8 @@ export interface VoiceView {
 
 /** Sunucudaki `voiceImpact` "none" ile aynı koşul: değiştirilecek ses yoksa bölüm hiç çizilmez. */
 export const offersVoice = ({ input }: Pick<EpisodeResponse["state"], "input">): boolean =>
-  !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false;
+  // Diyalogda ses konuşan başınadır: tek ses seçimi yoktur.
+  !input.dialogue && !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false;
 
 const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   save: "video-stops.voice.impact.save",

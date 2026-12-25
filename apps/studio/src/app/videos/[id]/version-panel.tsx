@@ -9,9 +9,10 @@ import { Pencere } from "../../../ui/kit/dialog";
 import { useI18n } from "../../locale-provider";
 import { offersVoice, VoiceChange } from "./voice-change";
 
-type Render = { id: string; kind: "main" | "short"; at: string; version?: number; voice?: { providerId?: string; voiceId?: string }; sec?: number };
-type Version = { n: number; at: string; current: boolean; pinned: boolean; rendered: boolean; voice?: { providerId?: string; voiceId?: string } };
-type Voice = { version: number; at: string; current: boolean; providerId?: string; voiceId?: string; stale?: "text" | "pronunciation" | "plan" };
+type VoiceRef = { providerId?: string; voiceId?: string; speakers?: { speaker: string; providerId: string; voiceId?: string }[] };
+type Render = { id: string; kind: "main" | "short"; at: string; version?: number; voice?: VoiceRef; sec?: number };
+type Version = { n: number; at: string; current: boolean; pinned: boolean; rendered: boolean; voice?: VoiceRef };
+type Voice = VoiceRef & { version: number; at: string; current: boolean; stale?: "text" | "pronunciation" | "plan" };
 type View = { renders: Render[]; versions: Version[]; voices: Voice[] };
 const TABS = ["voices", "versions", "videos"] as const;
 type Tab = typeof TABS[number];
@@ -53,6 +54,10 @@ export function VersionPanel({ data, busy, act, projectId, onWatch, onWatchVersi
   };
   const pinned = view?.versions.filter((item) => item.pinned).length ?? 0;
   const date = (value: string) => Number.isNaN(Date.parse(value)) ? value : fmt.date(value);
+  // Diyalog sesi konuşan konuşan yazılır: "Ada: ses".
+  const voiceName = (voice?: VoiceRef) => voice?.speakers
+    ? voice.speakers.map((one) => `${data.state.input.dialogue?.speakers.find((s) => s.id === one.speaker)?.name ?? one.speaker}: ${one.voiceId ?? one.providerId}`).join(", ")
+    : voice?.voiceId || voice?.providerId || "";
   return <Kart part="surumler">
     <div role="tablist" aria-label={t("video-stops.history.tabs")} className="flex gap-4 border-b border-kit-line">
       {TABS.map((name, index) => <button key={name} ref={(node) => { buttons.current[index] = node; }} type="button" role="tab" id={`${group}-${name}`} aria-controls={`${group}-panel`} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)} onKeyDown={(event) => move(event, index)} className={`kit-focus min-h-11 cursor-pointer border-b-2 ${tab === name ? "border-kit-accent font-semibold" : "border-transparent text-kit-soft"}`}>{t(`video-stops.history.${name}`)}</button>)}
@@ -62,19 +67,19 @@ export function VersionPanel({ data, busy, act, projectId, onWatch, onWatchVersi
         : !view ? <p role="status">{t("video-stops.history.loading")}</p>
         : tab === "videos" ? !view.renders.length ? <p>{t("video-stops.history.noVideos")}</p> : <ul className="flex flex-col gap-3">
           {view.renders.map((render) => <li key={render.id} className="flex flex-wrap items-center gap-2 border-b border-kit-line pb-3">
-            <div className="min-w-0 flex-1"><p className="font-semibold">{t(render.kind === "short" ? "video-stops.history.short" : "video-stops.history.video")}</p><p className="text-kit-small text-kit-soft">{[render.version ? t("video-stops.history.version", { n: render.version }) : "", render.voice?.voiceId ?? render.voice?.providerId ?? "", render.sec ? fmt.duration(render.sec) : "", date(render.at)].filter(Boolean).join(" · ")}</p></div>
+            <div className="min-w-0 flex-1"><p className="font-semibold">{t(render.kind === "short" ? "video-stops.history.short" : "video-stops.history.video")}</p><p className="text-kit-small text-kit-soft">{[render.version ? t("video-stops.history.version", { n: render.version }) : "", voiceName(render.voice), render.sec ? fmt.duration(render.sec) : "", date(render.at)].filter(Boolean).join(" · ")}</p></div>
             <Dugme size={40} onClick={() => onWatch(render.id)}>{t("video-stops.history.watch")}</Dugme>
             <a className={buttonClass("secondary", 40)} href={`/api/episodes/${id}/renders/${encodeURIComponent(render.id)}?download`} download>{t("video-stops.history.download")}</a>
           </li>)}
         </ul> : tab === "versions" ? !view.versions.length ? <p>{t("video-stops.history.noVersions")}</p> : <>
           <ul className="flex flex-col gap-3">{view.versions.map((version) => <li key={version.n} className="flex flex-wrap items-center gap-2 border-b border-kit-line pb-3">
-            <div className="min-w-0 basis-full"><p className="font-semibold">{t("video-stops.history.version", { n: version.n })}</p><p className="text-kit-small text-kit-soft">{[date(version.at), version.voice?.voiceId ?? version.voice?.providerId ?? "", version.rendered ? t("video-stops.history.hasVideo") : ""].filter(Boolean).join(" · ")}</p></div>
+            <div className="min-w-0 basis-full"><p className="font-semibold">{t("video-stops.history.version", { n: version.n })}</p><p className="text-kit-small text-kit-soft">{[date(version.at), voiceName(version.voice), version.rendered ? t("video-stops.history.hasVideo") : ""].filter(Boolean).join(" · ")}</p></div>
             {version.current ? <span>{t("video-stops.history.isCurrent")}</span> : <><Dugme size={40} onClick={() => onWatchVersion(version.n)}>{t("video-stops.history.look")}</Dugme><Dugme size={40} disabled={busy || working} onClick={() => setConfirm(version.n)}>{t("video-stops.history.restore")}</Dugme></>}
             <button type="button" aria-label={t(version.pinned ? "video-stops.history.unpinLabel" : "video-stops.history.pinLabel", { n: version.n })} aria-pressed={version.pinned} disabled={busy || working || (!version.pinned && pinned >= 3)} onClick={() => void change(version.pinned ? "unpin-version" : "pin-version", version.n)} className="kit-focus min-h-10 min-w-10 cursor-pointer rounded-lg border border-kit-line disabled:opacity-40">{version.pinned ? "★" : "☆"}</button>
           </li>)}</ul><p className="mt-2 text-kit-small text-kit-soft">{t("video-stops.history.pinHint")}</p>
         </> : <div className="flex flex-col gap-3">
           {!view.voices.length ? <p>{t("video-stops.history.noVoices")}</p> : <ul className="flex flex-col gap-3">{view.voices.map((voice) => <li key={voice.version} className="flex flex-wrap items-center gap-2 border-b border-kit-line pb-3">
-            <div className="min-w-0 basis-full"><p className="font-semibold break-words">{voice.voiceId || voice.providerId || t("video-stops.history.automatic")}</p><p className="text-kit-small text-kit-soft">{[voice.providerId, t("video-stops.history.version", { n: voice.version }), date(voice.at)].filter(Boolean).join(" · ")}</p>{voice.stale && <p className="text-kit-small text-kit-red">{t(`video-stops.history.stale.${voice.stale}`)}</p>}</div>
+            <div className="min-w-0 basis-full"><p className="font-semibold break-words">{voiceName(voice) || t("video-stops.history.automatic")}</p><p className="text-kit-small text-kit-soft">{[voice.providerId, t("video-stops.history.version", { n: voice.version }), date(voice.at)].filter(Boolean).join(" · ")}</p>{voice.stale && <p className="text-kit-small text-kit-red">{t(`video-stops.history.stale.${voice.stale}`)}</p>}</div>
             <Dugme size={40} onClick={() => onListenVoice(voice.version)}>{t("video-stops.history.listen")}</Dugme>
             {voice.current ? <span>{t("video-stops.history.voiceCurrent")}</span> : <Dugme size={40} disabled={busy || working || Boolean(voice.stale)} onClick={() => void change("use-voice", voice.version)}>{t("video-stops.history.useVoice")}</Dugme>}
           </li>)}</ul>}

@@ -228,6 +228,29 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 
 `--manual` olmadan CLI senaryoyu ve konsepti kendisi onaylar. Ancak barajın altında sahne kaldıkça render yine bekler.
 
+### Diyaloglu video
+
+Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. Replikler kelimesi kelimesine kullanılır; hiçbir ajan yazmaz ya da değiştirmez.
+
+- **Verdiğiniz:** konuşanlar (bankadaki bir karakter ya da görünmeyen anlatıcı), sırayla replikleri ve isterseniz sahneler ile replik başına size özel bir not (ne demek istediği; seslendirilmez, gösterilmez).
+- **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
+- **Videoda:** yalnız konuşanın ağzı oynar, ötekiler ona döner, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur.
+- **Giriş:** CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da açma formu henüz yok; Senaryo durağı replikleri gösterir ve düzenletir.
+
+```sh
+pnpm ys bank import ada.svg --name Ada --desc "..." --pack office-comedy --voice-service <servis> --lang-voice tr=<ses kimliği>
+pnpm ys episode new --dialogue diyalog.json --manual
+pnpm ys episode run <kimlik>
+```
+
+```json
+{ "topic": "Sabah sohbeti", "lang": "tr",
+  "speakers": [{ "name": "Ada", "character": "<banka kimliği>" }],
+  "lines": [{ "text": "Bunu gördün mü?" }] }
+```
+
+`bank import` hazır iskeletli bir SVG'yi (viewBox `0 0 400 800`) alır ve çizilen karakterlerle aynı temizleyici ile kalite kapısından geçirir. `pnpm ys episode voice <kimlik> <servis> --voice <ses kimliği> --speaker sp1` tek konuşanın sesini değiştirir.
+
 ### Kendi görüntünden Short
 
 Kendi videolarınızdan ve fotoğraflarınızdan kurgulanan dikey bir Short (1080×1920).
@@ -416,7 +439,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
   - `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
   - `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
-  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
+  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi). `dialogue` hazır repliklerden diyaloglu video açar.
   - `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -425,12 +448,12 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `seen` (`episode_show` yanıtındaki `gateDigests` içinden o kapının değeri) verilirse içerik değiştiğinde onay reddedilir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
-  - `episode_set_voice`: videonun sesini değiştirir (`episodeId`, `providerId`, `voiceId`; boş `providerId` Ayarlar'daki otomatik sıradır; `copy: true` ayrı kopya açar; isteğe bağlı `wait`).
+  - `episode_set_voice`: videonun sesini değiştirir (`episodeId`, `providerId`, `voiceId`; boş `providerId` Ayarlar'daki otomatik sıradır; `copy: true` ayrı kopya açar; isteğe bağlı `wait`; diyaloglu videoda `speaker`).
   - `episode_versions`, `episode_restore_version`, `episode_pin_version`, `episode_unpin_version`, `episode_use_voice`: sürümleri listeler, sürüme döner veya sabitler ya da TTS çağırmadan hazır sese geçer.
   - `episode_discard_change`: taslağa işlenmemiş değişiklikten vazgeçip son çalışan taslağa döner (`episodeId`).
   - `episode_redraw_cast`: kadro durağında yalnız bir kişiyi, yeri ya da eşyayı yeniden çizdirir (`castId`, isteğe bağlı `note`, `wait`).
   - `episode_add_cast`: konsept onayından önce eksik kişi, yer ya da eşya (`kind`, `name`, `description`) veya kayıtlı karakter (`kind: "character"`, `characterId` ya da `key`) ekler.
-  - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
+  - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`; diyaloglu videoda `speaker` ve `note` ile birlikte `lineId`).
   - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
   - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).
   - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`). Yazı tipi de buradan değişir (`fontChoice`: `heading`, `body`, `captionLook`; `episode_create`, `episode_create_footage` ve `episode_create_motion` da alır).

@@ -4,7 +4,8 @@
  * Küçük düzeltme (yazım, noktalama, büyük harf, uzun metinde bir iki kelime) iyi bir görsel planı atmaz.
  */
 import type { ScriptOut } from "@ys/agents";
-import type { EpisodeState } from "./state.ts";
+import { briefedLines } from "./dialogue.ts";
+import type { ScriptScene, EpisodeState } from "./state.ts";
 
 type Scene = ScriptOut["scenes"][number];
 
@@ -53,11 +54,15 @@ export function recordIntentSource(state: EpisodeState, scene: Scene): void {
   (state.intentSources ??= {})[scene.id] = { narration: scene.narration, intent: scene.visualIntent };
 }
 
-/** Ajanlara gidecek sahne: tarif artık anlatılanı söylemiyorsa boş gider. Sahnenin kendisi değişmez. */
-export function briefedScene(state: EpisodeState, scene: Scene): Scene {
+/**
+ * Ajanlara gidecek sahne: tarif artık anlatılanı söylemiyorsa boş gider; diyalogda replikler konuşan adıyla gider.
+ * Sahnenin kendisi değişmez.
+ */
+export function briefedScene(state: EpisodeState, scene: ScriptScene): Scene {
   const source = state.intentSources?.[scene.id];
   const stale = source !== undefined && source.intent === scene.visualIntent && !isSmallEdit(source.narration, scene.narration, state.input.lang);
-  return stale ? { ...scene, visualIntent: "" } : scene;
+  const briefed = stale ? { ...scene, visualIntent: "" } : scene;
+  return scene.lines ? ({ ...briefed, lines: briefedLines(state, scene.lines) } as Scene) : briefed;
 }
 
 /** Senaryonun ajanlara gidecek hali (briefedScene). */

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FigureSpec } from "./figure.ts";
+import { VoicesByLang } from "./dialogue.ts";
 import { MapLabel } from "./geo.ts";
 import { SceneEffect, SceneThree } from "./effects.ts";
 
@@ -274,6 +275,8 @@ export const VectorAssetMeta = z.object({
       bank: z.boolean().optional(),
       /** Maskotu olduğu seriler: serinin her bölümünün kadrosuna kendiliğinden girer. */
       mascotOf: z.array(z.string()).default([]),
+      /** Diyaloglu videoda varsayılan sesleri, dil başına. */
+      voices: VoicesByLang.optional(),
     })
     .optional(),
 });

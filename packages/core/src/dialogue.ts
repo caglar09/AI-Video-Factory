@@ -1,0 +1,49 @@
+import { z } from "zod";
+
+/*
+ * Diyalog: sırayla söylenen replikler, her biri adı olan bir konuşanın kendi sesiyle (1–4 konuşan). Replik metni
+ * kullanıcının yazdığı gibidir; hiçbir ajan değiştirmez. Sahnenin `narration`'ı her zaman repliklerinin birleşimidir
+ * (narrationOf): anlatımı okuyan bütün aşamalar olduğu gibi çalışır.
+ */
+
+export const DIALOGUE_LIMITS = { speakers: 4, scenes: 40, lines: 200, textMax: 1000, noteMax: 600, nameMax: 60, locationMax: 120 } as const;
+
+/** Bir ses: servis (model kimliğin içindedir) ve o servisin ses adı. */
+export const VoicePick = z.object({ providerId: z.string().min(1).max(128), voiceId: z.string().max(128).optional() });
+export type VoicePick = z.infer<typeof VoicePick>;
+
+export const LANG_KEY = /^[a-z]{2,3}(-[A-Z]{2})?$/;
+
+/** Karakterin varsayılan sesleri, dil başına (aynı karakter Türkçe ve İngilizce videoda oynayabilir). */
+export const VoicesByLang = z.record(z.string().regex(LANG_KEY), VoicePick);
+export type VoicesByLang = z.infer<typeof VoicesByLang>;
+
+/**
+ * Videonun dilindeki varsayılan ses: tam dil ("en-US"), yoksa ana dil ("en"). Başka bir dilin sesine düşülmez; yoksa
+ * çağıran açık ses ister ya da durur.
+ */
+export function voiceForLang(voices: VoicesByLang | undefined, lang: string): VoicePick | undefined {
+  return voices?.[lang] ?? voices?.[lang.split("-")[0]!];
+}
+
+/** Senaryo sahnesindeki replik. `id` metin ve konuşan değişse de sabittir; `note` videoda görünmez ve okunmaz. */
+export interface DialogueLine {
+  id: string;
+  /** Konuşanın kimliği (s1…). */
+  speaker: string;
+  text: string;
+  /** Yapımcı için açıklama (ne demek, neden komik, argo uyarısı): yalnız Stüdyo'da. */
+  note?: string;
+}
+
+/** Bölümün konuşanı; ses bölümün kendi kopyasıdır (karakterdeki varsayılan sonra değişse de bölüm değişmez). */
+export interface DialogueSpeaker {
+  id: string;
+  name: string;
+  /** Kütüphane karakteri; verilmezse ekranda görünmeyen anlatıcı. */
+  characterId?: string;
+  voice: VoicePick;
+}
+
+/** Sahnenin anlatımı: repliklerin sırayla birleşimi. */
+export const narrationOf = (lines: readonly Pick<DialogueLine, "text">[]): string => lines.map((l) => l.text).join(" ");

@@ -1,5 +1,5 @@
 import { useVoice } from "@ys/pipeline";
-import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, listVersions, versionNumber, withCliCancellation } from "@ys/pipeline/service";
+import { applyModelChoice, createNormalEpisode, dispatchEpisodeAction, EpisodeRepo, listVersions, versionNumber, withCliCancellation } from "@ys/pipeline/service";
 import { withUnknownRetry } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
@@ -117,6 +117,10 @@ export interface EpisodeArgs {
   color?: string[];
   asset?: string[];
   narration?: boolean;
+  /** Hazır diyalog dosyası (JSON): `{topic?, lang?, speakers, scenes|lines}`. */
+  dialogue?: string;
+  /** voice: diyalogda sesi değişen konuşan. */
+  speaker?: string;
 }
 
 const parseStage = (s: string | undefined): Stage | undefined => {
@@ -189,7 +193,7 @@ export async function episodeCommand(
       return;
     }
     case "voice": {
-      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--copy]  (servisler: pnpm ys providers)");
+      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--speaker <konuşan>] [--copy]  (servisler: pnpm ys providers)");
       if (!store) throw new Error("depo gerekli");
       const result = await dispatchEpisodeAction({
         store,
@@ -199,7 +203,7 @@ export async function episodeCommand(
         /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
         cancelJob: () => {},
         providers: args.providers,
-      }, id, { type: args.copy ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
+      }, id, { type: args.copy ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice, speaker: args.speaker });
       for (const copy of result.ids ?? []) console.log(copy);
       return;
     }
@@ -265,6 +269,34 @@ export async function episodeCommand(
       if (args.youtube || args.film || args.footage?.length) {
         readMotionBrief(args.motionBrief, false);
         if (args.sceneImage?.length) throw new LocalizedError(msg("api.sceneImages.unsupported"));
+      }
+      if (args.dialogue) {
+        if (args.youtube || args.film || args.footage?.length) throw new Error("--dialogue başka bir kaynakla birlikte verilemez");
+        if (!store) throw new Error("depo gerekli");
+        // Replikler dosyadan aynen alınır; Stüdyo ve MCP ile aynı denetim.
+        const file = JSON.parse(await readFile(args.dialogue, "utf8")) as { topic?: unknown; lang?: unknown };
+        const created = await createNormalEpisode(
+          /* v8 ignore next -- startRun false: iş başlatılmaz */
+          { store, repo: new EpisodeRepo(store), providers: args.providers ?? [], startJob: async () => {} },
+          {
+            topic: args.topic ?? file.topic,
+            lang: args.lang ?? file.lang,
+            dialogue: file,
+            tier: args.tier ?? "economy",
+            ...limit(args.budget),
+            motionMode: args.motion,
+            look: args.look,
+            stylePack: args.stylePack,
+            series: args.series,
+            vertical: args.vertical || undefined,
+            captions: !args.noCaptions,
+            qa: !args.noQa,
+            ...fonts,
+          },
+          { startRun: false, autoApprove: !args.manual },
+        );
+        console.log(created.id);
+        return;
       }
       if (args.youtube) {
         const state = await pipeline.createYoutube({
