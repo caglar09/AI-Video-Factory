@@ -1007,6 +1007,46 @@ describe("GET /api/assets/[...key]", () => {
       expect(res.headers.get("content-range")).toBe("bytes */100");
     }
   });
+
+  it("Range: depodan yalnız istenen baytlar okunur; geçersiz aralık ve boş dosya yüklenmeden 416", async () => {
+    const store = server.store() as import("@ys/storage").FsAssetStore;
+    const bytes = Uint8Array.from({ length: 100 }, (_, i) => i);
+    await store.put("assets/range/clip.mp4", bytes);
+    await store.put("assets/range/bos.mp4", new Uint8Array());
+    const full = vi.spyOn(store, "get");
+    const read = vi.spyOn(store, "readRange");
+    const ask = (range: string, file = "clip.mp4") => assets.GET(new Request("http://x", { headers: { range } }), params({ key: ["assets", "range", file] }));
+    const part = async () => (await read.mock.results.at(-1)!.value) as { bytes: Uint8Array | null };
+
+    const res = await ask("bytes=10-19");
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 10-19/100");
+    expect(res.headers.get("content-type")).toBe("video/mp4");
+    expect(res.headers.get("cache-control")).toContain("immutable");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(bytes.subarray(10, 20));
+    expect((await part()).bytes).toHaveLength(10);
+    expect((await ask("bytes=-5")).headers.get("content-range")).toBe("bytes 95-99/100");
+    expect((await part()).bytes).toHaveLength(5);
+    expect((await ask("bytes=90-")).headers.get("content-range")).toBe("bytes 90-99/100");
+    for (const [range, file, total] of [["bytes=100-", "clip.mp4", 100], ["bytes=9-3", "clip.mp4", 100], ["bytes=-0", "clip.mp4", 100], ["bytes=0-", "bos.mp4", 0]] as const) {
+      const bad = await ask(range, file);
+      expect(bad.status).toBe(416);
+      expect(bad.headers.get("content-range")).toBe(`bytes */${total}`);
+      expect((await part()).bytes).toBeNull();
+    }
+    expect((await ask("bytes=0-", "yok.mp4")).status).toBe(404);
+    expect(full).not.toHaveBeenCalled();
+    // Aralık okuyamayan depo ve çözülemeyen başlık eskisi gibi çalışır.
+    read.mockRestore();
+    expect((await ask("bytes=-")).status).toBe(200);
+    Object.defineProperty(store, "readRange", { value: undefined, configurable: true });
+    const fallback = await ask("bytes=10-19");
+    expect(fallback.status).toBe(206);
+    expect(new Uint8Array(await fallback.arrayBuffer())).toEqual(bytes.subarray(10, 20));
+    expect((await ask("bytes=100-")).status).toBe(416);
+    delete (store as unknown as Record<string, unknown>).readRange;
+    full.mockRestore();
+  });
 });
 
 describe("GET /api/episodes/[id]/timeline", () => {

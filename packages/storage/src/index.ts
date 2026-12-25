@@ -14,10 +14,27 @@ import {
 } from "@aws-sdk/client-s3";
 import { CAS_DB, fsCompareAndSwap, sameBytes } from "./atomic.ts";
 
+/** Uçları dahil bayt aralığı. */
+export interface ByteRange {
+  start: number;
+  end: number;
+}
+
+/** `bytes` null: seçici aralık vermedi, gövde okunmadı. */
+export interface RangeRead {
+  size: number;
+  bytes: Uint8Array | null;
+}
+
 /** Üretilen tüm varlıkların yazıldığı depo. Anahtarlar her zaman "/" ile ayrılır. */
 export interface AssetStore {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<string>;
   get(key: string): Promise<Uint8Array | null>;
+  /**
+   * Boyutu verip `pick`in seçtiği aralığı okur (boyut ve baytlar aynı sürümden); anahtar yoksa null. Gövdenin tamamı
+   * belleğe alınmaz.
+   */
+  readRange?(key: string, pick: (size: number) => ByteRange | null): Promise<RangeRead | null>;
   /** Önekle başlayan tüm anahtarlar. */
   list(prefix: string): Promise<string[]>;
   /** Anahtarı siler; yoksa bir şey yapmaz. */
@@ -135,6 +152,31 @@ export class FsAssetStore implements AssetStore {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw e;
+    }
+  }
+
+  async readRange(key: string, pick: (size: number) => ByteRange | null): Promise<RangeRead | null> {
+    let handle;
+    try {
+      handle = await open(this.pathFor(key), "r");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw e;
+    }
+    // Tek açık tanıtıcı: yazarlar ad değiştirerek yazdığı için boyut ve baytlar aynı dosyadan gelir.
+    try {
+      const { size } = await handle.stat();
+      const range = pick(size);
+      if (!range) return { size, bytes: null };
+      const bytes = new Uint8Array(range.end - range.start + 1);
+      for (let done = 0; done < bytes.length; ) {
+        const { bytesRead } = await handle.read(bytes, done, bytes.length - done, range.start + done);
+        if (!bytesRead) throw new Error(`Dosya okunurken kısaldı: ${key}`);
+        done += bytesRead;
+      }
+      return { size, bytes };
+    } finally {
+      await handle.close();
     }
   }
 
@@ -269,6 +311,32 @@ export class S3AssetStore implements AssetStore {
     } catch (e) {
       if (e instanceof NoSuchKey) return null;
       throw e;
+    }
+  }
+
+  async readRange(key: string, pick: (size: number) => ByteRange | null): Promise<RangeRead | null> {
+    const status = (e: unknown) => (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    for (let attempt = 1; ; attempt++) {
+      let head;
+      try {
+        head = await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      } catch (e) {
+        if (status(e) === 404) return null;
+        throw e;
+      }
+      const size = head.ContentLength;
+      if (size === undefined) throw new Error("S3 aralık okuması için ContentLength gerekli");
+      const range = pick(size);
+      if (!range) return { size, bytes: null };
+      try {
+        // IfMatch: nesne HEAD'den sonra değiştiyse eski boyutla yeni baytlar karışmaz.
+        const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key, Range: `bytes=${range.start}-${range.end}`, IfMatch: head.ETag }));
+        const bytes = await res.Body?.transformToByteArray();
+        if (bytes?.length !== range.end - range.start + 1) throw new Error(`S3 aralığı eksik döndü: ${key}`);
+        return { size, bytes };
+      } catch (e) {
+        if (attempt >= 3 || !(e instanceof NoSuchKey || status(e) === 412)) throw e;
+      }
     }
   }
 
