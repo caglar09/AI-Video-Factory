@@ -485,7 +485,7 @@ describe("diyaloglu bölüm üretimi", () => {
       h.gateway.generate.mockRejectedValueOnce(stop);
       await expect(h.pipeline.run(await fresh(), { until: "voice" })).rejects.toBe(stop);
     }
-    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError(1, 0, "tts:fake", [], "tts"));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("tts:fake", "tts", 1, 0));
     const waiting = await h.pipeline.run(await fresh(), { until: "voice" });
     expect(waiting.waitingFor).toBe("cost");
     const aborted = new AbortController();

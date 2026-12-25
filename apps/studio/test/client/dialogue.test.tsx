@@ -120,7 +120,7 @@ describe("diyaloglu videoda ses", () => {
   it("sürümlerde ve künyede ses konuşan konuşan yazılır", async () => {
     const speakersOf = (b: string) => [{ speaker: "sp1", providerId: "tts:fake", voiceId: "ada-tr" }, { speaker: b, providerId: "tts:other" }];
     vi.stubGlobal("fetch", vi.fn(async () => json({ versions: [], voices: [{ version: 1, at: "today", current: true, speakers: speakersOf("sp2") }, { version: 2, at: "today", current: false, speakers: speakersOf("sp7") }], renders: [] })));
-    renderIn(<VersionPanel data={make()} busy={false} act={vi.fn(async () => true)} onWatch={vi.fn()} onWatchVersion={vi.fn()} onListenVoice={vi.fn()} />);
+    renderIn(<VersionPanel data={make()} busy={false} act={vi.fn(async () => true)} onWatch={vi.fn()} onWatchVersion={vi.fn()} onListenVoice={vi.fn()} onRestored={vi.fn()} />);
     await act(async () => {});
     expect(screen.getByText("Ada: ada-tr, Bo: tts:other")).toBeTruthy();
     expect(screen.getByText("Ada: ada-tr, sp7: tts:other")).toBeTruthy();
