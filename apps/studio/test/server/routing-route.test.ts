@@ -32,6 +32,8 @@ const open = () => {
   dirs.push(dir);
   state.store = new FsAssetStore(dir);
 };
+/** Formun göndereceği sürüm: ayarı şimdi okumuş gibi. */
+const current = async () => (await (await GET(new Request("http://localhost/api/settings/routing"))).json()).revision as string;
 
 describe("/api/settings/routing", () => {
   it("returns options and the effective model of every task", async () => {
@@ -49,7 +51,7 @@ describe("/api/settings/routing", () => {
     const response = await PUT(
       new Request("http://localhost/api/settings/routing", {
         method: "PUT",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-settings-revision": await current() },
         body: JSON.stringify({ tasks: { image: { models: ["local:img", "fal:img", "ghost"], allowPaidFallback: false }, story: { models: ["claude-haiku-5-5"] } } }),
       }),
     );
@@ -68,7 +70,7 @@ describe("/api/settings/routing", () => {
     const response = await PUT(
       new Request("http://localhost/api/settings/routing", {
         method: "PUT",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-settings-revision": await current() },
         body: JSON.stringify({ tasks: { speech: { models: [], allowPaidFallback: false, autoPaidFallback: true } } }),
       }),
     );
@@ -101,5 +103,33 @@ describe("/api/settings/routing", () => {
     state.store = undefined;
     const failed = await GET(new Request("http://localhost/api/settings/routing"));
     expect(failed.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("yeni ayarı eski formla değiştirtmez: uyuşmayan ya da eksik sürüm 409 alır ve hiçbir şey yazılmaz", async () => {
+    open();
+    await state.store!.put("settings/routing.json", Buffer.from(JSON.stringify({ tasks: { image: { models: ["local:img", "fal:img"], allowPaidFallback: true }, clip: { models: ["fal:img"], allowPaidFallback: true } } })));
+    const read = async () => (await GET(new Request("http://localhost/api/settings/routing"))).json();
+    // İki sekme aynı hâli okur.
+    const first = await read();
+    const second = await read();
+    expect(first.revision).toBe(second.revision);
+    const put = (body: unknown, revision?: string) =>
+      PUT(new Request("http://localhost/api/settings/routing", {
+        method: "PUT",
+        headers: { "content-type": "application/json", ...(revision === undefined ? {} : { "x-settings-revision": revision }) },
+        body: JSON.stringify(body),
+      }));
+    const off = { tasks: { image: { models: ["local:img", "fal:img"], allowPaidFallback: false }, clip: { models: ["fal:img"], allowPaidFallback: false } } };
+    const closed = await (await put(off, first.revision)).json();
+    expect(closed.revision).not.toBe(first.revision);
+    // İkinci sekme yalnız sırayı değiştirir ama eski izinleri de taşır.
+    const stale = { tasks: { image: { models: ["fal:img", "local:img"], allowPaidFallback: true }, clip: { models: ["fal:img"], allowPaidFallback: true } } };
+    for (const revision of [second.revision, undefined]) {
+      const refused = await put(stale, revision);
+      expect(refused.status).toBe(409);
+      expect((await refused.json()).error).toBeTruthy();
+      expect((await read()).routing).toEqual(off);
+    }
+    expect((await put(stale, closed.revision)).status).toBe(200);
   });
 });

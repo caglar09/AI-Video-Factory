@@ -4,6 +4,7 @@ Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot w
 
 ## Unreleased
 
+- **An old settings tab no longer overwrites newer model settings.** Settings → Task models now saves and undoes against the version it read. When the setting changed in the meantime (another tab, MCP), nothing is written, the screen loads the current setting and says the change was not saved, so paid backups switched off elsewhere stay off. `PUT /api/settings/routing` and `PUT /api/settings/models` now require the `x-settings-revision` header and answer 409 otherwise.
 - **Protect jobs and paid retries from stale state.** Bulk deletion rechecks each job under its lock and reports jobs that began running or waiting for approval. CLI episode approvals and selections use the same locked, versioned state update as Studio. An explicit `--retry-unknown` clears a paid-request hold only when that item is actually sent again; rejected requests, unrelated items and cached results keep their holds.
 - Paid or unpriced job-specific media fallbacks now obey the paid-fallback switch, even when a pinned primary is disconnected. An OpenAI-compatible image download failure holds the paid request as an unknown result and records its estimated charge. Long-lived workers refresh their provider connections for each job.
 

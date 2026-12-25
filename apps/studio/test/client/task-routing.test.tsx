@@ -14,6 +14,8 @@ const name = (id: string) => tr(`task.${id}.name` as never);
 
 const claude = (id: string) => ({ id, name: id, group: "Claude", billing: "subscription" as const, vision: true });
 const base = (): RoutingSummary => ({
+  revision: "r1",
+  roleRevision: "m1",
   routing: {
     tasks: {
       story: { models: ["acp:gone:x", "openai:cloud:big", "claude-haiku-5-5"], allowPaidFallback: false },
@@ -49,7 +51,7 @@ const base = (): RoutingSummary => ({
   backends: [],
 });
 
-/** Sunucu yerine: yazılanı saklar ve aynısını döndürür. */
+/** Sunucu yerine: yazılanı saklar ve aynısını döndürür; eski sürümle gelen yazımı gerçek uç gibi 409 ile reddeder. */
 function server(data: RoutingSummary = base()) {
   const state = structuredClone(data);
   const puts: { url: string; body: unknown }[] = [];
@@ -61,12 +63,21 @@ function server(data: RoutingSummary = base()) {
     const body = JSON.parse(String(init.body)) as never;
     puts.push({ url, body });
     if (reply) return reply();
-    if (url === "/api/settings/models") return json((state.roleModels = body));
+    const key = url === "/api/settings/models" ? "roleRevision" : "revision";
+    if ((init.headers as Record<string, string>)["x-settings-revision"] !== state[key]) return json({ error: "eski" }, 409);
+    state[key] += "+";
+    if (url === "/api/settings/models") return json((state.roleModels = body), 200, { "x-settings-revision": state.roleRevision });
     state.routing = body;
     return json(state);
   });
   vi.stubGlobal("fetch", fetchMock);
-  return { puts, fetch: fetchMock, state, answer: (next?: () => Response | Promise<Response>) => { reply = next; } };
+  /** Başka bir sekmenin (ya da MCP'nin) araya giren yazımı. */
+  const elsewhere = (change: (data: RoutingSummary) => void) => {
+    change(state);
+    state.revision += "x";
+    state.roleRevision += "x";
+  };
+  return { puts, elsewhere, fetch: fetchMock, state, answer: (next?: () => Response | Promise<Response>) => { reply = next; } };
 }
 
 const row = (id: string) => document.querySelector(`tr[data-task="${id}"]`) as HTMLElement;
@@ -362,6 +373,80 @@ describe("Görev modelleri ekranı", () => {
     api.answer();
     await press(screen.getByRole("button", { name: tr("routing.undo") }));
     expect(api.puts.slice(-2)).toEqual([{ url: "/api/settings/routing", body: base().routing }, { url: "/api/settings/models", body: base().roleModels }]);
+  });
+
+  it("başka yerde değişen ayarın üstüne yazmaz: güncel ayarı yükler ve değişikliğin kaydedilmediğini söyler", async () => {
+    const api = server();
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    api.elsewhere((data) => { data.routing = setAllPaid(data.routing, false); });
+    const saved = structuredClone(api.state.routing);
+    await change("image");
+    await pick(detail("image"), tr("routing.main"), "local:img");
+    expect(screen.getByRole("alert").textContent).toBe(tr("routing.stale"));
+    expect(screen.queryByText(tr("routing.saved"))).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("routing.undo") })).toBeNull();
+    expect(api.state.routing).toEqual(saved);
+    // Ekran güncel ayardadır: yeniden yapılan değişiklik yazılır.
+    expect(paidSwitch().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(tr("routing.paid.mixed"))).toBeNull();
+    await pick(detail("image"), tr("routing.main"), "local:img");
+    expect(screen.getByText(tr("routing.saved"))).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(api.state.routing.tasks.speech!.allowPaidFallback).toBe(false);
+  });
+
+  it("geri alma, yazdığı sürümü taşır: ekran sonradan yenilense de başkasının yazdığını geri almaz", async () => {
+    const api = server();
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await press(paidSwitch());
+    api.elsewhere((data) => { data.routing = setAllPaid(data.routing, true); });
+    const saved = structuredClone(api.state.routing);
+    // Liste yenilemesi ekranı güncel sürüme getirir; bildirimdeki geri alma eski yazımın sürümünü taşır.
+    await press(screen.getByRole("button", { name: tr("routing.all") }));
+    const dialog = screen.getByRole("dialog", { name: tr("routing.all.title") });
+    await press(within(dialog).getByRole("button", { name: tr("models.refresh.button") }));
+    await waitFor(() => expect(paidSwitch().getAttribute("aria-checked")).toBe("true"));
+    await press(within(dialog).getByRole("button", { name: tr("common.close") }));
+    await press(screen.getByRole("button", { name: tr("routing.undo") }));
+    expect(api.state.routing).toEqual(saved);
+    expect(screen.getByRole("alert").textContent).toBe(tr("routing.stale"));
+    expect(screen.queryByText(tr("routing.undone"))).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("routing.undo") })).toBeNull();
+  });
+
+  it("toplu atamanın ikinci yarısı başka yerde değişmişse onu yazmaz; yalnız yazılan sıra geri alınır", async () => {
+    const api = server();
+    renderIn(<RoutingView initial={base()} />);
+    await press(screen.getByRole("button", { name: "Yazı: hepsine aynı modeli ver" }));
+    await pick(screen.getByRole("dialog"), tr("routing.assign.model"), "claude-opus-5-5");
+    api.answer(() => {
+      // Sıra yazıldı; alt iş seçimleri bu arada başka yerde değişti.
+      api.answer();
+      api.state.revision = "r2";
+      api.state.routing = api.puts.at(-1)!.body as RoutingSettings;
+      api.state.roleModels = { "scene-critic": "claude-haiku-5-5" };
+      api.state.roleRevision = "m2";
+      return json(api.state);
+    });
+    await press(within(screen.getByRole("dialog")).getByRole("button", { name: tr("routing.assign.apply") }));
+    expect(screen.getByRole("alert").textContent).toBe(tr("routing.stale.partial"));
+    expect(screen.getByText(tr("routing.partial"))).toBeTruthy();
+    await press(screen.getByRole("button", { name: tr("routing.undo") }));
+    expect(api.puts.at(-1)).toEqual({ url: "/api/settings/routing", body: base().routing });
+    expect(api.state.roleModels).toEqual({ "scene-critic": "claude-haiku-5-5" });
+  });
+
+  it("çakışmadan sonra güncel ayar yüklenemezse yüklendi demez", async () => {
+    const api = server();
+    renderIn(<RoutingView initial={base()} />);
+    api.answer(() => {
+      api.fetch.mockImplementation(async () => { throw new Error("offline"); });
+      return json({ error: "eski" }, 409);
+    });
+    await press(paidSwitch());
+    expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual([expect.stringContaining(tr("routing.loadFailed")), tr("routing.stale.unloaded")]);
   });
 
   it("İngilizce arayüzde aynı ekran; bildirim süresi dolunca kalkar", async () => {

@@ -96,8 +96,8 @@ export function makeData(state: EpisodeState, over: Partial<EpisodeResponse> = {
 export const okAct = () => vi.fn(async (_action: Record<string, unknown>) => true);
 
 /** Basit JSON yanıtı. */
-export const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+export const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 
 /** Karakter kimlik kartı (sunucunun gönderdiği biçimde); "ready" varsayılanı ön, yan ve arka görünüşlüdür. */
 export const identityCard = (status: "draft" | "ready", views: { front?: string; side?: string; back?: string } = status === "ready" ? { front: "f", side: "s", back: "b" } : {}) =>

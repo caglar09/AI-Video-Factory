@@ -612,6 +612,10 @@ export const PIPELINE_MESSAGES = {
   "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
   "err.video.workInput": { tr: "Video işi episode, platform ön ayarı ve karakter kimlikleri gerektiriyor.", en: "Video work requires an episode, platform preset, and character IDs." },
+  "err.settings.changed": {
+    tr: "Bu ayar başka bir yerde değişmiş; hiçbir şey yazılmadı. Güncel ayarı yükleyip yeniden dene.",
+    en: "This setting changed somewhere else; nothing was written. Load the current setting and try again.",
+  },
   "err.routing.unreadable": {
     tr: "Görev modelleri ayarı okunamıyor; hiçbir servis denenmedi. Ayarı yeniden kaydet.",
     en: "The task model settings cannot be read; no service was tried. Save the settings again.",
