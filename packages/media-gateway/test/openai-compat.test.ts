@@ -1,4 +1,6 @@
 import { cacheEntryKey } from "../src/gateway.ts";
+import { InMemoryLedger, MediaGateway, SubmittedJobError, UnknownResultError } from "../src/index.ts";
+import { MemStore } from "../../pipeline/test/pipeline-harness.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -79,6 +81,23 @@ const remotePaidInstance = (overrides: Partial<OpenAiProviderConfig> = {}): Open
 });
 
 describe("OpenAiCompatImageAdapter (t2i)", () => {
+  it("holds a paid generation when its returned image cannot be downloaded", async () => {
+    const request = mockFetch((url) => {
+      if (url.endsWith("/image")) throw new Error("download failed");
+      return jsonRes({ data: [{ url: "https://api.openai.com/image" }] });
+    });
+    const first = new OpenAiCompatImageAdapter(remotePaidInstance(), "first", { resolveHost: async () => ["104.18.7.192"] });
+    const second = new OpenAiCompatImageAdapter(remotePaidInstance({ id: "second" }), "second", { resolveHost: async () => ["104.18.7.192"] });
+    const ledger = new InMemoryLedger();
+    const gateway = new MediaGateway({ providers: [first, second], store: new MemStore(), ledger, fetch: request.fetch });
+    const req = { capability: "t2i" as const, quality: "standard" as const, prompt: "cat" };
+    const run = { policy: { tier: "standard" as const, order: [first.id, second.id] }, episodeId: "e1", stage: "photo", refId: "1", holdUnknown: true, budgetCapMicros: 1_000_000 };
+    await expect(gateway.generate(req, run)).rejects.toBeInstanceOf(UnknownResultError);
+    await expect(gateway.generate(req, run)).rejects.toBeInstanceOf(UnknownResultError);
+    expect(request.calls.filter((call) => call.init.method === "POST")).toHaveLength(1);
+    expect(ledger.entries).toHaveLength(1);
+    expect(ledger.entries[0]!.estimateMicros).toBe(40_000);
+  });
   it("generates images from b64_json and falls back to safe url download", async () => {
     const b64 = Buffer.from([1, 2, 3, 4]).toString("base64");
     const m1 = mockFetch(() => jsonRes({ data: [{ b64_json: b64 }] }));
@@ -202,7 +221,7 @@ describe("OpenAiCompatImageAdapter (t2i)", () => {
           ).fetch,
         },
       ),
-    ).rejects.toMatchObject({ text: { key: "gw.openai.badImage" } });
+    ).rejects.toBeInstanceOf(SubmittedJobError);
 
     await expect(
       adapter.generate(
@@ -215,7 +234,7 @@ describe("OpenAiCompatImageAdapter (t2i)", () => {
           ).fetch,
         },
       ),
-    ).rejects.toBeInstanceOf(ContentRejectedError);
+    ).rejects.toBeInstanceOf(SubmittedJobError);
 
     // Oversize response
     await expect(
