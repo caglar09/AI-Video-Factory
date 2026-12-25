@@ -18,6 +18,7 @@
     "./look": "./src/look.ts",
     "./video-presets": "./src/video-presets.ts",
     "./typography": "./src/typography.ts",
+    "./woff-glyphs": "./src/woff-glyphs.ts",
     "./intent": "./src/intent.ts",
     "./cast": "./src/cast.ts",
     "./research": "./src/research.ts",
