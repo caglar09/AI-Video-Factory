@@ -595,6 +595,15 @@ export const PIPELINE_MESSAGES = {
     tr: "Seçilen karakterler farklı stillerde çizilmiş: {names}. Bölüm tek stilde olur; aynı stildekileri seç",
     en: "The chosen characters were drawn in different styles: {names}. An episode has one style; pick characters of the same style",
   },
+  "err.bank.importSize": {
+    tr: "Karakter çizimi 0 0 400 800 tuvalinde olmalı (viewBox); gelen: {size}",
+    en: "The character drawing must use the 0 0 400 800 canvas (viewBox); got: {size}",
+  },
+  "err.bank.importRejected": {
+    tr: "{name}: içe alınan çizim kalite kapısından geçemedi ({score}). Kusurlar: {defects}. Çizim reddedilenlerde duruyor (kimlik {id}); dosyayı düzeltip yeniden alın ya da Karakterler ekranından yine de kullanın.",
+    en: "{name}: the imported drawing failed the quality gate ({score}). Defects: {defects}. It is kept with the rejected drawings (id {id}); fix the file and import again, or use it anyway from the Characters screen.",
+  },
+  "log.bank.imported": { tr: "{name}: çizim bankaya alındı ({score})", en: "{name}: drawing added to the bank ({score})" },
   "err.bank.badPack": { tr: "Bilinmeyen stil: {pack}", en: "Unknown style: {pack}" },
   "err.bank.vectorOnly": {
     tr: "Karakter bankası yalnız vektör modunda kullanılabilir",

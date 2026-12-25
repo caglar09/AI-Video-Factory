@@ -134,6 +134,7 @@ import {
   type AssetCheck,
   type GateScores,
   type LineStyle,
+  type VoicesByLang,
   type MessageId,
   type ModelSettings,
   type Msg,
@@ -654,6 +655,80 @@ export class EpisodePipeline {
     const meta = VectorAssetMeta.parse(await getJson(this.deps.store, `${ref.key}.json`));
     await putJson(this.deps.store, `${ref.key}.json`, { ...meta, identity: { ...meta.identity!, role: o.role?.trim() || undefined, bank: true } });
     return (await listLibraryCharacters(this.deps.store)).find((c) => c.key === ref.key)!;
+  }
+
+  /**
+   * Hazır, iskeletli bir SVG karakteri bankaya alır. Çizim yeniden çizilmez ve değiştirilmez (yalnız temizlenir, düz
+   * arka planı atılır); iskelet parçaları, 400×800 tuval ve aynı kalite kapısı aranır. Kapıdan geçemeyen çizim öbür
+   * banka çizimleri gibi reddedilenlerde durur (insan kararıyla kullanılabilir). Aynı dosya yeniden alınırsa kapı
+   * yeniden çalışmaz, yalnız kimlik bilgisi ve sesler güncellenir.
+   */
+  async importBankCharacter(o: {
+    name: string;
+    description: string;
+    role?: string;
+    pack: string;
+    lineStyle?: LineStyle;
+    svg: string;
+    /** Gerçek boy (metre). */
+    height?: number;
+    voices?: VoicesByLang;
+  }): Promise<LibraryCharacter> {
+    await this.loadAgentSettingsNow();
+    const state = virtualState(CHARACTER_BANK_ID, o.pack, o.name, o.lineStyle);
+    const lineStyle = lineStyleOf(state);
+    const clean = sanitizeSvg(o.svg);
+    const svg = stripBackdrop(clean, svgSize(clean));
+    const box = /viewBox="([^"]*)"/.exec(svg)?.[1]?.trim().split(/[\s,]+/).map(Number).join(" ");
+    if (box !== `0 0 ${RIG.width} ${RIG.height}`) throw new LocalizedError(msg("err.bank.importSize", { size: box ?? "-" }));
+    const missing = RIG.required.filter((id) => !svg.includes(`id="${id}"`));
+    if (missing.length) throw new LocalizedError(msg("err.asset.rigMissing", { parts: missing.join(", ") }));
+    const hash = createHash("sha256").update(JSON.stringify(["import", o.pack, lineStyle, svg])).digest("hex").slice(0, 32);
+    const key = `library/vector/character/${hash}.svg`;
+    const proportion = stylePackOf(o.pack)?.proportion;
+    const stored = VectorAssetMeta.safeParse((await getJson(this.deps.store, `${key}.json`)) ?? {}).data;
+    const role = o.role?.trim() || undefined;
+    const identity = {
+      name: o.name,
+      description: o.description,
+      pack: o.pack,
+      artStyle: state.style!.artStyle,
+      lineStyle,
+      episodes: stored?.identity?.episodes ?? [],
+      role,
+      bank: true,
+      mascotOf: stored?.identity?.mascotOf ?? [],
+      voices: o.voices ?? stored?.identity?.voices,
+    };
+    const meta = { realHeight: o.height ?? 1.7, grounded: true, ...(proportion ? { proportion } : {}) };
+    let check = stored?.check?.passed ? stored.check : undefined;
+    if (!check) {
+      const brief: AssetBrief = { kind: "character", name: o.name, description: o.description, lineStyle };
+      const res = await this.gateCheck(state, "concept", brief, svg, undefined);
+      check = {
+        kind: "character",
+        name: o.name,
+        guess: res.guess,
+        recognizable: res.scores.recognizable,
+        limbs: res.scores.limbs,
+        passed: gatePasses("character", res.scores),
+        defects: res.defects,
+        attempts: 1,
+        sources: [],
+        refs: [],
+      };
+      if (!check.passed) {
+        const rejectedKey = key.replace(/\.svg$/, ".rejected.svg");
+        await this.deps.store.put(rejectedKey, new TextEncoder().encode(svg), "image/svg+xml");
+        await putJson(this.deps.store, `${rejectedKey}.json`, { ...meta, identity });
+        await recordRejectedDrawing(this.deps.store, { ...check, rejectedKey }, { at: new Date().toISOString(), role, notes: [] });
+        throw new LocalizedError(msg("err.bank.importRejected", { name: o.name, score: scoreText("character", res), defects: res.defects.join("; ") || "-", id: hash }));
+      }
+      this.log(msg("log.bank.imported", { name: o.name, score: scoreText("character", res) }));
+    }
+    await this.deps.store.put(key, new TextEncoder().encode(svg), "image/svg+xml");
+    await putJson(this.deps.store, `${key}.json`, { ...meta, check, identity });
+    return (await listLibraryCharacters(this.deps.store)).find((c) => c.key === key)!;
   }
 
   /**
