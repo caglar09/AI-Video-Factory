@@ -1,4 +1,5 @@
 import { stageTypography } from "./typography-assets.ts";
+import { renderTypography } from "@ys/core/typography";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { availableParallelism, tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type CancelSignal, type OpenGlRenderer } from "@remotion/renderer";
 import { LocalizedError, msg, readRuntimeEnv, type FigureSpec, type Timeline } from "@ys/core";
-import { audioKey, chunkKeys, chunkRanges, renderCode } from "./chunks.ts";
+import { audioKey, chunkKeys, chunkRanges, codeForTimeline, renderCode } from "./chunks.ts";
 import { runMediaTool } from "./tools.ts";
 import { ifRenderFree, withRenderLock } from "./render-lock.ts";
 
@@ -159,7 +160,7 @@ export async function renderEpisode(opts: RenderOptions): Promise<string> {
   if (opts.frameRange && (opts.frameRange.some((f) => !Number.isSafeInteger(f)) || opts.frameRange[0] < 0 || opts.frameRange[1] < opts.frameRange[0] || opts.frameRange[1] >= opts.timeline.durationInFrames)) throw new Error("Invalid render frame range");
   const tempDir = join(dirname(resolve(opts.outputPath)), ".render-tmp");
   return withRenderLock(async () => {
-    await stageTypography(opts.timeline.typography, opts.publicDir);
+    await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
     let gl = renderGl();
     let concurrency = opts.concurrency;
     for (let attempt = 0; ; attempt++) {
@@ -204,7 +205,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
   // Parçalar ve ses izi içerik anahtarıyla önbellekte: anahtarı değişmeyen yeniden render edilmez (chunks.ts).
   const cache = opts.cacheDir ?? cacheDirOf(opts.outputPath);
   await mkdir(cache, { recursive: true });
-  const code = await renderCode();
+  const code = codeForTimeline(await renderCode(), opts.timeline);
   const ranges = chunkRanges(opts.timeline);
   const parts = (await chunkKeys(opts.timeline, ranges, publicDir, code)).map((k) => join(cache, `${k}.mp4`));
   const audio = join(cache, `${await audioKey(opts.timeline, publicDir, code)}.wav`);
@@ -437,7 +438,7 @@ export function renderStills(opts: StillsOptions): Promise<Record<string, string
 }
 
 async function stillsOnce(opts: StillsOptions): Promise<Record<string, string>> {
-  await stageTypography(opts.timeline.typography, opts.publicDir);
+  await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
   const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
   const inputProps = { timeline: opts.timeline };
   // Tek tarayıcı bütün kareler için: önceden her kare ayrı Chrome açıyordu (30+ açılış); yükte biri zaman aşımına düşünce
@@ -484,7 +485,7 @@ export interface ThumbnailOptions {
 /** Bölümün küçük resmi (1280×720 JPEG): "Thumbnail" kompozisyonundan tek kare, render kilidinin içinde. */
 export function renderThumbnail(opts: ThumbnailOptions): Promise<string> {
   return withRenderLock(async () => {
-    await stageTypography(opts.timeline.typography, opts.publicDir);
+    await stageTypography(renderTypography(opts.timeline.typography, opts.timeline.fonts), opts.publicDir);
     const serveUrl = await bundle({ entryPoint: ENTRY, publicDir: resolve(opts.publicDir) });
     const inputProps = { timeline: opts.timeline, shotId: opts.shotId, side: opts.side, title: opts.title };
     const chromiumOptions = { gl: renderGl() };

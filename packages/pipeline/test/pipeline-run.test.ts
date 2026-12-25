@@ -1450,6 +1450,22 @@ describe("timeline, render ve inceleme", () => {
     expect(state.timeline!.vectorAssets).toEqual({});
   });
 
+  it("sabit fontları timeline ve render klasörüne taşır", async () => {
+    const h = harness();
+    const id = await ready(h);
+    const state = await h.load(id);
+    const face = { id: "test", family: "Test", version: "5.3.1", weight: 700, generic: "sans-serif" as const, em: 0.5, files: { latin: "library/fonts/test/5.3.1/700/latin.woff", "latin-ext": "library/fonts/test/5.3.1/700/latin-ext.woff" } };
+    state.fonts = { heading: face, body: face, reason: { heading: "H", body: "B" }, captionLook: "bold" };
+    await h.store.put(face.files.latin, new TextEncoder().encode("latin"));
+    await h.store.put(face.files["latin-ext"], new TextEncoder().encode("extended"));
+    await h.pipeline.save(state);
+    expect((await h.pipeline.run(id, { only: "timeline" })).timeline?.fonts).toEqual(state.fonts);
+    await h.pipeline.run(id, { only: "render" });
+    const opts = render.episode.mock.calls.at(-1)![0];
+    expect(readFileSync(`${opts.publicDir}/${face.files.latin}`, "utf8")).toBe("latin");
+    expect(opts.timeline.fonts).toEqual(state.fonts);
+  });
+
   it("render: varlıklar indirilir, klipler normalize edilir; ilerleme, bekleme ve yeniden deneme günlüğe yazılır", async () => {
     const h = harness();
     const none = await h.seed(makeState());

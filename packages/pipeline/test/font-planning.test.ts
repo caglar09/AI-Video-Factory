@@ -38,6 +38,14 @@ describe("font planning", () => {
     expect(result).toMatchObject({ heading: face, body: face, reason: { heading: "Yazı tipini siz seçtiniz.", body: "B" }, captionLook: "bold" });
     expect(vi.mocked(resolveFont)).toHaveBeenCalledTimes(1);
   });
+  it("upgrades an inherited caption weight for bold and falls back when no heavy weight exists", async () => {
+    const light = { ...inherited, body: { ...face, weight: 400 } };
+    const upgraded = await planFonts(store, "en", { captionLook: "bold" }, light);
+    expect(upgraded?.body).toEqual(face);
+    expect(upgraded?.reason.body).toBe("B");
+    const noHeavy = await planFonts(store, "en", { body: "abeezee", captionLook: "bold" });
+    expect(noHeavy?.body).toBeUndefined();
+  });
 
   it("falls back when downloads, stored fonts or language coverage fail", async () => {
     vi.mocked(resolveFont).mockResolvedValue(undefined);

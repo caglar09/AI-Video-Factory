@@ -3,6 +3,7 @@ import type { AssetStore } from "@ys/storage";
 import { resolveFont } from "../src/font-resolver.ts";
 import { woffMetrics } from "@ys/core/woff-glyphs";
 import { deflateSync } from "node:zlib";
+import { hostname } from "node:os";
 
 function fixture(weight = 400) {
   const os2 = Buffer.alloc(6); os2.writeUInt16BE(weight, 4);
@@ -27,13 +28,17 @@ function fixture(weight = 400) {
   return Buffer.concat([header, ...tables.map(([, table]) => table)]);
 }
 
-function memoryStore(): AssetStore {
-  const files = new Map<string, Uint8Array>();
+function memoryStore(files = new Map<string, Uint8Array>()): AssetStore {
   return {
     async get(key) { return files.get(key) ?? null; },
     async put(key, bytes) { files.set(key, bytes); return key; },
     async list(prefix) { return [...files.keys()].filter((key) => key.startsWith(prefix)); },
     async delete(key) { files.delete(key); },
+    async compareAndSwap(key, expected, bytes) {
+      const current = files.get(key) ?? null;
+      if (current === null ? expected !== null : expected === null || !Buffer.from(current).equals(expected)) return false;
+      files.set(key, bytes); return true;
+    },
   };
 }
 
@@ -120,7 +125,31 @@ describe("font resolver", () => {
     expect((await resolveFont(memoryStore(), ["anonymous-pro"], 400, "en", "Hello", fetcher as typeof fetch))?.generic).toBe("monospace");
     const store = memoryStore();
     const read = store.get.bind(store); let reads = 0;
-    store.get = async (key) => ++reads > 2 ? null : read(key);
+    store.get = async (key) => key.endsWith(".woff") && ++reads > 2 ? null : read(key);
     expect(await resolveFont(store, ["abeezee"], 400, "en", "Hello", fetcher as typeof fetch)).toBeUndefined();
+  });
+
+  it("serializes downloads across independent stores sharing the same library", async () => {
+    const files = new Map<string, Uint8Array>();
+    const a = memoryStore(files), b = memoryStore(files);
+    const fetcher = vi.fn(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); return new Response(new Uint8Array(fixture())); });
+    const [one, two] = await Promise.all([resolveFont(a, ["abeezee"], 400, "tr", "", fetcher as typeof fetch), resolveFont(b, ["abeezee"], 400, "tr", "", fetcher as typeof fetch)]);
+    expect(one).toEqual(two);
+    expect(one?.id).toBe("abeezee");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+  it("falls back on unsupported locks, storage errors and lock timeouts", async () => {
+    const unsupported = memoryStore(); delete unsupported.compareAndSwap;
+    expect(await resolveFont(unsupported, ["abeezee"], 400, "tr", "", vi.fn() as typeof fetch)).toBeUndefined();
+    const broken = memoryStore(); broken.get = async () => { throw new Error("store error"); };
+    expect(await resolveFont(broken, ["abeezee"], 400, "tr", "", vi.fn() as typeof fetch)).toBeUndefined();
+    const busy = memoryStore();
+    await busy.put("library/fonts/abeezee/5.3.1/400/download.lock.json", new TextEncoder().encode(JSON.stringify({ pid: process.pid, host: hostname(), startedAt: "now" })), "application/json");
+    vi.useFakeTimers();
+    try {
+      const result = resolveFont(busy, ["abeezee"], 400, "tr", "", vi.fn() as typeof fetch);
+      await vi.advanceTimersByTimeAsync(20_001);
+      expect(await result).toBeUndefined();
+    } finally { vi.useRealTimers(); }
   });
 });

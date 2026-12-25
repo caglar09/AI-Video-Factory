@@ -1,4 +1,4 @@
-import { fontFamily, TYPOGRAPHY_PAIRS, VERTICAL_SAFE, type Timeline, type TimelineOverlay, type Typography } from "@ys/core";
+import { fontFamily, typographyPair, VERTICAL_SAFE, type Timeline, type TimelineOverlay, type Typography } from "@ys/core";
 import type { CSSProperties } from "react";
 import { AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig } from "remotion";
 import { splitWords, useKinetic, wordCount } from "./kinetic.tsx";
@@ -35,7 +35,7 @@ function Overlay({ overlay, typography }: { overlay: TimelineOverlay; typography
   const look = OVERLAY_LOOK[overlay.style];
   const shown = overlay.anim === "typewriter" ? overlay.text.slice(0, Math.round(overlay.text.length * state.reveal)) : overlay.text;
   const plate = useKinetic(overlay.anim === "kinetic" ? state.reveal : undefined, wordCount(shown));
-  const face = typography ? TYPOGRAPHY_PAIRS[typography.pair][overlay.style === "label" ? "body" : "heading"] : undefined;
+  const face = typography ? typographyPair(typography)[overlay.style === "label" ? "body" : "heading"] : undefined;
   return (
     <div data-overlay={overlay.style} style={overlayBox(overlay.position, width, height)}>
       {shown && (

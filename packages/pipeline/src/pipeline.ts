@@ -1,4 +1,5 @@
 import { attemptsKey, openAttempts } from "./attempts.ts";
+import { resolvedFontFiles } from "@ys/core/typography";
 import { observeAttempts } from "./attempt-events.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
@@ -2280,7 +2281,7 @@ export class EpisodePipeline {
     await mkdir(outDir, { recursive: true });
     // Manim tahtaları, hazır görseller ve film görselleri render klasöründe yoksa (taslak) kare çıkarmadan önce yazılır.
     const inserts = timeline.visuals.flatMap((v) => (shotInsert(state, v.shotId) ? [v.assetUrl] : []));
-    for (const key of [...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...inserts, ...(timeline.motion?.images ?? [])]) {
+    for (const key of [...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...inserts, ...(timeline.motion?.images ?? []), ...resolvedFontFiles(timeline.fonts)]) {
       const target = join(dir, "public", ...key.split("/"));
       if (existsSync(target)) continue;
       await mkdir(dirname(target), { recursive: true });
@@ -3346,6 +3347,7 @@ export class EpisodePipeline {
       save: (state) => this.save(state),
       agent: (state, stage, call) => this.agent(state, stage, call),
       agentDeps: () => this.agentDeps,
+      resolveFonts: (state) => this.selectFonts(state),
       runOptions: (state, stage, signal, refId) => this.runOptions(state, stage, signal, refId),
       music: (state, timeline) => music(this.buildContext(), state, timeline),
       soundEffects: (state, timeline) => soundEffects(this.buildContext(), state, timeline),
@@ -3395,18 +3397,26 @@ export class EpisodePipeline {
     }
   }
 
-  private readonly stages: Record<Stage, (state: EpisodeState, opts: RunEpisodeOptions) => Promise<void>> = {
-    style: async (state) => {
+  private async selectFonts(state: EpisodeState, suggested?: import("@ys/agents").StylePickOut["fonts"]): Promise<void> {
+    try {
       const previous = state.fonts ?? (seriesOf(state) ? (await new EpisodeRepo(this.deps.store).list())
         .filter((s) => s.id !== state.id && sameSeries(seriesOf(s), seriesOf(state)) && s.fonts)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.fonts : undefined);
+      const fonts = await planFonts(this.deps.store, state.input.lang, state.input.fontChoice, previous, suggested, this.deps.fontFetch);
+      if (!fonts) return;
+      state.fonts = fonts;
+      this.log(msg("log.fonts.chosen", { heading: fonts.heading?.family ?? msg("log.fonts.default"), body: fonts.body?.family ?? msg("log.fonts.default") }));
+    } catch {
+      this.log(msg("log.fonts.failed"));
+    }
+  }
+
+  private readonly stages: Record<Stage, (state: EpisodeState, opts: RunEpisodeOptions) => Promise<void>> = {
+    style: async (state) => {
       let fontPlanSet = false;
       const setFonts = async (suggested?: import("@ys/agents").StylePickOut["fonts"]) => {
         fontPlanSet = true;
-        const fonts = await planFonts(this.deps.store, state.input.lang, state.input.fontChoice, previous, suggested, this.deps.fontFetch).catch(() => undefined);
-        if (!fonts) return;
-        state.fonts = fonts;
-        this.log(msg("log.fonts.chosen", { heading: fonts.heading?.family ?? msg("log.fonts.default"), body: fonts.body?.family ?? msg("log.fonts.default") }));
+        await this.selectFonts(state, suggested);
       };
       if (state.input.customStyleId) {
         const saved = await loadCustomStyle(this.deps.store, state.input.customStyleId);
@@ -3962,7 +3972,7 @@ export class EpisodePipeline {
       const files = timeline.visuals.filter((v) => v.assetUrl);
       // Footage parçaları kesilirken render biçimine getirildi (footage-media.ts cutVideo); yeniden kodlanmaz.
       const clipKeys = new Set(files.filter((v) => v.kind !== "still_motion" && v.kind !== "footage").map((v) => v.assetUrl));
-      const keys = new Set([...files.map((v) => v.assetUrl), ...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...timeline.audio.map((a) => a.assetUrl), ...(timeline.motion?.images ?? [])]);
+      const keys = new Set([...files.map((v) => v.assetUrl), ...timeline.visuals.flatMap((v) => (v.overlay ? [v.overlay] : [])), ...timeline.audio.map((a) => a.assetUrl), ...(timeline.motion?.images ?? []), ...resolvedFontFiles(timeline.fonts)]);
       for (const key of keys) {
         const target = join(publicDir, ...key.split("/"));
         await mkdir(dirname(target), { recursive: true });
@@ -4118,11 +4128,11 @@ export class EpisodePipeline {
         if (motionModeOf(state.input) === "vector" && state.input.sfx !== false) await soundEffects(this.buildContext(), state, short);
         if (state.input.music !== false) await music(this.buildContext(), state, short);
         // Bölümün varlıkları render aşamasında indirildi; kısa için üretilen ses izleri henüz render klasöründe yok.
-        for (const a of short.audio) {
-          const target = join(publicDir, ...a.assetUrl.split("/"));
+        for (const key of [...short.audio.map((a) => a.assetUrl), ...resolvedFontFiles(short.fonts)]) {
+          const target = join(publicDir, ...key.split("/"));
           if (existsSync(target)) continue;
           await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, await this.bytes(a.assetUrl));
+          await writeFile(target, await this.bytes(key));
         }
         const exportId = randomUUID();
         const outDir = join(dir, "renders", exportId);

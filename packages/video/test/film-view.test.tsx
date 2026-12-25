@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@testing-library/react";
-import { Timeline, type MotionLook, type MotionScene } from "@ys/core";
+import { Timeline, type MotionLook, type MotionScene, type Typography } from "@ys/core";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { bars, count, diagram, field, grid, kinetic, line, object, PALETTE, sc } from "./film-fixture.ts";
@@ -43,12 +43,22 @@ afterEach(() => {
   gl.three.length = 0;
 });
 
-const draw = (scene: MotionScene, frame: number, opts: { lang?: string; captions?: boolean; look?: MotionLook; frames?: number } = {}) => {
+const draw = (scene: MotionScene, frame: number, opts: { lang?: string; captions?: boolean; look?: MotionLook; frames?: number; typography?: Typography } = {}) => {
   clock.frame = frame;
-  return render(<FilmScene scene={scene} look={opts.look ?? LOOK} frames={opts.frames ?? 240} lang={opts.lang ?? "en"} captions={opts.captions ?? false} />).container;
+  return render(<FilmScene scene={scene} look={opts.look ?? LOOK} frames={opts.frames ?? 240} lang={opts.lang ?? "en"} captions={opts.captions ?? false} typography={opts.typography} />).container;
 };
 
 describe("film sahnesi çerçevesi", () => {
+  it("uses the measured pinned font width to fit film text", () => {
+    const face = { id: "test", family: "Test", version: "5.3.1", weight: 700, generic: "sans-serif" as const, em: 2, files: { latin: "library/fonts/test/5.3.1/700/latin.woff", "latin-ext": "library/fonts/test/5.3.1/700/latin-ext.woff" } };
+    const typography: Typography = { pair: "clear", resolved: { heading: face, body: face, reason: { heading: "H", body: "B" }, captionLook: "plain" } };
+    const scene = kinetic("slam", { kinetic: { mode: "slam", lines: ["A long line that needs to fit in the frame"], highlight: "" } });
+    const withFont = draw(scene, 100, { typography });
+    const base = draw(scene, 100);
+    const sizes = (el: Element) => [...el.querySelectorAll<HTMLElement>("[style]")].map((node) => node.style.fontSize).filter(Boolean);
+    expect(sizes(withFont)).not.toEqual(sizes(base));
+    expect(withFont.innerHTML).toContain("YS-test-5.3.1-700");
+  });
   it("zemin rengi, kamera ve slam inişinin sarsıntısı", () => {
     const c = draw(kinetic("slam", { camera: "punch", ground: "ink" }), 6);
     const root = c.querySelector("[data-film]") as HTMLElement;

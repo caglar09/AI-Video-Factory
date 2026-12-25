@@ -15,6 +15,7 @@ type StageFn = (state: EpisodeState, opts: { signal?: AbortSignal }) => Promise<
 /** Pipeline'ın motion aşamalarına açtığı yardımcılar. */
 export interface MotionContext {
   store: AssetStore;
+  resolveFonts?(state: EpisodeState): Promise<void>;
   log(text: Text): void;
   save(state: EpisodeState): Promise<void>;
   agent<T>(state: EpisodeState, stage: Stage, call: Promise<AgentResult<T>>): Promise<T>;
@@ -110,7 +111,7 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
   };
 
   return {
-    style: noop,
+    style: async (state) => { await ctx.resolveFonts?.(state); },
     cast: noop,
     concept: noop,
     keyframes: noop,
@@ -209,6 +210,7 @@ export function motionStages(ctx: MotionContext): Partial<Record<Stage, StageFn>
       images: imagesOf(state).map((i) => i.key),
       voice: state.voice ?? {},
     });
+    if (state.fonts) timeline.fonts = state.fonts;
     if (state.input.sfx !== false) await ctx.soundEffects(state, timeline);
     if (state.input.music !== false) await ctx.music(state, timeline);
     state.timeline = timeline;

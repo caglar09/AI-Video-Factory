@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VectorShot, type Timeline } from "@ys/core";
 import { describe, expect, it } from "vitest";
-import { audioKey, CHUNK, chunkKeys, chunkRanges, renderCode } from "../src/chunks.ts";
+import { audioKey, CHUNK, chunkKeys, chunkRanges, codeForTimeline, renderCode } from "../src/chunks.ts";
+import legacyFontCode from "../legacy-font-code.json" with { type: "json" };
 import { CROSSFADE } from "../src/cut.ts";
 
 const PUB = mkdtempSync(join(tmpdir(), "ys-chunks-"));
@@ -67,6 +68,28 @@ describe("render parçaları: aralıklar", () => {
 });
 
 describe("render parçaları: anahtarlar", () => {
+  it("hashes pinned font contents only when a font selection exists", async () => {
+    const t = base();
+    const old = await keysOf(t);
+    const path = "library/fonts/ibm-plex-sans/5.3.1/700";
+    mkdirSync(join(PUB, path), { recursive: true });
+    writeFileSync(join(PUB, path, "latin.woff"), "font-a");
+    writeFileSync(join(PUB, path, "latin-ext.woff"), "font-ext");
+    expect(await keysOf(t)).toEqual(old);
+    const face = { id: "ibm-plex-sans", family: "IBM Plex Sans", version: "5.3.1", weight: 700, generic: "sans-serif" as const, em: 0.5, files: { latin: `${path}/latin.woff`, "latin-ext": `${path}/latin-ext.woff` } };
+    t.fonts = { heading: face, body: face, reason: { heading: "H", body: "B" }, captionLook: "bold" };
+    const first = await keysOf(t);
+    expect(first.every((key, i) => key !== old[i])).toBe(true);
+    writeFileSync(join(PUB, path, "latin.woff"), "font-b");
+    expect((await keysOf(t)).every((key, i) => key !== first[i])).toBe(true);
+  });
+  it("keeps the previous source key for legacy timelines only while the new source matches", () => {
+    const t = base();
+    expect(codeForTimeline(legacyFontCode.current, t)).toBe(legacyFontCode.previous);
+    expect(codeForTimeline("later-code", t)).toBe("later-code");
+    t.fonts = { reason: { heading: "H", body: "B" }, captionLook: "plain" };
+    expect(codeForTimeline(legacyFontCode.current, t)).toBe(legacyFontCode.current);
+  });
   it("aynı girdi aynı anahtar; render kodu değişince hepsi değişir", async () => {
     const a = await keysOf(base());
     expect(a).toHaveLength(3);

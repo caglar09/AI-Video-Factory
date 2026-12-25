@@ -1,6 +1,6 @@
 import {
   fontFamily,
-  TYPOGRAPHY_PAIRS,
+  typographyPair,
   type Typography,
   applyLineStyle,
   styleCraftOf,
@@ -2831,7 +2831,7 @@ function Text({ placed, p, t, seed, accent, dur, craft, paperColor, inkColor, ty
   const flat = craft?.material === "poster";
   const bar = flat ? paperColor : (readable(accent) ?? "#ffd84d");
   const primary = text.style === "title" || text.style === "number";
-  const face = typography ? TYPOGRAPHY_PAIRS[typography.pair][primary ? "heading" : "body"] : undefined;
+  const face = typography ? typographyPair(typography)[primary ? "heading" : "body"] : undefined;
   return (
     <div
       data-text={card ? "card" : "tag"}

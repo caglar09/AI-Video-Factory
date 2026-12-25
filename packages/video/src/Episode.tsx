@@ -1,4 +1,4 @@
-import { MATH_BOARD, VERTICAL_SAFE, fontFamily, TYPOGRAPHY_PAIRS, type Typography, type Timeline } from "@ys/core";
+import { MATH_BOARD, VERTICAL_SAFE, fontFamily, renderTypography, typographyPair, type Typography, type Timeline } from "@ys/core";
 import { TypographyFonts } from "./TypographyFonts.tsx";
 import { useMemo, type ReactNode } from "react";
 import {
@@ -129,7 +129,7 @@ export function CutIn({ children, cut, id = "cut" }: { children: ReactNode; cut?
   );
 }
 
-function Captions({ captions, typography }: { captions: Timeline["captions"]; typography?: Typography }) {
+function Captions({ captions, typography, lang }: { captions: Timeline["captions"]; typography?: Typography; lang: string }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const nowMs = (frame / fps) * 1000;
@@ -140,6 +140,8 @@ function Captions({ captions, typography }: { captions: Timeline["captions"]; ty
   if (!page) return null;
   // Dikeyde altyazı platformun alt arayüzünün üstünde ve sağdaki düğmelerden uzakta (ortalı, iki yandan eşit pay).
   const tall = height > width;
+  const bold = typography?.resolved?.captionLook === "bold";
+  const face = typography ? typographyPair(typography).body : undefined;
 
   return (
     <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: tall ? VERTICAL_SAFE.bottom + 20 : 90 }}>
@@ -147,12 +149,13 @@ function Captions({ captions, typography }: { captions: Timeline["captions"]; ty
         style={{
           maxWidth: tall ? width - 2 * (VERTICAL_SAFE.right + 10) : "80%",
           textAlign: "center",
-          fontFamily: typography ? fontFamily(TYPOGRAPHY_PAIRS[typography.pair].body) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
+          fontFamily: face ? fontFamily(face) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
           fontSize: 54,
-          fontWeight: typography ? TYPOGRAPHY_PAIRS[typography.pair].body.weight : 800,
+          fontWeight: bold ? Math.max(face?.weight ?? 800, 700) : face?.weight ?? 800,
           lineHeight: 1.25,
           color: "white",
           textShadow: "0 3px 12px rgba(0,0,0,0.85)",
+          ...(bold ? { WebkitTextStroke: "3px #111", paintOrder: "stroke fill" } : {}),
           whiteSpace: "pre-wrap",
         }}
       >
@@ -160,7 +163,7 @@ function Captions({ captions, typography }: { captions: Timeline["captions"]; ty
           const active = nowMs >= t.fromMs && nowMs < t.toMs;
           return (
             <span key={t.fromMs} style={{ color: active ? "#FFD84D" : "white" }}>
-              {t.text}
+              {bold ? t.text.toLocaleUpperCase(lang) : t.text}
             </span>
           );
         })}
@@ -187,9 +190,10 @@ export function EpisodeAudio({ timeline }: EpisodeProps) {
 
 export function Episode({ timeline }: EpisodeProps) {
   const cuts = useMemo(() => cutsOf(timeline.visuals, timeline.episodeId), [timeline.visuals, timeline.episodeId]);
+  const typography = renderTypography(timeline.typography, timeline.fonts);
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
-      <TypographyFonts key={timeline.typography?.pair ?? "legacy"} selection={timeline.typography} />
+      <TypographyFonts key={JSON.stringify(typography)} selection={typography} />
       {timeline.visuals.map((v, i) => {
         // Her çekim bir sonrakinin geçişi boyunca onun altında sürer (son çekim uzamaz).
         const duration = v.durationInFrames + (cuts[i + 1]?.frames ?? 0);
@@ -197,7 +201,7 @@ export function Episode({ timeline }: EpisodeProps) {
           <Sequence key={v.shotId} from={v.fromFrame} durationInFrames={duration} name={v.shotId}>
             <CutIn cut={cuts[i]} id={v.shotId}>
               {v.film && timeline.motion ? (
-                <FilmScene scene={v.film} look={timeline.motion} frames={v.durationInFrames} lang={timeline.lang} captions={timeline.captions.length > 0} />
+                <FilmScene scene={v.film} look={timeline.motion} frames={v.durationInFrames} lang={timeline.lang} captions={timeline.captions.length > 0} typography={typography} />
               ) : v.kind === "motion_graphic" && v.vector ? (
                 <AbsoluteFill>
                   {/* Atmosfer sahnenin içinde çizilir: yazıların, balonun ve formül tahtasının altında kalır. */}
@@ -207,7 +211,7 @@ export function Episode({ timeline }: EpisodeProps) {
                     palette={timeline.palette}
                     lineStyle={timeline.lineStyle}
                     texture={timeline.texture}
-                    typography={timeline.typography}
+                    typography={typography}
                     speech={timeline.speech}
                     ambience={v.ambience}
                     world={timeline.world === true}
@@ -227,9 +231,9 @@ export function Episode({ timeline }: EpisodeProps) {
 
       <EpisodeAudio timeline={timeline} />
 
-      {timeline.overlays?.length ? <Overlays overlays={timeline.overlays} typography={timeline.typography} /> : null}
+      {timeline.overlays?.length ? <Overlays overlays={timeline.overlays} typography={typography} /> : null}
 
-      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={timeline.typography} />}
+      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} />}
     </AbsoluteFill>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FontChoice, fontAlias, fontFamily, ResolvedTypography, Timeline, TYPOGRAPHY_PAIRS, typographyForStyle } from "../src/index.ts";
+import { FontChoice, fontAlias, fontFamily, renderTypography, resolvedFontFiles, ResolvedTypography, Timeline, TYPOGRAPHY_PAIRS, typographyForStyle, typographyPair } from "../src/index.ts";
 
 describe("episode typography", () => {
   it.each([["flat-explainer", "clear"], ["warm-documentary", "editorial"], ["paper-cutout", "warm"], ["paper-poster", "poster"], ["blueprint", "technical"]])("selects %s deterministically", (pack, pair) => {
@@ -7,6 +7,7 @@ describe("episode typography", () => {
     expect(typographyForStyle({ pack }, "en-US")).toEqual({ pair });
   });
   it("uses a custom style's explicit craft identity and preserves unsupported scripts", () => {
+    expect(typographyForStyle(undefined, "tr")).toEqual({ pair: "clear" });
     expect(typographyForStyle({ pack: "custom", craftPreset: "paper-poster" }, "tr")).toEqual({ pair: "poster" });
     expect(typographyForStyle({ pack: "blueprint" }, "ja")).toBeUndefined();
   });
@@ -23,6 +24,12 @@ describe("episode typography", () => {
     expect(FontChoice.parse({ heading: "abeezee", captionLook: "plain" })).toEqual({ heading: "abeezee", captionLook: "plain" });
     expect(() => FontChoice.parse({ captionLook: "other" })).toThrow();
     expect(() => ResolvedTypography.parse({ ...fonts, body: { ...face, files: { ...face.files, latin: "../secret" } } })).toThrow();
+    const parsed = ResolvedTypography.parse(fonts);
+    expect(resolvedFontFiles(parsed)).toEqual([face.files.latin, face.files["latin-ext"]]);
+    expect(resolvedFontFiles(undefined)).toEqual([]);
+    expect(typographyPair(renderTypography(undefined, parsed)!).heading).toEqual(parsed.heading);
+    expect(typographyPair(renderTypography({ pair: "warm" }, { reason: fonts.reason, captionLook: "bold" })!).body.weight).toBe(700);
+    expect(renderTypography(undefined, undefined)).toBeUndefined();
   });
   it("uses a matching, local extended-Latin and Latin fallback for each role", () => {
     const face = TYPOGRAPHY_PAIRS.editorial.heading;

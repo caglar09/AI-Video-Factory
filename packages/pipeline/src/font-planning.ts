@@ -43,19 +43,21 @@ export async function planFonts(store: AssetStore, lang: string, choice?: FontCh
   const captionLook = choice?.captionLook ?? inherited?.captionLook ?? "plain";
   async function role(name: "heading" | "body"): Promise<{ face?: ResolvedFont; reason: string }> {
     const userPick = choice?.[name];
-    if (!userPick && inherited) {
+    if (!userPick && inherited && !(name === "body" && captionLook === "bold" && inherited.body && inherited.body.weight < 700)) {
       const face = await usableStored(store, inherited[name], sample);
       return face ? { face, reason: inherited.reason[name] } : { reason: fallback };
     }
     const proposal = suggested?.[name];
-    const candidates = userPick ? [userPick] : proposal ? [proposal.primary, proposal.alternative] : [];
+    const candidates = userPick ? [userPick] : inherited?.[name] ? [inherited[name]!.id] : proposal ? [proposal.primary, proposal.alternative] : [];
     for (const candidate of candidates) {
       const font = FONT_CATALOGUE.find((f) => f.id === candidate || f.family.toLowerCase() === candidate.toLowerCase());
       if (!font || !sample) continue;
       const desired = name === "heading" || captionLook === "bold" ? 700 : 600;
-      const weight = [...font.weights].sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired) || b - a)[0]!;
+      const weights = name === "body" && captionLook === "bold" ? font.weights.filter((w) => w >= 700) : font.weights;
+      const weight = [...weights].sort((a, b) => Math.abs(a - desired) - Math.abs(b - desired) || b - a)[0];
+      if (!weight) continue;
       const face = await resolveFont(store, [font.id], weight, lang, sample, fetcher);
-      if (face) return { face, reason: userPick ? manual : proposal!.reason.slice(0, 500) };
+      if (face) return { face, reason: userPick ? manual : inherited ? inherited.reason[name] : proposal!.reason.slice(0, 500) };
     }
     return { reason: fallback };
   }

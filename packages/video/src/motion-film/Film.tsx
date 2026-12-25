@@ -1,4 +1,4 @@
-import { fontFamily, TYPOGRAPHY_PAIRS, type MotionLook, type MotionScene } from "@ys/core";
+import { fontFamily, typographyPair, TYPOGRAPHY_PAIRS, type MotionLook, type MotionScene, type Typography } from "@ys/core";
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from "remotion";
 import { Field, Object3D } from "./Ambient.tsx";
 import { emOf, type PartProps } from "./context.ts";
@@ -16,10 +16,10 @@ export const ILLUSTRATIVE: Record<string, string> = { tr: "Temsili veri", en: "I
  * bileşeni, sahnenin kendi çizdiği giriş örtüsü (flash, flood, flip; whip/push/iris Episode'un geçişidir) ve brifte
  * olmayan veri için her karede "temsili veri" rozeti.
  */
-export function FilmScene({ scene, look, frames, lang, captions }: { scene: MotionScene; look: MotionLook; frames: number; lang: string; captions: boolean }) {
+export function FilmScene({ scene, look, frames, lang, captions, typography }: { scene: MotionScene; look: MotionLook; frames: number; lang: string; captions: boolean; typography?: Typography }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
-  const pair = TYPOGRAPHY_PAIRS[look.type];
+  const pair = typography?.resolved ? typographyPair({ pair: look.type, resolved: typography.resolved }) : TYPOGRAPHY_PAIRS[look.type];
   const colors = colorsOf(scene.ground, look.palette);
   // Kamera güvenli kutunun ortasından büyür; içerik kameranın en büyük ölçeğinde de kutuda kalsın diye kutu o kadar daralır.
   const safe = safeBox(width, height, captions);
@@ -36,8 +36,8 @@ export function FilmScene({ scene, look, frames, lang, captions }: { scene: Moti
     height,
     box,
     colors,
-    heading: { family: fontFamily(pair.heading), weight: pair.heading.weight, em: emOf(pair.heading) },
-    body: { family: fontFamily(pair.body), weight: pair.body.weight, em: emOf(pair.body) },
+    heading: { family: fontFamily(pair.heading), weight: pair.heading.weight, em: pair.heading.em ?? emOf(pair.heading) },
+    body: { family: fontFamily(pair.body), weight: pair.body.weight, em: pair.body.em ?? emOf(pair.body) },
     lang,
     images: look.images,
     enters,

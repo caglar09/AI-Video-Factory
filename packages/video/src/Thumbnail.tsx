@@ -1,4 +1,4 @@
-import { fontFamily, TYPOGRAPHY_PAIRS, type Timeline } from "@ys/core";
+import { fontFamily, renderTypography, typographyPair, type Timeline } from "@ys/core";
 import { TypographyFonts } from "./TypographyFonts.tsx";
 import { AbsoluteFill, Img, staticFile } from "remotion";
 import { THUMB, thumbnailTitleSize, type ThumbnailSide } from "./thumbnail.ts";
@@ -19,9 +19,11 @@ export function Thumbnail({ timeline, shotId, side, title }: ThumbnailProps) {
   const bottom = side === "bottom";
   const align = bottom ? "center" : side;
   const size = thumbnailTitleSize(text);
+  const typography = renderTypography(timeline.typography, timeline.fonts);
+  const face = typography ? typographyPair(typography).heading : undefined;
   return (
     <AbsoluteFill style={{ background: "#111" }}>
-      <TypographyFonts key={timeline.typography?.pair ?? "legacy"} selection={timeline.typography} />
+      <TypographyFonts key={JSON.stringify(typography)} selection={typography} />
       {visual?.vector ? (
         <VectorScene
           visual={{ ...visual, overlay: undefined, vector: { ...visual.vector, texts: [] } }}
@@ -29,7 +31,7 @@ export function Thumbnail({ timeline, shotId, side, title }: ThumbnailProps) {
           palette={timeline.palette}
           lineStyle={timeline.lineStyle}
           texture={timeline.texture}
-          typography={timeline.typography}
+          typography={typography}
           insets={false}
           world={timeline.world === true}
         />
@@ -45,9 +47,9 @@ export function Thumbnail({ timeline, shotId, side, title }: ThumbnailProps) {
           ...(bottom ? { left: 56, right: 56 } : { [side]: 56, maxWidth: THUMB.width * 0.56 }),
           bottom: bottom ? 48 : 72,
           textAlign: align,
-          fontFamily: timeline.typography ? fontFamily(TYPOGRAPHY_PAIRS[timeline.typography.pair].heading) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
+          fontFamily: face ? fontFamily(face) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
           fontSize: size,
-          fontWeight: timeline.typography ? TYPOGRAPHY_PAIRS[timeline.typography.pair].heading.weight : 900,
+          fontWeight: face?.weight ?? 900,
           lineHeight: 1.02,
           letterSpacing: -1,
           color: "white",
