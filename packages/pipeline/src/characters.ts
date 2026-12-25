@@ -1,6 +1,7 @@
-import { CharacterIdentityCard, CharacterUpdate, drawingKeyOf, isCardShaky, isCardUsable, isDrawnCharacter, PhotoLook, stylePackOf, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
+import { CharacterIdentityCard, CharacterUpdate, drawingKeyOf, isCardShaky, isCardUsable, isDrawnCharacter, PhotoLook, stylePackOf, isLocalizedError, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
+import { acquireLockForKey } from "./lock.ts";
 import { libraryIdOf, listLibraryCharacters, seriesMascots, type LibraryCharacter } from "./library.ts";
 import { motionModeOf, type EpisodeInput } from "./state.ts";
 
@@ -11,6 +12,32 @@ export const identityCardKey = (id: string) => `${CHARACTER_PREFIX}${id}/identit
 
 function validateId(id: string): void {
   if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.character.invalidId", { id: String(id) }));
+}
+
+const CARD_LOCK_WAIT_MS = 10_000;
+const CARD_LOCK_POLL_MS = 25;
+
+/**
+ * Kart yazımı ile karakter silme sırayla çalışır: kart ayrı anahtarda durduğu için CAS silinen karakteri görmez.
+ * En içteki kilittir (tutulurken başka kilit alınmaz), bu yüzden iş kilitleriyle kilitlenme yapmaz.
+ */
+async function withCardLock<T>(store: AssetStore, id: string, run: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + CARD_LOCK_WAIT_MS;
+  let release: (() => Promise<void>) | undefined;
+  while (!release) {
+    try {
+      release = await acquireLockForKey(store, `character-${id}`, `${CHARACTER_PREFIX}${id}/card.lock`);
+    } catch (error) {
+      const key = isLocalizedError(error) ? error.text.key : undefined;
+      if ((key !== "err.lock.busy" && key !== "err.lock.contended") || Date.now() >= deadline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, CARD_LOCK_POLL_MS));
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await release().catch(() => undefined);
+  }
 }
 
 export function libraryCharacterOf(character: LibraryCharacter): SharedCharacterRecord {
@@ -58,7 +85,8 @@ export class CharacterRepository {
     validateId(id);
     const stored = await getJson<unknown>(this.store, identityCardKey(id)).catch(() => null);
     const parsed = CharacterIdentityCard.safeParse(stored);
-    return parsed.success && parsed.data.characterId === id ? parsed.data : null;
+    // Sahibi silinmiş kart sunulmaz.
+    return parsed.success && parsed.data.characterId === id && (await this.get(id)) ? parsed.data : null;
   }
 
   /** Diskteki kart ve baytları; dosya yoksa ikisi de null. Okunamayan kartta hata: yazacak olan üstüne boş kart koymasın. */
@@ -74,7 +102,7 @@ export class CharacterRepository {
     }
     const parsed = CharacterIdentityCard.safeParse(raw);
     if (!parsed.success || parsed.data.characterId !== id) throw new LocalizedError(msg("err.character.cardUnreadable", { id }));
-    return { card: parsed.data, bytes };
+    return { card: (await this.get(id)) ? parsed.data : null, bytes };
   }
 
   /** `getIdentityCard`'ın yazanlar için hâli: okunamayan kart "yok" sayılmaz. */
@@ -88,22 +116,27 @@ export class CharacterRepository {
     if (!card) throw new LocalizedError(msg("err.character.notFound", { id }));
     const next = CharacterIdentityCard.parse(await change(card));
     if (next.characterId !== id) throw new LocalizedError(msg("err.character.cardMismatch"));
-    if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
     if (!this.store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
-    if (!(await this.store.compareAndSwap(identityCardKey(id), bytes, new TextEncoder().encode(JSON.stringify(next)), "application/json"))) return null;
-    await this.update(id, { identityCardId: next.id });
-    return next;
+    // `change` kilit dışında çalışır (araya giren yazımı CAS yakalar); silme ile yazım kilidin içinde sıraya girer.
+    return withCardLock(this.store, id, async () => {
+      if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
+      if (!(await this.store.compareAndSwap!(identityCardKey(id), bytes, new TextEncoder().encode(JSON.stringify(next)), "application/json"))) return null;
+      await this.update(id, { identityCardId: next.id });
+      return next;
+    });
   }
 
   async saveIdentityCard(id: string, raw: IdentityCard): Promise<IdentityCard> {
     validateId(id);
     const card = CharacterIdentityCard.parse(raw);
     if (card.characterId !== id) throw new LocalizedError(msg("err.character.cardMismatch"));
-    if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
-    // Bankadaki eski SVG/JSON salt okunur kalır; kart ve güncelleme silinebilen ortak gölge kayda gider.
-    await putJson(this.store, identityCardKey(id), card);
-    await this.update(id, { identityCardId: card.id });
-    return card;
+    return withCardLock(this.store, id, async () => {
+      if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
+      // Bankadaki eski SVG/JSON salt okunur kalır; kart ve güncelleme silinebilen ortak gölge kayda gider.
+      await putJson(this.store, identityCardKey(id), card);
+      await this.update(id, { identityCardId: card.id });
+      return card;
+    });
   }
 
   async linkVector(id: string, bankKey: string): Promise<SharedCharacterRecord> {
@@ -150,15 +183,19 @@ export class CharacterRepository {
 
   async delete(id: string): Promise<boolean> {
     validateId(id);
-    const stored = await getJson<unknown>(this.store, characterKey(id)).catch(() => null);
-    const parsed = SharedCharacter.safeParse(stored);
-    if (parsed.success && parsed.data.id === id) {
-      await this.store.delete(characterKey(id));
-      return true;
-    }
-    const character = await this.get(id);
-    if (!character) return false;
-    throw new LocalizedError(msg("err.character.bankDelete", { name: character.name }));
+    return withCardLock(this.store, id, async () => {
+      const stored = await getJson<unknown>(this.store, characterKey(id)).catch(() => null);
+      const parsed = SharedCharacter.safeParse(stored);
+      if (parsed.success && parsed.data.id === id) {
+        await this.store.delete(characterKey(id));
+        // Bankadaki karakterin gölge kaydı silindiyse karakter durur, kartı da durur.
+        if (!(await this.get(id))) await this.store.delete(identityCardKey(id));
+        return true;
+      }
+      const character = await this.get(id);
+      if (!character) return false;
+      throw new LocalizedError(msg("err.character.bankDelete", { name: character.name }));
+    });
   }
 }
 
@@ -172,7 +209,7 @@ export async function shakyCardWarning(store: AssetStore, used: { characterId?: 
   for (const id of new Set([...(used.characterIds ?? []), ...(used.characterId ? [used.characterId] : [])])) {
     const card = await repository.getIdentityCard(id).catch(() => null);
     if (!isCardUsable(card) || !isCardShaky(card!)) continue;
-    names.push((await repository.get(id))?.name ?? id);
+    names.push((await repository.get(id))!.name);
   }
   return names.length ? msg("log.card.shaky", { names: names.join(", ") }) : undefined;
 }

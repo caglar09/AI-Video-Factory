@@ -231,9 +231,9 @@ describe("onaysız ya da eksik kart uyarısı (CLI ve MCP)", () => {
     const warning = await shakyCardWarning(store, { characterIds: [partial, full], characterId: draft });
     expect(formatText("tr", warning!)).toBe("Eksik, Onaysız: karakter kartı onaysız ya da eksik; yandan ve arkadan çekimlerde karakter kayabilir.");
     expect(formatText("en", warning!)).toContain("Eksik, Onaysız: the identity card is unapproved or incomplete");
-    // Kartı kalmış, kaydı silinmiş karakter kimliğiyle anılır.
+    // Sahipsiz kalmış kart sayılmaz.
     await store.delete(`library/characters/${partial}/character.json`);
-    expect(formatText("tr", (await shakyCardWarning(store, { characterId: partial }))!)).toContain(partial);
+    expect(await shakyCardWarning(store, { characterId: partial })).toBeUndefined();
   });
 });
 
@@ -298,5 +298,44 @@ describe("karakter kaydı okunan sürümün üstüne yazılır", () => {
     vi.restoreAllMocks();
     Object.assign(s, { compareAndSwap: undefined });
     await expect(repo.update(other.id, { name: "Mina" })).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
+  });
+
+  it("silme ile kart onayı birbirini dışlar; sahipsiz kart sunulmaz ve onaylanamaz (E4)", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const { id: characterId } = await repo.create({ name: "Ada", description: "d" });
+    const now = new Date().toISOString();
+    const card = CharacterIdentityCard.parse({ id: "c", characterId, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await repo.saveIdentityCard(characterId, card);
+    const swap = s.compareAndSwap.bind(s);
+    let deleting: Promise<boolean> | undefined;
+    let done = false;
+    vi.spyOn(s, "compareAndSwap").mockImplementation(async (...args) => {
+      if (args[0] === identityCardKey(characterId) && !deleting) {
+        deleting = new CharacterRepository(s).delete(characterId).then((value) => { done = true; return value; });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        // Kart yazılırken silme bekler.
+        expect(done).toBe(false);
+      }
+      return swap(...args);
+    });
+    expect(await repo.updateIdentityCard(characterId, (current) => approveCard(current, now))).toMatchObject({ approvedAt: now });
+    expect(await deleting).toBe(true);
+    vi.restoreAllMocks();
+    expect(await s.get(identityCardKey(characterId))).toBeNull();
+    // Okuma ile yazma arasında silinen karaktere kart yazılmaz.
+    const other = await repo.create({ name: "Eda", description: "d" });
+    await repo.saveIdentityCard(other.id, { ...card, characterId: other.id });
+    await expect(repo.updateIdentityCard(other.id, async (current) => {
+      await new CharacterRepository(s).delete(other.id);
+      return current;
+    })).rejects.toMatchObject({ text: { key: "err.character.notFound" } });
+    expect(await s.get(identityCardKey(other.id))).toBeNull();
+    await expect(repo.updateIdentityCard(characterId, (current) => current)).rejects.toMatchObject({ text: { key: "err.character.notFound" } });
+    await expect(repo.saveIdentityCard(characterId, card)).rejects.toMatchObject({ text: { key: "err.character.notFound" } });
+    // Daha önce sahipsiz kalmış kart.
+    await putJson(s, identityCardKey(characterId), card);
+    expect(await repo.getIdentityCard(characterId)).toBeNull();
+    expect(await repo.readIdentityCard(characterId)).toBeNull();
   });
 });
