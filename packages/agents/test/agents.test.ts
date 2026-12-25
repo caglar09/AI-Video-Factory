@@ -599,6 +599,22 @@ describe("vektör ajanları", () => {
     expect(b.options.effort).toBe("medium");
   });
 
+  it("ofis komedisi için çizim ve kapı amaçlanan büyük başı aynı kuralla ister", async () => {
+    const big = { ...style, pack: "office-comedy" };
+    const person = { kind: "character" as const, name: "Mina", description: "adult editor" };
+    const front = await capture((d) => vectorDesigner(person, big, d));
+    expect(front.system).toContain("40–45% of standing height");
+    expect(front.system).toContain('id="arm-r">: rotates around (260, 365)');
+    expect(front.system).not.toContain("Head about 1/6");
+    expect(front.system).not.toContain("Worked example of the construction");
+    const side = await capture((d) => vectorDesigner({ ...person, view: "side", proportion: "bigHead" }, big, d));
+    expect(side.system).toContain('id="arm-r">: rotates around (200, 365)');
+    const legacy = await capture((d) => vectorDesigner({ ...person, view: "side", proportion: null }, big, d));
+    expect(legacy.system).toContain('id="arm-r">: rotates around (200, 300)');
+    const gate = await capture((d) => assetGate({ ...person, guess: { guess: "adult", confidence: 8 }, drawing: img(9), style: { artStyle: big.artStyle, palette: big.palette, bigHead: true } }, d));
+    expect(gate.prompt).toContain("intentionally large head (40–45% of height)");
+  });
+
   it("yan görünüş: yan iskelet tuvali, ön çizimin SVG'si ve görüntüsü; gerçek özne metni yok", async () => {
     const a = await capture((d) =>
       vectorDesigner({ kind: "character", name: "Billy", description: "rider", view: "side", front: "<svg>ön</svg>", references: [img(5)] }, style, d),

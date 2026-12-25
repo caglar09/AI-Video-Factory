@@ -1333,6 +1333,23 @@ export const STYLE_PACKS: readonly StylePack[] = [
     texture: "none",
     designNotes: "Cut the head, compact torso and limbs as separate flat paths with dark brown strokes. Overlap translucent red, amber, green and blue fills at circular pivots. A side view is natural, but keep every orientation flat. Shape eyes as bold almonds, vary brows and mouths for expression and cut fingers into scalloped silhouettes. Punch rows of tiny holes along seams using masks. Build objects and scenery from simpler leather shapes over a warm cream glow.",
   },
+  {
+    id: "office-comedy",
+    group: "line",
+    proportion: "bigHead",
+    name: { tr: "Ofis komedisi", en: "Office comedy" },
+    suits: "adult office comedy, workplace stories, business satire, conversations and contemporary life",
+    artStyle: "adult workplace comedy with bold outlined flat vector characters",
+    palette: ["#20243f", "#513b68", "#238c87", "#df8557", "#f4c76a", "#f4e7ce"],
+    lighting: "warm yellow window light against a softly lit purple and teal evening interior",
+    lensLanguage: "eye-level office conversations, readable medium shots and expressive close-ups",
+    promptPrefix: "original adult workplace comedy illustration, large expressive heads, compact bodies, even dark navy outlines, flat colours and soft evening office light,",
+    character: { fit: "good", look: "adult office comedy vector character with a very large slightly squared head, compact body, expressive round eyes, heavy lids and even dark navy outlines" },
+    negativeRules: [...NO_TEXT, "childlike chibi proportions or baby features", "existing characters or likenesses", "photorealism", "busy textures"],
+    lineStyle: "outline",
+    texture: "none",
+    designNotes: "Invent distinct adult characters with individual age cues, clothing and silhouettes. Heads occupy 40–45% of standing height, slightly squared with large round white eyes, dark pupils and heavy lids; compact bodies and simple hands have a distinct thumb. Use thick even dark navy outlines and flat fills with one soft shadow or gradient on face and hair. Build evening offices in purple and teal with orange accents, warm yellow windows and a soft distant city.",
+  },
 ];
 
 
