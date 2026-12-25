@@ -107,6 +107,18 @@ describe("harcama onayının hesabı", () => {
   });
 });
 
+describe("eski kayıttaki harcama sorusu", () => {
+  it("çekim listesi olmayan klip sorusu onaylanır: kayıttaki hareketli çekimler yazılır", () => {
+    const state = makeState({ budgetUsd: undefined }, {
+      waitingFor: "cost",
+      shots: [{ id: "a", kind: "ai_clip" }, { id: "b", kind: "still_motion" }] as never,
+      costRequest: { usd: 0.4, at: "t", spentUsd: 0, providerId: "p", ceilingUsd: 0.5, unknownProviders: [], clips: { shots: 2, moving: 1 } },
+    });
+    approveCost(state, { usd: 0.4 });
+    expect(state.costApproval).toMatchObject({ clips: true, clipShots: ["a"] });
+  });
+});
+
 describe("bölüm: sınır yazılmamış", () => {
   it("ücretli sağlayıcı onaysız hiç çağrılmaz; devam ettirmek ve baştan almak da çağırmaz; onaydan sonra bir kez sorulmuş olur", async () => {
     const { h, state, voice, ledger } = episode([paid()]);

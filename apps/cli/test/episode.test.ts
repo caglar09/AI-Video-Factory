@@ -503,6 +503,13 @@ describe("episode run, show, preview", () => {
     ]);
   });
 
+  it("show: içerik kapısı olmayan beklemede --seen satırı yazmaz", async () => {
+    const { pipeline } = fakePipeline([base({ waitingFor: "cost" })]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("⏸ Onay bekleniyor: cost  →  pnpm ys episode approve e1 cost");
+    expect(out.join("\n")).not.toContain("--seen");
+  });
+
   it("show en kısa özet: hareket modu yoksa karışık; konsepti olmayan kadro", async () => {
     const { pipeline } = fakePipeline([base({ cast: { characters: [{ id: "c1", name: "A" }], locations: [] } as unknown as EpisodeState["cast"], shots: [] })]);
     await episodeCommand(pipeline, "show", "e1", {});

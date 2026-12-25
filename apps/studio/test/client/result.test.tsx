@@ -214,6 +214,13 @@ describe("3D model hâli", () => {
     expect(screen.getByText(tr("result.action.failed"))).toBeTruthy();
   });
 
+  it("says the action failed when the refusal has no readable body", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
+    renderIn(<ResultView data={model()} now={NOW} ask={false} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("result.model.approve") }));
+    expect(await screen.findByText(tr("result.action.failed"))).toBeTruthy();
+  });
+
   it("shows the server's sentence and refreshes when the model changed under the approval", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "3B model değişti" }, { status: 409 })));
     router.refresh.mockClear();
