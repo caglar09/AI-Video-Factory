@@ -1339,6 +1339,27 @@ it("the story critic gets each frame's place in the narration; the image critic 
  expect(frames.map((f) => [f.before, f.during, f.after])).toEqual([["", "bir iki", "üç bir iki üç"], ["bir iki", "üç", "bir iki üç"]]);
 });
 
+it("the story critic is told what the drawn objects are; set pieces, furniture and people are left out", async () => {
+ const h = harness(); agents();
+ const id = await keyframeReady(h, {});
+ h.store.putText("lib/desk.svg", PROP_SVG);
+ h.store.putJsonSync("lib/desk.svg.json", { realHeight: 0.8, surface: 0.9, grounded: true });
+ const before = await h.load(id);
+ Object.assign(before.vectorProps!, {
+  "p-seyahat-namesi": { description: "old book", key: "lib/done.svg" },
+  o1: { description: "brass astrolabe", name: "Usturlap", key: "lib/done.svg" },
+  "p-desk": { description: "writing desk", key: "lib/desk.svg" },
+  "set-l1-1": { description: "cupboard", key: "lib/done.svg", set: "l1" },
+ });
+ before.shots![0]!.vector = vshot({ layers: ["p-seyahat-namesi", "p-seyahat-namesi", "o1", "p-desk", "set-l1-1", "c1"].map((asset, i) => ({ asset, x: 200 + i * 250, depth: 0.4 })) });
+ await h.pipeline.save(before);
+ onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 9)), lessons: [] }));
+ await h.pipeline.run(id, { only: "keyframes" });
+ const frames = callsOf("storyCritic").flatMap((c) => c.args[0] as { shotId: string; objects?: string[] }[]);
+ expect(frames.find((f) => f.shotId === "s1-sh1")!.objects).toEqual(["seyahat namesi: old book", "Usturlap: brass astrolabe"]);
+ expect(frames.find((f) => f.shotId === "s1-sh2")).not.toHaveProperty("objects");
+});
+
 it("if either call fails the frames count as unreviewed, never as passed", async () => {
  for (const broken of ["sceneCritic", "storyCritic"] as const) {
   resetFakes();

@@ -341,15 +341,17 @@ describe("görsel denetçiler", () => {
 
   it("hikâye denetimi ayrı çağrıdır: kare başına anlatılan, duyulan ve henüz anlatılmayan ayrı yazılır", async () => {
     const frames = [
-      { shotId: "s2-sh1", image: img(3), before: "Camide uyandım.", during: "Sonra yazdım.", after: "Kitap oldu.", place: "Ahi Çelebi Camii" },
+      { shotId: "s2-sh1", image: img(3), before: "Camide uyandım.", during: "Sonra yazdım.", after: "Kitap oldu.", place: "Ahi Çelebi Camii", objects: ["seyahatname: old book", "horse: brown horse"] },
       { shotId: "s3-sh1", image: img(4), before: "", during: "", after: "" },
     ];
     const a = await capture((d) => storyCritic(frames, d));
     expect(a.prompt).toBe(
-      'Image 1 = s2-sh1\n  Told before this frame: "Camide uyandım."\n  Heard during this frame: "Sonra yazdım."\n  NOT told yet: "Kitap oldu."\n  Drawn background: "Ahi Çelebi Camii"\nImage 2 = s3-sh1\n  Told before this frame: nothing, the video starts here\n  Heard during this frame: nothing\n  NOT told yet: nothing, the video ends here\nAnswer all 3 checks for each of the 2 image(s).',
+      'Image 1 = s2-sh1\n  Told before this frame: "Camide uyandım."\n  Heard during this frame: "Sonra yazdım."\n  NOT told yet: "Kitap oldu."\n  Drawn background: "Ahi Çelebi Camii"\n  Drawn objects: "seyahatname: old book"; "horse: brown horse"\nImage 2 = s3-sh1\n  Told before this frame: nothing, the video starts here\n  Heard during this frame: nothing\n  NOT told yet: nothing, the video ends here\nAnswer all 3 checks for each of the 2 image(s).',
     );
     expect(a.system).toContain("- off_story: Does the frame show what the narration is telling");
     expect(a.system).toContain("only in the 'not told yet' part");
+    // Kitap anlatılmadan önce çizildiğinde denetçi onu "sıradan bir eşya" sayıyordu: nesnenin ne olduğu adıyla verilir.
+    expect(a.system).toContain("a drawn object is what its name says, even when it looks generic");
     // Yalnız anılan kişi (kutsal kişi hiç çizilmez) eksik sayılmaz: yoksa düzeltme turu onu çizdirmeye çalışırdı.
     expect(a.system).toContain("A person the story only speaks of need not be drawn, and sacred figures never are");
     // Geride kalan mekân ayrı bir maddedir: tek "off_story" sorusunda denetçi öndeki nesneye bakıp arka planı geçiyordu.

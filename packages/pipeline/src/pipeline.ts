@@ -176,6 +176,7 @@ import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
 import { boardAccent, cleanMath, renderBoard } from "./manim.ts";
 import { lintShot } from "@ys/video/lint";
+import { isFurniture } from "@ys/video/callout";
 import { stillMoment } from "@ys/video/moment";
 import { withSets } from "./set-dressing.ts";
 import { restoreWords, sayPlan } from "./pronounce.ts";
@@ -2168,11 +2169,22 @@ export class EpisodePipeline {
       const id = baseBackgroundId(s.vector.background);
       return state.cast?.locations.find((l) => l.id === id)?.name ?? state.vectorProps?.[id]?.description;
     };
+    // Karede çizili eşyalar adıyla: denetçi anlatılmadan önce gösterilen kitabı "sıradan bir eşya" sayıyordu (25 Ara,
+    // Evliya s2-sh3, Seyahatname). Yönetmenin uydurduğu eşyanın adı kimliğidir ("p-seyahatname"). Set eşyası ve mobilya
+    // hikâyenin söylediği şey değildir.
+    const drawnObjects = (s: PlannedShotState) =>
+      [...new Set(s.vector?.layers.map((l) => l.asset))].flatMap((id) => {
+        const prop = state.vectorProps?.[id];
+        const asset = timeline.vectorAssets[id];
+        if (!prop || !asset || prop.set || isFurniture(asset)) return [];
+        return [`${prop.name ?? id.replace(/^p(rop)?[-_]/, "").replace(/[-_]+/g, " ")}: ${prop.description}`];
+      });
     // Karenin anlatımdaki yeri kelime zamanlarından: öncesi, karede duyulan, henüz anlatılmayan.
     const narrationAt = (shotId: string) => {
       const s = shots.find((x) => x.id === shotId)!;
       const place = drawnPlace(s);
-      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}) };
+      const objects = drawnObjects(s);
+      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}), ...(objects.length ? { objects } : {}) };
     };
     const critique = async (batch: typeof shots) => {
       const items = await Promise.all(
