@@ -1,7 +1,7 @@
 import { agentAttemptObserver } from "./attempt-events.ts";
 import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSettings, failureDiagnostic, fallbackChain, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -136,7 +136,11 @@ async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Prom
       previous?.(event);
     } };
   }
-  const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
+  const chain = call.modelOverride ? [] : fallbackChain(
+    modelFor(call.name, call.model, deps.models),
+    deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? [],
+    deps.openaiProviders,
+  );
   try {
     return await runStructuredWithRetries(call, deps, chain[0]);
   } catch (first) {

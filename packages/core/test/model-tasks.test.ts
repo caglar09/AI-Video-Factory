@@ -4,7 +4,9 @@ import {
   cleanRouting,
   EMPTY_ROUTING,
   llmBilling,
+  fallbackChain,
   llmFallbacks,
+  routingView,
   MODEL_TASKS,
   mediaOrder,
   resolveRole,
@@ -141,6 +143,23 @@ describe("LLM yönlendirme", () => {
     expect(llmFallbacks({ tasks: { image: { models: ["a", "b"], allowPaidFallback: true } } })).toEqual({});
   });
 
+  it("etkin birincil model yedeklerden çıkar; ekran özeti de aynı listeyi verir", () => {
+    const chain: RoutingSettings = { tasks: { script: { models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], allowPaidFallback: false } } };
+    const roleModels = { screenwriter: "claude-sonnet-5-5" } as const;
+    expect(resolveRole("screenwriter", { routing: chain, roleModels })).toMatchObject({ model: "claude-sonnet-5-5", fallbacks: ["claude-haiku-5-5"] });
+    expect(resolveRole("screenwriter", { routing: chain, roleModels: {}, jobModels: { screenwriter: "claude-haiku-5-5" } }).fallbacks).toEqual(["claude-sonnet-5-5"]);
+    // Çıplak model adı ile `openai:` biçimi aynı modeldir.
+    expect(fallbackChain("openai:free:m1", ["m1", "claude-haiku-5-5", "claude-haiku-5-5"], providers.filter((p) => p.id === "free"))).toEqual(["claude-haiku-5-5"]);
+
+    const roles = Object.fromEntries((taskById("script") as { roles: readonly string[] }).roles.map((r) => [r, "claude-sonnet-5-5"]));
+    const view = routingView({ routing: chain, roleModels: roles, providers: [] });
+    expect(view.find((t) => t.id === "script")).toMatchObject({ model: "claude-sonnet-5-5", fallbacks: ["claude-haiku-5-5"] });
+    // Etkin model (bağlantısı kopan seçimin yerine geçen) de listeden çıkar.
+    const effective = Object.fromEntries(Object.keys(roles).map((r) => [r, "claude-haiku-5-5"]));
+    const replaced = routingView({ routing: chain, roleModels: roles, effectiveModels: effective, providers: [] });
+    expect(replaced.find((t) => t.id === "script")).toMatchObject({ model: "claude-haiku-5-5", fallbacks: ["claude-sonnet-5-5"] });
+  });
+
   it("çözümleme önceliği: bu iş > ajan > görev > varsayılan", () => {
     const base = { routing, roleModels: { "script-doctor": "claude-haiku-5-5" } as const, openaiProviders: providers };
     expect(resolveRole("screenwriter", { ...base, jobModels: { screenwriter: "claude-fable-5-2" } })).toMatchObject({ source: "job", model: "claude-fable-5-2" });
@@ -182,7 +201,6 @@ describe("routingView", () => {
     { id: "b", capabilities: ["t2i" as const], billing: "paid" as const, local: false },
   ];
   it("reports defaults, task routes, mixed roles and media order", async () => {
-    const { routingView } = await import("../src/model-tasks.ts");
     const empty = routingView({ routing: { tasks: {} }, roleModels: {}, providers });
     expect(empty.find((t) => t.id === "story")!.source).toBe("default");
     expect(empty.find((t) => t.id === "image")).toMatchObject({ model: null, source: "auto" });

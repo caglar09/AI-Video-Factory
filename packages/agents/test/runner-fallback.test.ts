@@ -87,4 +87,28 @@ describe("yedek modeller", () => {
       runStructured({ ...call, signal: abort.signal }, { queryFn: failing, fallbacks: { screenwriter: ["claude-haiku-5-5", "claude-sonnet-5-5"] } }),
     ).rejects.toThrow();
   });
+
+  it("etkin birincil model yedek zincirinde yeniden denenmez", async () => {
+    // Görev sırası A, B, C; role ayrıca B seçilmiş: sıra B, C olmalı (B, B, C değil).
+    const seen: string[] = [];
+    await expect(
+      runStructured(call, {
+        queryFn: queryFor(["claude-sonnet-5-5", "claude-haiku-5-5"], seen),
+        models: { screenwriter: "claude-sonnet-5-5" },
+        fallbacks: { screenwriter: ["claude-sonnet-5-5", "claude-haiku-5-5"] },
+      }),
+    ).rejects.toThrow("boom");
+    expect(seen).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+  });
+
+  it("çağrının varsayılan modeli ya da yinelenen yedek de tek kez denenir", async () => {
+    const seen: string[] = [];
+    await expect(
+      runStructured(call, {
+        queryFn: queryFor(["claude-opus-5-5", "claude-haiku-5-5"], seen),
+        fallbacks: { screenwriter: ["claude-opus-5-5", "claude-haiku-5-5", "claude-haiku-5-5"] },
+      }),
+    ).rejects.toThrow("boom");
+    expect(seen).toEqual(["claude-opus-5-5", "claude-haiku-5-5"]);
+  });
 });
