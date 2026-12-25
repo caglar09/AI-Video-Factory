@@ -546,7 +546,7 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated[0]![0].prompt).toBe("İkinci");
     await store.put(`unknown/${work.id}/generate~photo-1.json`, new TextEncoder().encode("{}"));
     expect((await cli("photo", "run", project.id, work.id, "--retry-unknown")).code).toBe(0);
-    expect(await store.list(`unknown/${work.id}/`)).toEqual([]);
+    expect(await store.list(`unknown/${work.id}/`)).toEqual([`unknown/${work.id}/generate~photo-1.json`]);
   });
 
   it("lists saved styles and passes their id into photo work", async () => {

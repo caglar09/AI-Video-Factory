@@ -391,6 +391,55 @@ describe("jobs hub", () => {
     expect(partial.results[0]).toMatchObject({ ok: false, error: "disk", title: expect.any(String) });
   });
 
+  it("bulk deletion rechecks each work after an earlier deletion", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Yarış");
+    const first = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    const second = await projects.createWork(project.id, "photo", { prompt: "b", budgetUsd: 1 });
+    const original = ProjectRepo.prototype.deleteWork;
+    vi.spyOn(ProjectRepo.prototype, "deleteWork").mockImplementation(async function (this: ProjectRepo, projectId, workId) {
+      if (workId === first.id) {
+        const current = await projects.getWork(project.id, second.id);
+        current!.waitingFor = "preview";
+        await projects.saveWork(current!);
+      }
+      return original.call(this, projectId, workId);
+    });
+    const results = await hubLib.deleteHubItems("tr", [{ id: first.id, projectId: project.id }, { id: second.id, projectId: project.id }]);
+    expect(results.map((item) => item.ok)).toEqual([true, false]);
+    expect(results[1]?.error).toBeTruthy();
+    expect(await projects.getWork(project.id, second.id)).not.toBeNull();
+  });
+
+  it("bulk deletion reports an episode that starts before its lock is acquired", async () => {
+    const episode = { id: "ep-race", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState;
+    const episodes = server.repo();
+    await episodes.save(episode);
+    const running = { ...episode, stats: { style: { startedAt: new Date(NOW).toISOString() } } } as EpisodeState;
+    const load = vi.spyOn(episodes, "load").mockResolvedValueOnce(episode).mockResolvedValueOnce(running);
+    const results = await hubLib.deleteHubItems("tr", [{ id: episode.id }]);
+    expect(results[0]).toMatchObject({ ok: false, error: expect.stringContaining("önce") });
+    load.mockRestore();
+    expect(await episodes.load(episode.id)).toBeDefined();
+  });
+
+  it("bulk deletion preserves a bank job restarted after the list was read", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().emit("close", 1);
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Yarış");
+    const first = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    const original = ProjectRepo.prototype.deleteWork;
+    vi.spyOn(ProjectRepo.prototype, "deleteWork").mockImplementation(async function (this: ProjectRepo, projectId, workId) {
+      server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+      return original.call(this, projectId, workId);
+    });
+    const results = await hubLib.deleteHubItems("tr", [{ id: first.id, projectId: project.id }, { id: CHARACTER_BANK_ID }]);
+    expect(results.map((item) => item.ok)).toEqual([true, false]);
+    expect(results[1]?.error).toBeTruthy();
+    expect(server.getJob(CHARACTER_BANK_ID)?.status).toBe("running");
+  });
+
   it("deletes a waiting job only with `waiting`, never a running one", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Bekleyen");
@@ -407,8 +456,10 @@ describe("jobs hub", () => {
     expect(refused[1]!.error).toContain("önce durdur");
     expect(await projects.getWork(project.id, waiting.id)).not.toBeNull();
 
-    const results = await del({ items, done: true, waiting: true });
-    expect(results.map((r) => r.ok)).toEqual([true, false]);
+    const bulk = await del({ items, done: true, waiting: true });
+    expect(bulk.map((r) => r.ok)).toEqual([false, false]);
+    const results = await del({ items: [items[0]], done: true, waiting: true });
+    expect(results.map((r) => r.ok)).toEqual([true]);
     expect(await projects.getWork(project.id, waiting.id)).toBeNull();
     expect(await projects.getWork(project.id, running.id)).not.toBeNull();
     await release();

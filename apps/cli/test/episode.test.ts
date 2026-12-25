@@ -548,29 +548,36 @@ describe("episode run, show, preview", () => {
       waitingFor: "cost",
       costRequest: { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [], retry: ["episode", "run", "e1", "--only", "voice"] },
     });
-    const { pipeline, calls } = fakePipeline([waiting]);
+    const { pipeline } = fakePipeline([waiting]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(waiting);
     await episodeCommand(pipeline, "show", "e1", {});
     expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık $0.4000  →  pnpm ys episode approve-cost e1");
     out = [];
-    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    await episodeCommand(pipeline, "approve-cost", "e1", {}, store);
     expect(out).toEqual(["Harcama onaylandı: $0.4000  →  pnpm ys episode run e1 --only voice"]);
-    expect(calls.saved.at(-1)?.costApproval).toMatchObject({ usd: 0.4 });
+    expect((await repo.load("e1")).costApproval).toMatchObject({ usd: 0.4 });
     await expect(episodeCommand(pipeline, "approve-cost", undefined, {})).rejects.toThrow("Kullanım: episode approve-cost <id>");
   });
 
   it("tutarı bildirilmeyen deneme klibi sorusunda $0 yazmaz; onay yalnız denemeye geçer", async () => {
-    const { pipeline, calls } = fakePipeline([base({
+    const waiting = base({
       id: "e1",
       waitingFor: "cost",
       costRequest: { usd: 0, at: "x", spentUsd: 0, providerId: "video:unknown", ceilingUsd: 0, unknownProviders: ["video:unknown"], trial: true },
-    })]);
+    });
+    const { pipeline } = fakePipeline([waiting]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(waiting);
     await episodeCommand(pipeline, "show", "e1", {});
     expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık video:unknown: fiyat bildirmiyor  →  pnpm ys episode approve-cost e1");
     out = [];
-    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    await episodeCommand(pipeline, "approve-cost", "e1", {}, store);
     expect(out).toEqual(["Harcama onaylandı: video:unknown: fiyat bildirmiyor  →  pnpm ys episode run e1"]);
-    expect(calls.saved.at(-1)?.costApproval).toBeUndefined();
-    expect(calls.saved.at(-1)?.trialApproval).toMatchObject({ usd: 0 });
+    expect((await repo.load("e1")).costApproval).toBeUndefined();
+    expect((await repo.load("e1")).trialApproval).toMatchObject({ usd: 0 });
   });
 
   it("hareket notlu bölüm: show notu ve anlaşılanı yazar; klip sorusu çekim sayısını, ilk soru kliplerin en çok tutarını söyler", async () => {
@@ -596,24 +603,53 @@ describe("episode run, show, preview", () => {
   });
 });
 
+it("CLI decisions refuse a running episode and retain the latest saved progress", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-lock-")));
+  const repo = new EpisodeRepo(store);
+  const state = base({ concept: { candidates: { c1: [{ key: "a", mimeType: "x" }] }, selected: {} } });
+  await repo.save(state);
+  const h = fakePipeline([state]);
+  await expect(episodeCommand(h.pipeline, "select", state.id, { pick: "c1=0" })).rejects.toThrow("depo gerekli");
+  await expect(episodeCommand(h.pipeline, "approve", state.id, { gate: "script" })).rejects.toThrow("depo gerekli");
+  await expect(episodeCommand(h.pipeline, "approve-cost", state.id, {})).rejects.toThrow("depo gerekli");
+  const release = await acquireLock(store, state.id);
+  await expect(episodeCommand(h.pipeline, "approve", state.id, { gate: "script" }, store)).rejects.toThrow();
+  await expect(episodeCommand(h.pipeline, "approve-cost", state.id, {}, store)).rejects.toThrow();
+  await expect(episodeCommand(h.pipeline, "select", state.id, { pick: "c1=0" }, store)).rejects.toThrow();
+  state.done.voice = "new";
+  await repo.save(state);
+  await release();
+  await episodeCommand(h.pipeline, "select", state.id, { pick: "c1=0" }, store);
+  expect((await repo.load(state.id)).done.voice).toBe("new");
+  expect((await repo.load(state.id)).concept?.selected.c1?.key).toBe("a");
+});
+
 describe("episode approve ve select", () => {
   it("approve kapıyı onaylar ve kaydeder; kullanım hatası", async () => {
-    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script", done: { style: "t", story: "t", script: "t" } })]);
-    await episodeCommand(pipeline, "approve", "e1", { gate: "script" });
-    expect(calls.saved[0]!.approvals?.script).toBeDefined();
-    expect(calls.saved[0]!.waitingFor).toBeUndefined();
+    const initial = base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script", done: { style: "t", story: "t", script: "t" } });
+    const { pipeline } = fakePipeline([initial]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(initial);
+    await episodeCommand(pipeline, "approve", "e1", { gate: "script" }, store);
+    expect((await repo.load("e1")).approvals?.script).toBeDefined();
+    expect((await repo.load("e1")).waitingFor).toBeUndefined();
     for (const [id, gate] of [[undefined, "script"], ["e1", "render"], ["e1", undefined]] as const) {
       await expect(episodeCommand(pipeline, "approve", id, { gate })).rejects.toThrow("Kullanım: episode approve <id> script|concept");
     }
-    await expect(episodeCommand(pipeline, "approve", "e1", { gate: "concept" })).resolves.toBeUndefined();
-    await expect(episodeCommand(pipeline, "approve", "e1", { gate: "preview" })).resolves.toBeUndefined();
+    await expect(episodeCommand(pipeline, "approve", "e1", { gate: "concept" }, store)).resolves.toBeUndefined();
+    await expect(episodeCommand(pipeline, "approve", "e1", { gate: "preview" }, store)).resolves.toBeUndefined();
   });
 
   it("select adayı seçer; biçim hatası", async () => {
     const cands = [{ key: "a", mimeType: "x" }, { key: "b", mimeType: "x" }];
-    const { pipeline, calls } = fakePipeline([base({ concept: { candidates: { c1: cands }, selected: {} } })]);
-    await episodeCommand(pipeline, "select", "e1", { pick: "c1=1" });
-    expect(calls.saved[0]!.concept!.selected.c1?.key).toBe("b");
+    const initial = base({ concept: { candidates: { c1: cands }, selected: {} } });
+    const { pipeline } = fakePipeline([initial]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(initial);
+    await episodeCommand(pipeline, "select", "e1", { pick: "c1=1" }, store);
+    expect((await repo.load("e1")).concept!.selected.c1?.key).toBe("b");
     for (const [id, pick] of [[undefined, "c1=1"], ["e1", "c1"], ["e1", "=1"], ["e1", undefined]] as const) {
       await expect(episodeCommand(pipeline, "select", id, { pick })).rejects.toThrow("Kullanım: episode select <id> <varlık>=<sıra>");
     }
@@ -823,7 +859,15 @@ describe("episode redraw-cast / add-cast", () => {
   });
 });
 
-it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını siler", async () => {
+it("invalid retry stage does not clear an unknown paid request", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-unknown-invalid-")));
+  const h = fakePipeline([base()]);
+  await putJson(store, "unknown/e1/clips~x.json", {});
+  await expect(episodeCommand(h.pipeline, "run", "e1", { retryUnknown: true, only: "invalid" }, store)).rejects.toThrow("Geçersiz aşama");
+  expect(await store.list("unknown/e1/")).toEqual(["unknown/e1/clips~x.json"]);
+});
+
+it("--retry-unknown does not clear markers when a fake pipeline sends no requests", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-unknown-")));
   const h = fakePipeline([base()]);
   const id = base().id;
@@ -831,9 +875,9 @@ it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını s
   await mark("concept");
   await mark("clips");
   await episodeCommand(h.pipeline, "preview", id, { retryUnknown: true }, store);
-  expect(await store.list(`unknown/${id}/`)).toEqual([`unknown/${id}/clips~x.json`]);
+  expect((await store.list(`unknown/${id}/`)).sort()).toEqual([`unknown/${id}/clips~x.json`, `unknown/${id}/concept~x.json`]);
   await episodeCommand(h.pipeline, "run", id, { retryUnknown: true }, store);
-  expect(await store.list(`unknown/${id}/`)).toEqual([]);
+  expect((await store.list(`unknown/${id}/`)).sort()).toEqual([`unknown/${id}/clips~x.json`, `unknown/${id}/concept~x.json`]);
 });
 
 describe("episode voice", () => {

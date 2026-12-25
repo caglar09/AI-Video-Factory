@@ -113,7 +113,7 @@ import { CharacterRepository } from "./characters.ts";
 import { addCast, redrawCast, useCard, type CastCard, type NewCast } from "./cast.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
-import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
+import { deleteProject, getInboxProject, workStatus, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts, liveShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
@@ -976,6 +976,7 @@ export interface DeleteEpisodeDeps {
   workDirOf: (id: string) => string;
   forgetJob: (id: string) => void;
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
+  checkDeleteStatus?: (status: string) => void;
 }
 
 /** Bölümün kilidini alır; çalışan iş varsa `api.busy`. Dönen `remove` render klasörünü, bölümü ve bağlı işleri siler. */
@@ -996,6 +997,10 @@ async function claimEpisodeForDelete(deps: DeleteEpisodeDeps, id: string): Promi
     if (fileStatus === "running") throw busy();
   }
   const unlock = async () => { await release?.().catch(() => undefined); };
+  try {
+    const current = await deps.repo.load(id);
+    deps.checkDeleteStatus?.(current.stoppedAt ? "draft" : runStatusOf(current).status);
+  } catch (e) { await unlock(); throw e; }
   return {
     release: unlock,
     remove: async () => {
@@ -1060,9 +1065,13 @@ export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, wo
     const beat = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
     if (work.activeStage && Number.isFinite(beat) && Date.now() - beat <= STALL_AFTER_MS) throw new LocalizedError(msg("api.busy"));
   }
-  const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
   const stateKey = `projects/${projectId}/works/${workId}/state.json`;
   try {
+    const current = await projects.getWork(projectId, workId);
+    if (!current) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    if (deps.getJob(workId)?.status === "running") throw new LocalizedError(msg("api.busy"));
+    const episodeId = current.kind === "video" && typeof current.input.episodeId === "string" ? current.input.episodeId : undefined;
+    if (!episodeId) deps.checkDeleteStatus?.(current.stoppedAt ? "draft" : workStatus(current).status);
     if (episodeId) {
       try {
         await deleteEpisodeById(deps, episodeId);

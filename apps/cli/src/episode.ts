@@ -1,6 +1,6 @@
 import { useVoice } from "@ys/pipeline";
 import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, listVersions, versionNumber, withCliCancellation } from "@ys/pipeline/service";
-import { forgetUnknown } from "@ys/media-gateway";
+import { withUnknownRetry } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
 import { execFile } from "node:child_process";
@@ -368,15 +368,14 @@ export async function episodeCommand(
     }
     case "preview": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      if (args.retryUnknown && store) await forgetUnknown(store, id, { stage: "concept" });
-      printSummary(args.trial ? await pipeline.motionTrial(id) : await pipeline.previewConcept(id));
+      printSummary(await withUnknownRetry(args.retryUnknown === true, () => args.trial ? pipeline.motionTrial(id) : pipeline.previewConcept(id)));
       return;
     }
     case "approve": {
       if (!id || (args.gate !== "script" && args.gate !== "concept" && args.gate !== "preview")) throw new Error("Kullanım: episode approve <id> script|concept|preview");
-      const state = await pipeline.load(id);
-      approve(state, args.gate);
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      const gate = args.gate;
+      const state = await new EpisodeRepo(store).update(id, (current) => approve(current, gate));
       printSummary(state);
       return;
     }
@@ -388,19 +387,18 @@ export async function episodeCommand(
     }
     case "approve-cost": {
       if (!id) throw new Error("Kullanım: episode approve-cost <id>");
-      const state = await pipeline.load(id);
-      const asked = state.costRequest;
-      const retry = approveCost(state);
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      let asked: EpisodeState["costRequest"];
+      let retry: string[] = [];
+      await new EpisodeRepo(store).update(id, (state) => { asked = state.costRequest; retry = approveCost(state); });
       console.log(`Harcama onaylandı: ${askedText(asked!)}  →  pnpm ys ${retry.join(" ")}`);
       return;
     }
     case "select": {
       const [entityId, index] = (args.pick ?? "").split("=");
       if (!id || !entityId || index === undefined) throw new Error("Kullanım: episode select <id> <varlık>=<sıra>  (örn. c1=2)");
-      const state = await pipeline.load(id);
-      selectCandidate(state, entityId, Number(index));
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      const state = await new EpisodeRepo(store).update(id, (current) => selectCandidate(current, entityId, Number(index)));
       printSummary(state);
       return;
     }
@@ -414,13 +412,12 @@ export async function episodeCommand(
         await applyModelChoice({ repo: new EpisodeRepo(store), providers: args.providers }, id, { providerId: args.provider, agentModels });
       }
       // Sonucu bilinmeyen (ücretlendirilmiş olabilecek) istek yalnız açıkça istenince yeniden gönderilir.
-      if (args.retryUnknown && store) await forgetUnknown(store, id);
-      const state = await withCliCancellation((signal) => pipeline.run(id, {
+      const state = await withUnknownRetry(args.retryUnknown === true, () => withCliCancellation((signal) => pipeline.run(id, {
         signal,
         until: parseStage(args.until),
         from: parseStage(args.from),
         only: parseStage(args.only),
-      }));
+      })));
       printSummary(state);
       return;
     }

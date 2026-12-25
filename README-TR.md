@@ -191,6 +191,10 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 
 Vektör mod görsel ya da video API'si kullanmaz. Stüdyo başlamadan önce bir tahmin gösterir.
 
+Toplu silme her işi silmeden önce yeniden kontrol eder: çalışmaya başlayan veya onay beklemeye geçen iş, nedeni belirtilerek atlanır. Onay bekleyen tek bir iş, onay verildikten sonra yine silinebilir. CLI bölüm onayları ve aday seçimleri, bölüm çalışırken reddedilir.
+
+Ücretli bir isteğin sonucu belirsizse `episode run`, `episode preview` veya `photo run` için açıkça verilen `--retry-unknown`, yalnızca çalışmanın gerçekten ulaştığı öğeleri yeniden dener. Reddedilen istekler, ilgisiz öğeler ve önbellekten karşılanan öğeler korumasını korur.
+
 **CLI'dan**
 
 ```sh
