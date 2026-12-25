@@ -4,7 +4,7 @@ import { FAST_GESTURES } from "./motion.ts";
 import { coverIn, gridFor, screenFor } from "./screen.ts";
 import type { StagingCode } from "./staging.ts";
 import { cameraPoint, faceBox, shotFrame, shotModel, textBoxOf, type Motion, type ShotFrame, type ShotModel } from "./Vector.tsx";
-import { dialogueRegions, splitPanelSpecs } from "./dialogue-regions.ts";
+import { splitPanels, splitPanelSpecs } from "./dialogue-regions.ts";
 
 /**
  * Çekim denetimi (3 Kas, kullanıcı: "SVG ve animasyonda sıfır hata, anlamsız hata olmasın; gerekirse sahneyi yeniden
@@ -117,28 +117,25 @@ function drawingCover(m: ShotModel, f: ShotFrame, pl: PlacedLayer): ((r: Box) =>
 }
 
 /** Bir çekimin bütün nesnel hataları (her tür ve katman için bir kez, ilk görüldüğü kareyle). */
-export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number; width?: number; height?: number; panel?: boolean } = {}): LintIssue[] {
+export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number; width?: number; height?: number; panel?: 0 | 1 } = {}): LintIssue[] {
   if (!visual.vector) return [];
   const fps = o.fps ?? 30;
   const step = o.step ?? LINT.step;
   const width = visual.vector.dialogueLayout ? (o.width ?? 1920) : 1920;
   const height = visual.vector.dialogueLayout ? (o.height ?? 1080) : 1080;
-  if (visual.vector.dialogueLayout === "split" && !o.panel) {
+  // Bölünmüş ekranın iki yarısı ayrı sahnedir: her biri kendi kadrajında denetlenir.
+  if (visual.vector.dialogueLayout === "split" && o.panel === undefined) {
     const panels = splitPanelSpecs(visualVector(visual, assets, fps)!, assets);
     if (panels.length === 2) {
-      const boxes = dialogueRegions("split", width, height).panels;
+      const boxes = splitPanels(width, height);
       return panels.flatMap((panel, i) => lintShot({ ...visual, vector: panel.spec, enter: false }, assets,
-        { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: true }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
+        { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: i as 0 | 1 }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
     }
   }
-  if (visual.vector.dialogueLayout === "card_speaker" && !o.panel && visual.vector.layers.filter((layer) => assets[layer.asset]?.kind === "character").length === 1) {
-    const box = dialogueRegions("card_speaker", width, height).panels[0]!;
-    return lintShot({ ...visual, vector: { ...visual.vector, dialogueLayout: "close" } }, assets, { ...o, width: box.w, height: box.h, panel: true });
-  }
   const dur = visual.durationInFrames / fps;
-  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, Boolean(o.panel));
+  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, o.panel);
   const { spec, safe, placed } = model;
-  const safeArea = model.dialogueRegions?.safe;
+  const safeArea = model.dialogue?.safe;
   const screen = safeArea ? { x: (safeArea.x - (width - 1920 * model.fit) / 2) / model.fit, y: (safeArea.y - (height - 1080 * model.fit) / 2) / model.fit, w: safeArea.w / model.fit, h: safeArea.h / model.fit } : SCREEN;
   const shotId = visual.shotId;
   const issues = new Map<string, LintIssue>();

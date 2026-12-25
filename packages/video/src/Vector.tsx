@@ -63,7 +63,7 @@ import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure }
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
 import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
-import { dialogueRegions, portraitWide, splitPanelSpecs, type DialogueRegions } from "./dialogue-regions.ts";
+import { dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -2687,6 +2687,15 @@ function fit(text: string, size: number, width: number): { size: number; lines: 
   return { size, lines: lines(size) };
 }
 
+/** Yazıların durabileceği alan (tuval px); top/bottom/scale yalnız diyalog yerleşiminde verilir. */
+export interface TextBounds {
+  left: number;
+  right: number;
+  top?: number;
+  bottom?: number;
+  scale?: number;
+}
+
 /**
  * Yazıları yerleştirir: bilgi kartı satırları sol üstte alt alta, kişi etiketleri kendi yerinde (altyazı bölgesinin
  * üstüne sıkıştırılır; yatayda örtüştüğü kartın ya da etiketin altına iner, birbirine binmez). En fazla iki yazı. vertical: 9:16'da kart kırpılan
@@ -2696,7 +2705,7 @@ export function layoutTexts(
   texts: VectorText[],
   vertical = false,
   anchor: (text: VectorText) => TagAnchor | undefined = (text) => ({ x: text.x, y: text.y }),
-  bounds: { left: number; right: number } = { left: 0, right: W },
+  bounds: TextBounds = { left: 0, right: W },
   /** Ekranda karakterlerin kafa ve üst gövdesi: bilgi kartı onları örtecekse karşı üst köşeye geçer. */
   occupied: Box[] = [],
   /** Kartın örtmemesi gereken yerler: yüzler ve etiketlerin kafa üstündeki yeri (cardAvoid). */
@@ -2707,13 +2716,17 @@ export function layoutTexts(
   // Dayanağı olmayan etiket (adı geçen kişi bu çekimde yok) gösterilmez ve sınırdan yer kapmaz: ayıklama sınırdan önce.
   const anchors = new Map(texts.filter((text) => text.style === "label").map((text) => [text, anchor(text)]));
   const shown = texts.filter((text) => text.style !== "label" || anchors.get(text)).slice(0, MAX_TEXTS);
-  let cardBottom = CARD.top;
-  const margin = vertical ? Math.max(CARD.verticalX, Math.ceil(bounds.left + 24)) : CARD.x;
-  const rightEdge = vertical ? Math.min(W - CARD.verticalX, Math.floor(bounds.right)) : W - CARD.x;
+  const { top: first = TEXT_TOP, bottom: last = TEXT_BOTTOM, scale = 1 } = bounds;
+  const cardTop = Math.max(CARD.top, first);
+  // Sınır verilmişse (diyalog) kart da ona sığar: yatay bölünmüş panelde sol kenar tuvalin ortasındadır.
+  const cardWidth = bounds.top === undefined ? CARD.width : Math.min(CARD.width, bounds.right - bounds.left - 48);
+  let cardBottom = cardTop;
+  const margin = Math.max(vertical ? CARD.verticalX : CARD.x, Math.ceil(bounds.left + 24));
+  const rightEdge = Math.min(vertical ? W - CARD.verticalX : W - CARD.x, Math.floor(bounds.right));
   const card = shown
     .filter((text) => text.style !== "label")
     .map((text) => {
-      const { size, lines } = fit(text.text, TEXT_SIZE[text.style], CARD.width);
+      const { size, lines } = fit(text.text, TEXT_SIZE[text.style] * scale, cardWidth);
       const y = cardBottom;
       const height = lines * size * 1.15 + size * 0.3;
       cardBottom += height + CARD.gap;
@@ -2721,15 +2734,15 @@ export function layoutTexts(
     });
   // Kart sol üstte bir karakterin başını ya da kaldırdığı kolunu örtüyorsa (3 Kas, Pascal: "1970" kartı sevinen kişinin
   // elinin üstündeydi) ve sağ üst belirgin biçimde boşsa kart sağa, sağa yaslı geçer.
-  const blockWidth = Math.max(0, ...card.map((c) => plateWidth(c.text.text, c.size, CARD.width)));
-  const block = (x: number): Box => ({ x, y: CARD.top, w: blockWidth, h: cardBottom - CARD.top });
+  const blockWidth = Math.max(0, ...card.map((c) => plateWidth(c.text.text, c.size, cardWidth)));
+  const block = (x: number): Box => ({ x, y: cardTop, w: blockWidth, h: cardBottom - cardTop });
   const covered = (b: Box) => occupied.reduce((n, o) => n + overlap(b, o), 0) * weight;
   // Solda kayda değer bir örtüşme varsa (kartın %15'i; kenara değen kol sayılmaz) ve sağ belirgin biçimde boşsa
   // (örtülen alan yarıdan az) geçer; eşitlikte yerinde kalır.
   const lo = margin;
   const hi = Math.max(lo, rightEdge - blockWidth);
   const leftCovered = covered(block(lo));
-  let right = card.length > 0 && leftCovered > blockWidth * (cardBottom - CARD.top) * 0.15 && covered(block(hi)) < leftCovered / 2;
+  let right = card.length > 0 && leftCovered > blockWidth * (cardBottom - cardTop) * 0.15 && covered(block(hi)) < leftCovered / 2;
   // Köşedeki kart bir yüzü (ya da bir etiketin kafa üstündeki yerini) örtüyorsa yüzlerin arasındaki boşluğa kayar (5 Kas:
   // iki kişilik yakın çekimde yüzler iki üst köşedeydi, kart hangi köşeye geçse birini örtüyordu; 8 text_on_face'in 7'si).
   // Adaylar iki köşe ve her yüzün iki yanı; en az yüz örten, eşitlikte en az gövde örten, sonra köşe, sonra en yakını.
@@ -2761,20 +2774,20 @@ export function layoutTexts(
   // kendi kafalarının üstünde kalır (eskiden ikincisi her durumda alta itilip yüzün üstüne düşüyordu; inceleme
   // "text_overlap", 1 Kas). Alt sınırı aşarsa etiketler birlikte yukarı kayar.
   const boxes = card.map((c) => {
-    const w = plateWidth(c.text.text, c.size, CARD.width);
+    const w = plateWidth(c.text.text, c.size, cardWidth);
     const left = right ? c.x - w : c.x;
     return { left, right: left + w, bottom: c.y + c.height };
   });
-  let bottom: number = TEXT_TOP;
+  let lowest = first;
   for (const t of tags) {
     const left = t.x - t.half;
     const right = t.x + t.half;
     for (const b of boxes) if (left < b.right + TEXT_GAP && right > b.left - TEXT_GAP) t.y = Math.max(t.y, b.bottom + TEXT_GAP + t.height / 2);
-    t.y = Math.max(t.y, TEXT_TOP + t.height / 2);
+    t.y = Math.max(t.y, first + t.height / 2);
     boxes.push({ left, right, bottom: t.y + t.height / 2 });
-    bottom = Math.max(bottom, t.y + t.height / 2);
+    lowest = Math.max(lowest, t.y + t.height / 2);
   }
-  const overflow = bottom - TEXT_BOTTOM;
+  const overflow = lowest - last;
   if (overflow > 0) for (const t of tags) t.y -= overflow;
   return [
     ...card.map(({ text, x, y, size }) => ({ text, x, y, size, card: true, ...(right ? { right } : {}) })),
@@ -2783,16 +2796,19 @@ export function layoutTexts(
 }
 
 /** Etiketin yeri (kart ve öteki etiketler itmeden önce): kafaya bağlıysa kafanın hemen üstünde, sınırların içinde. */
-function tagSpot(text: VectorText, at: TagAnchor, bounds: { left: number; right: number }) {
-  const { size, lines } = fit(text.text, TEXT_SIZE.label, TAG_WIDTH);
+function tagSpot(text: VectorText, at: TagAnchor, bounds: TextBounds) {
+  const { top = TEXT_TOP, bottom = TEXT_BOTTOM, scale = 1 } = bounds;
+  const { size, lines } = fit(text.text, TEXT_SIZE.label * scale, TAG_WIDTH);
   const height = lines * size * 1.15;
   // Kafaya bağlı etiket kafanın hemen üstünde durur (y kafanın tepesi); değilse y etiketin ortasıdır.
   const above = at.y - height / 2 - TAG_LIFT;
   // Büyük baş kadrajın üstüne dayanınca üst sınıra itilen etiket saçın üstüne biniyordu: o durumda çenenin altında durur.
-  const y = !at.head ? at.y : at.under !== undefined && above < TEXT_TOP ? at.under + height / 2 + TAG_LIFT : above;
+  const y = !at.head ? at.y : at.under !== undefined && above < top ? at.under + height / 2 + TAG_LIFT : above;
   // Kenar sınırı yazının kendi genişliğiyle: kenardaki kişinin etiketi ondan uzağa itilmesin.
   const half = plateWidth(text.text, size, TAG_WIDTH) / 2;
-  return { x: Math.min(bounds.right - half - 24, Math.max(bounds.left + half + 24, at.x)), y: Math.min(TEXT_BOTTOM, Math.max(TEXT_TOP, y)), size, height, half };
+  // Yazı plakası tümüyle sınırın içinde (diyalog): merkez üstten ve alttan yarım plaka içeri.
+  const inset = bounds.top === undefined ? 0 : Math.max(height, size * 1.4) / 2;
+  return { x: Math.min(bounds.right - half - 24, Math.max(bounds.left + half + 24, at.x)), y: Math.min(bottom - inset, Math.max(top + inset, y)), size, height, half };
 }
 
 /** Yazının ekrandaki kaba kutusu (büyütme balonu ve animasyon denetimi): sağdaki kartta x satırın sağ kenarıdır. */
@@ -3186,15 +3202,13 @@ export function VectorScene({
   const vector = useMemo(() => withTalk(visualVector(visual, assets, fps)!, assets, speakers), [visual, assets, fps, speakers]);
   const dressing = visual.dressing;
   const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical), [vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical]);
-  const dialogueModels = useMemo(() => {
-    const layout = vector.dialogueLayout;
-    if (layout !== "split" && layout !== "card_speaker") return [];
-    const regions = dialogueRegions(layout, width, height);
-    const person = vector.layers.find((layer) => assets[layer.asset]?.kind === "character")?.asset;
-    const panels = layout === "split" ? splitPanelSpecs(vector, assets) : person ? [{ spec: { ...vector, dialogueLayout: "close" as const }, person }] : [];
-    return panels.map((panel, i) => {
-      const box = regions.panels[i]!;
-      return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, true) };
+  // Bölünmüş ekranın iki yarısı ayrı çizilir; her biri kendi kadrajıyla kareyi kenara kadar doldurur.
+  const panels = useMemo(() => {
+    if (vector.dialogueLayout !== "split") return [];
+    const boxes = splitPanels(width, height);
+    return splitPanelSpecs(vector, assets).map((panel, i) => {
+      const box = boxes[i]!;
+      return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, i as 0 | 1) };
     });
   }, [vector, assets, lineStyle, width, height, dur, dressing]);
   const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), lone: speakers.length === 1 }, width, height, insets, overlay });
@@ -3205,28 +3219,32 @@ export function VectorScene({
   const light = [...palette].sort((a, b) => lightness(b) - lightness(a))[0] ?? "#ffffff";
   // Yağmur ve kar odanın içine yağmaz (Ambience weatherIn).
   const weather = weatherIn(ambience, model.bg);
-  if (vector.dialogueLayout === "split" || vector.dialogueLayout === "card_speaker") {
-    const split = vector.dialogueLayout === "split";
-    if (dialogueModels.length === (split ? 2 : 1)) {
-      const turn = turnAt(turns, ms);
-      return (
-        <AbsoluteFill style={{ overflow: "hidden", background: c0 }}>
-          {model.bg && <AbsoluteFill style={{ filter: split ? "brightness(0.82)" : "blur(14px) brightness(0.78)", transform: split ? undefined : "scale(1.04)" }} dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(model.bg.svg, "slice"), `${visual.shotId}-split-bg-`) }} />}
-          {dialogueModels.map((panel, i) => {
-            const { box, model: local } = panel;
-            const name = `${visual.shotId}-panel-${i}`;
-            const p = shotFrame(local, { shotId: name, frame, fps, durationInFrames: visual.durationInFrames,
-              speech: { voiceOf, turn, lone: !split && speakers.length === 1, ...(split ? (height > width ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 }) : {}) },
-              width: box.w, height: box.h, insets, overlay: false });
-            const active = turn && turnShare(turn, panel.person) > 0.5;
-            return <div key={panel.person} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden", boxSizing: "border-box", border: split ? `3px solid ${c0}` : undefined }}>
+  if (panels.length === 2) {
+    const turn = turnAt(turns, ms);
+    const tall = height > width;
+    // Ortadaki ayraç: koyu şerit, iki yanında ince açık çizgi.
+    const line = "3px solid rgba(255,255,255,0.85)";
+    const seam: CSSProperties = tall
+      ? { left: 0, width, top: height / 2 - 7, height: 8, borderTop: line, borderBottom: line }
+      : { top: 0, height, left: width / 2 - 7, width: 8, borderLeft: line, borderRight: line };
+    return (
+      <AbsoluteFill style={{ overflow: "hidden", background: c0 }}>
+        {panels.map((panel, i) => {
+          const { box, model: local } = panel;
+          const name = `${visual.shotId}-panel-${i}`;
+          // Her yarıdaki kişi ötekine bakar: dikeyde aşağı ya da yukarı, yatayda yana.
+          const gaze = tall ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 };
+          const p = shotFrame(local, { shotId: name, frame, fps, durationInFrames: visual.durationInFrames,
+            speech: { voiceOf, turn, lone: false, ...gaze }, width: box.w, height: box.h, insets, overlay: false });
+          return (
+            <div key={panel.person} data-panel={i} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden" }}>
               <ShotStage {...local} {...p} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} visual={{ ...visual, shotId: name }} {...{ lineStyle, grain, texture, paper, light, c0, c1, accent }} width={box.w} height={box.h} ambience={weather} />
-              {split && active && <div style={{ position: "absolute", inset: 0, border: `4px solid ${accent}`, pointerEvents: "none" }} />}
-            </div>;
-          })}
-        </AbsoluteFill>
-      );
-    }
+            </div>
+          );
+        })}
+        <div data-seam style={{ position: "absolute", background: "#12141c", boxSizing: "content-box", ...seam }} />
+      </AbsoluteFill>
+    );
   }
   return <ShotStage {...model} {...shot} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} {...{ visual, lineStyle, grain, texture, paper, light, c0, c1, accent, width, height }} ambience={weather} />;
 }
@@ -3234,10 +3252,8 @@ export function VectorScene({
 /** Çekimin kareden bağımsız kurgusu: temizlenmiş varlıklar, yerleşim ve son kamera (render ve denetim aynı sonucu görür). */
 export interface ShotModel {
   spec: VectorShot;
-  /** Bölünmüş sahnenin ayrı panelinde çiziliyor. */
-  panel?: boolean;
-  /** Ekran pikselinde paneller ve ilerideki öğe için ayrılan alan. */
-  dialogueRegions?: DialogueRegions;
+  /** Diyalog yerleşimi: ekran pikselinde güvenli alan, öğe alanı ve kişi yerleri. */
+  dialogue?: DialogueFrame;
   safe: Assets;
   placed: PlacedLayer[];
   bg?: VectorAsset;
@@ -3395,6 +3411,69 @@ function clearOfCounters(placed: PlacedLayer[], spec: VectorShot, assets: Assets
 }
 
 /**
+ * Diyalog çekiminin sahnesi: tam öğe karesinde yalnız oda kalır; öteki yerleşimlerde kişiler yürümez ve bir şeyin
+ * üstünde oturmaz (yerlerini yerleşim verir).
+ */
+function dialogueStage(spec: VectorShot, isPerson: (asset: string) => boolean): VectorShot {
+  if (spec.dialogueLayout === "full_element")
+    return { ...spec, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } };
+  return {
+    ...spec,
+    layers: spec.layers.map((layer) =>
+      isPerson(layer.asset) ? { ...layer, on: undefined, anims: layer.anims.filter((a) => a.type !== "walk" && a.type !== "move") } : layer),
+  };
+}
+
+/** Yerleşimin kamerası: sabit, zemin çizgisi yerinde kalacak biçimde yaklaşır. */
+function dialogueCamera(frame: DialogueFrame, floorY: number): VectorShot["camera"] {
+  return { zoomFrom: frame.zoom, zoomTo: frame.zoom, panX: 0, focusX: W / 2, focusY: floorY };
+}
+
+/**
+ * Kişileri yerleşimin yuvalarına koyar (soldan sağa yönetmenin sırasıyla): baş tepesi ve kalça ekrandaki yerlerine gelir,
+ * tuttukları nesne onlarla büyür. Yüzü örtecek nesne kişilerin arkasına geçer; yakın ve öğeli yerleşimde bütün nesneler.
+ */
+function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number): void {
+  const people = placed
+    .filter((pl) => safe[spec.layers[pl.index]!.asset]?.kind === "character")
+    .sort((a, b) => spec.layers[a.index]!.x - spec.layers[b.index]!.x || a.index - b.index);
+  if (!people.length) return;
+  const slots = frame.slots(people.length);
+  const scale = Math.max(width / W, height / H);
+  const { tx, ty, scale: zoom } = cameraAt(cam, 0, false);
+  const base = Math.max(...people.map((pl) => pl.z));
+  const heads: Box[] = [];
+  people.forEach((pl, i) => {
+    const asset = safe[spec.layers[pl.index]!.asset]!;
+    const rig = rigFor(asset);
+    const { head } = faceFor(asset);
+    const slot = slots[Math.min(i, slots.length - 1)]!;
+    const at = placeInSlot(slot, {
+      top: head.y / rig.height,
+      hip: rig.pivots.body[1] / rig.height,
+      head: (head.w / rig.width) * (pl.width / pl.height),
+    }, height);
+    const x = ((at.x - (width - W * scale) / 2) / scale - tx) / zoom;
+    const y = ((at.y - (height - H * scale) / 2) / scale - ty) / zoom;
+    const grow = at.height / (scale * zoom) / pl.height;
+    const from = { x: pl.x, y: pl.y };
+    const z = base + (slot.front ? 0.001 : 0);
+    Object.assign(pl, { x, y, width: pl.width * grow, height: pl.height * grow, scale: pl.scale * grow, z, sitting: false, fixes: [] });
+    for (const held of placed.filter((o) => o.heldBy === pl.index))
+      Object.assign(held, { x: x + (held.x - from.x) * grow, y: y + (held.y - from.y) * grow, width: held.width * grow, height: held.height * grow, z: z + 0.0005 });
+    const w = (head.w / rig.width) * pl.width;
+    heads.push({ x: x - w / 2, y: y - pl.height + (head.y / rig.height) * pl.height, w, h: (head.h / rig.height) * pl.height });
+  });
+  const wide = frame.layout === "wide" || frame.layout === "split";
+  for (const pl of placed) {
+    if (pl.heldBy !== undefined || people.includes(pl) || pl.z < base) continue;
+    const box = { x: pl.x - pl.width / 2, y: pl.y - pl.height, w: pl.width, h: pl.height };
+    if (!wide || heads.some((h) => overlap(box, h) > 0)) pl.z = base - 0.001;
+  }
+  placed.sort((a, b) => a.z - b.z || a.index - b.index);
+}
+
+/**
  * dressing: koddan eklenen set eşyalarının varlık kimlikleri (TimelineVisual.dressing). Odanın parçasıdırlar: kadraj onlarsız
  * kurulur (geniş çekimin içeriğe yaklaşması, kadrajda kalacaklar, yakın çekimin çerçevesi), kesilebilirler.
  */
@@ -3408,14 +3487,12 @@ export function shotModel(
   dur: number,
   dressing: readonly string[] = [],
   vertical = false,
-  fill = false,
+  panel?: 0 | 1,
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
-  const distinct = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
-  const unique = distinct.dialogueLayout === "wide" && height > width && !overlay ? portraitWide(distinct, assets) : distinct;
-  const stage = unique.dialogueLayout === "full_element"
-    ? { ...unique, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } }
-    : unique;
+  const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
+  const dialogue = unique.dialogueLayout ? dialogueFrame(unique.dialogueLayout, width, height, panel) : undefined;
+  const stage = dialogue ? dialogueStage(unique, (id) => assets[id]?.kind === "character") : unique;
   // Varlıklar üretimde temizlenir; gömmeden önce bir kez daha (savunma derinliği).
   const safe: Assets = Object.fromEntries(
     Object.entries(assets).flatMap(([id, a]) => {
@@ -3436,19 +3513,9 @@ export function shotModel(
   // Yönetmen planının saçma jestleri: elde tutma yerleşimi değiştirdiği için önce; işaret ve iş jesti yerleşimden sonra.
   const before = stageBefore(bubbled.spec, safe, dur);
   const placed = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
-  if (unique.dialogueLayout === "wide" && height > width && !overlay) {
-    const people = placed.filter((pl) => safe[before.spec.layers[pl.index]!.asset]?.kind === "character");
-    for (const pl of people) {
-      const layer = before.spec.layers[pl.index]!;
-      const dx = layer.x - pl.x;
-      pl.x = layer.x;
-      const dy = people.length === 3 && layer.x === 920 ? 200 : 0;
-      pl.y += dy;
-      const seat = layer.on === undefined ? undefined : placed.find((other) => other.index === layer.on);
-      if (seat) { seat.x += dx; seat.y += dy; }
-      pl.fixes = pl.fixes.filter((fix) => fix !== "arkadaki karakterin yüzünü örtüyordu");
-    }
-  }
+  // Diyalogda kameranın ve kişilerin yeri yerleşimden gelir: yönetmenin koordinatı yalnız sırayı belirler.
+  const fixed = dialogue ? dialogueCamera(dialogue, floorYOf(before.spec, safe)) : undefined;
+  if (dialogue && fixed) arrangeDialogue(placed, before.spec, safe, dialogue, fixed, width, height);
   // Set eşyası odanın parçası: kadraja, jestin hedefine (işaret), iş yüzeyine ya da panoya sayılmaz.
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));
   const tops = (o: PlacedLayer) => workTopOf(o, safe[before.spec.layers[o.index]!.asset]);
@@ -3477,7 +3544,8 @@ export function shotModel(
     if (moving(pl.index)) return false;
     return safe[layer.asset]!.kind === "character" || pl.width < W * 0.4;
   });
-  const plannedCamera = ((): { cam: VectorShot["camera"]; centre: boolean; subject?: number } => {
+  const { cam, centre, subject } = ((): { cam: VectorShot["camera"]; centre: boolean; subject?: number } => {
+    if (fixed) return { cam: fixed, centre: false };
     const isPerson = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]!.kind === "character";
     const held = heldFraming(framing, spec.layers);
     const close = closeUpCamera(spec.camera, held, Boolean(bg?.meta.exact), (pl) => !isPerson(pl), (pl) => isPerson(pl) && !moving(pl.index), spec.key);
@@ -3510,49 +3578,26 @@ export function shotModel(
     const joint = jointSafe(framed.cam, framed.centre, people, keyed ? [...keep, key!] : keep, headTop);
     return { cam: faceSafe(joint, framed.centre, faces, false, bodies, props), centre: framed.centre, ...(keyed ? { subject: key!.index } : {}) };
   })();
-  const { cam, centre, subject } = (() => {
-    // Sahneyi yukarı taşırken odanın zemini ve kişiler birlikte gider; büyütme neredeyse değişmez.
-    if (spec.dialogueLayout === "wide" && height > width && !overlay) {
-      const annotated = spec.texts.length > 0 || spec.layers.some((layer) => Boolean(layer.say?.text.trim()));
-      return { cam: { zoomFrom: 1.01, zoomTo: 1.01, panX: 0, focusX: 920, focusY: (annotated ? 80 : 200) / 0.01 }, centre: false, subject: undefined };
-    }
-    if (spec.dialogueLayout !== "close" || overlay) return plannedCamera;
-    const pl = placed.find((p) => safe[spec.layers[p.index]!.asset]?.kind === "character");
-    if (!pl) return plannedCamera;
-    const layer = spec.layers[pl.index]!;
-    const neutral: Motion = { tr: { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 }, flip: layer.flip, squash: 1 };
-    const head = boxOf(faceCorners(safe[layer.asset]!, true, true).map((c) => rigToCanvas(pl, layer, neutral, c)));
-    const area = dialogueRegions("close", width, height).safe;
-    const fit = fill ? Math.max(width / W, height / H) : stageFit(width, height, true);
-    const hasBubble = Boolean(layer.say?.text.trim());
-    const hasLabel = spec.texts.some((text) => text.style === "label");
-    const zoom = Math.max(1.01, Math.min(3, area.w * (hasBubble ? 0.48 : 0.82) / (head.w * fit), area.h * 0.65 / (head.h * fit)));
-    const x = (area.x + area.w * (hasBubble ? 0.29 : 0.5) - (width - W * fit) / 2) / fit;
-    const y = (area.y + area.h * (hasLabel ? 0.1 : 0.01) - (height - H * fit) / 2) / fit;
-    const focusX = (x - zoom * (head.x + head.w / 2)) / (1 - zoom);
-    const focusY = (y - zoom * head.y) / (1 - zoom);
-    return { cam: { zoomFrom: zoom, zoomTo: zoom, panX: 0, focusX, focusY }, centre: false, subject: undefined };
-  })();
-  const baseFit = fill ? Math.max(width / W, height / H) : stageFit(width, height, vertical || Boolean(vector.dialogueLayout));
+  const baseFit = dialogue ? Math.max(width / W, height / H) : stageFit(width, height, vertical);
   // 3D illüstrasyon kişilerin yüzünden, önündeki nesnelerden ve kadraj kenarından uzak, okunur boyda (threeSpot).
   const three = spec.three?.length && !bg?.meta.exact ? threeSpots(spec, safe, placed, cam, centre, verticalStrip(width, height, baseFit), bg) : undefined;
   // Dikey kadraj: geniş çekimde kenara düşen kişi/nesne kesilmesin diye sahne gerektiği kadar küçülür (contentFit).
   // Yakın çekim bilerek kırpar; harita tuvalin tamamıdır; tahta ekrana sabittir, sahneyle aynı ölçekte kalmalı. 3D de
   // sayılır (27 Kas: yana taşınan 3D dikey Short'ta 52 çekimin 31'inde şeridin dışında kalıyordu, plandakinde 23).
   const fit = (() => {
-    const base = overlay && !fill ? stageFit(width, height) : baseFit;
-    if (height <= width || overlay || bg?.meta.exact || spec.dialogueLayout === "close" || spec.dialogueLayout === "wide" || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
+    const base = overlay && !dialogue ? stageFit(width, height) : baseFit;
+    if (height <= width || overlay || dialogue || bg?.meta.exact || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
     const edges = [...keep.map((pl) => [pl.x - pl.width / 2, pl.x + pl.width / 2, pl.y]), ...(three ?? []).map((t) => [contentBox(t).x, contentBox(t).x + contentBox(t).w, t.y])];
     const xs = edges.flatMap(([l, r, y]) => [0, 1].flatMap((q) => [l!, r!].map((x) => cameraPoint(cam, q, centre, [x, y!])[0])));
     return contentFit(width, base, xs);
   })();
   // Haritada ve Manim tahtalı çekimde makro yok.
   const kindOf = (i: number) => safe[spec.layers[i]!.asset]!.kind;
-  const macro = bg?.meta.exact || overlay ? undefined : macroOf(spec, placed, cam, centre, subject, (i) => kindOf(i) === "prop", (i) => kindOf(i) === "character");
+  const macro = bg?.meta.exact || overlay || dialogue ? undefined : macroOf(spec, placed, cam, centre, subject, (i) => kindOf(i) === "prop", (i) => kindOf(i) === "character");
   const staged = three ? { ...spec, three } : spec;
   const keys = keysOver(spec, placed, safe);
   const framedCrowd = crowd && { ...crowd, figures: crowdInFrame(crowd.figures, spec.crowd!, crowd.floorY, cam, centre) };
-  return { spec: staged, safe, placed, framing, ...(fill ? { panel: true } : {}), ...(vector.dialogueLayout ? { dialogueRegions: dialogueRegions(vector.dialogueLayout, width, height) } : {}), ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
+  return { spec: staged, safe, placed, framing, ...(dialogue ? { dialogue } : {}), ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
 }
 
 /**
@@ -3869,10 +3914,27 @@ function keyPropsAt(model: ShotModel, motions: Map<number, Motion>, k: number): 
 /** Bir anın yazıları (bilgi kartı ve etiketler; kartın yeri çekim boyunca bir kez seçilir). */
 function textsAt(model: ShotModel, shotId: string, heads: Head[], k: number, dur: number, fps: number, width: number, height: number) {
   const avoid = cardAvoid(model, shotId, dur, fps, width, height);
-  const texts = layoutTexts(model.spec.texts, height > width, tagAnchor(model, heads, k), tagBounds(width, height, model.fit), avoid.bodies, avoid.faces, 1 / CARD.samples.length);
-  if (!model.panel) return texts;
-  const scale = Math.min(2, 1 / model.fit);
-  return texts.map((text) => ({ ...text, size: text.size * scale, y: text.card ? text.y : text.y - (text.size * (scale - 1)) / 2 }));
+  const bounds: TextBounds = model.dialogue ? dialogueBounds(model, width, height) : tagBounds(width, height, model.fit);
+  const onHead = tagAnchor(model, heads, k);
+  // Bölünmüş panelde ad etiketi sol alt köşededir: kafanın üstünde ortadaki altyazı bandı ya da platform arayüzü var.
+  const anchor = model.dialogue?.panel
+    ? (text: VectorText) => (onHead(text) ? { x: bounds.left, y: bounds.bottom! } : undefined)
+    : onHead;
+  return layoutTexts(model.spec.texts, height > width, anchor, bounds, avoid.bodies, avoid.faces, 1 / CARD.samples.length);
+}
+
+/** Diyalog güvenli alanının tuvaldeki karşılığı (yazı ve balon katmanı kameranın dışında, sahne ölçeğiyle çizilir). */
+function dialogueBounds(model: ShotModel, width: number, height: number): Required<TextBounds> {
+  const { safe, textScale } = model.dialogue!;
+  const left = (width - W * model.fit) / 2;
+  const top = (height - H * model.fit) / 2;
+  return {
+    left: (safe.x - left) / model.fit,
+    right: (safe.x + safe.w - left) / model.fit,
+    top: (safe.y - top) / model.fit,
+    bottom: (safe.y + safe.h - top) / model.fit,
+    scale: textScale,
+  };
 }
 
 /**
@@ -3887,10 +3949,9 @@ function steadyFace(model: ShotModel, motions: Map<number, Motion>, k: number, p
 
 /** Balonların durabileceği alan: etiketlerin yatay bandı (dikeyde görünen kısım), yazıların üst sınırı, altyazının üstü. */
 const bubbleBounds = (model: ShotModel, width: number, height: number): BubbleBounds => {
-  if (!model.dialogueRegions) return { ...tagBounds(width, height, model.fit), top: TEXT_TOP, bottom: TEXT_BOTTOM };
-  const { safe } = model.dialogueRegions;
-  const left = (width - W * model.fit) / 2, top = (height - H * model.fit) / 2;
-  return { left: (safe.x - left) / model.fit, right: (safe.x + safe.w - left) / model.fit, top: (safe.y - top) / model.fit, bottom: (safe.y + safe.h - top) / model.fit };
+  if (!model.dialogue) return { ...tagBounds(width, height, model.fit), top: TEXT_TOP, bottom: TEXT_BOTTOM };
+  const { left, right, top, bottom } = dialogueBounds(model, width, height);
+  return { left, right, top, bottom };
 };
 
 const sided = new WeakMap<ShotModel, Map<number, BubbleSide>>();
@@ -3898,8 +3959,8 @@ const sided = new WeakMap<ShotModel, Map<number, BubbleSide>>();
 /** Küçük panelde de balon yazısı ekran pikselinde okunur kalır. */
 function bubbleSizeFor(model: ShotModel, say: NonNullable<VectorLayer["say"]>) {
   const size = bubbleSize(say);
-  if (!size || !model.panel) return size;
-  const scale = Math.min(2, 1 / model.fit);
+  const scale = model.dialogue?.textScale ?? 1;
+  if (!size || scale === 1) return size;
   return { ...size, w: size.w * scale, h: size.h * scale, size: size.size * scale };
 }
 
@@ -4038,10 +4099,22 @@ function insetSpot(model: ShotModel, shotId: string, dur: number, fps: number, w
   const cost = (c: readonly [number, number]) => views.reduce((n, v) => n + calloutCost(c, v.target, v.avoid, v.bodies, v.prop), 0);
   const near = Math.max(model.cam.zoomFrom, model.cam.zoomTo) >= CALLOUT.closeUp;
   // Engelli yer (yakında yüz, gövdenin çoğu, çizgisi bir yüzü kesen) hiç seçilmez; kalanların en ucuzu, yoksa balonsuz.
-  const open = CALLOUT_SPOTS.filter((c) => !views.some((v) => calloutBlocked(c, v.faces, v.bodies, near, { target: v.target, prop: v.prop })));
+  const area = model.dialogue && dialogueBounds(model, width, height);
+  const inside = ([x, y]: readonly [number, number]) =>
+    !area || (x - CALLOUT.r >= area.left && x + CALLOUT.r <= area.right && y - CALLOUT.r >= area.top && y + CALLOUT.r <= area.bottom);
+  const open = CALLOUT_SPOTS.filter((c) => inside(c) && !views.some((v) => calloutBlocked(c, v.faces, v.bodies, near, { target: v.target, prop: v.prop })));
   const chosen = open.length ? open.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : null;
   cache.set(index, chosen);
   return chosen ?? undefined;
+}
+
+/** Kuyruğu y çizgisinde keser (balon o çizginin üstündeyse). */
+function cutTail(tail: NonNullable<BubbleView["tail"]>, y: number): NonNullable<BubbleView["tail"]> {
+  const [bx, by] = [(tail.base[0][0] + tail.base[1][0]) / 2, (tail.base[0][1] + tail.base[1][1]) / 2];
+  const [tx, ty] = tail.tip;
+  if (ty <= y || by >= y) return tail;
+  const q = (y - by) / (ty - by);
+  return { base: tail.base, tip: [bx + (tx - bx) * q, y] };
 }
 
 function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion>, k: number, t: number, dur: number, fps: number, width: number, height: number): BubbleView[] {
@@ -4056,7 +4129,7 @@ function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion
     if (!timing || cx < 0 || cx > W || face.y + face.h < 0 || face.y > H) return [];
     const size = bubbleSizeFor(model, layer.say!)!;
     let box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
-    if (model.dialogueRegions) {
+    if (model.dialogue) {
       const occupied = [
         ...textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf),
         ...placed.filter((pl) => model.safe[spec.layers[pl.index]!.asset]!.kind === "character").map((pl) => steadyFace(model, motions, k, pl, true)),
@@ -4070,7 +4143,9 @@ function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion
         Math.hypot(candidate.x - box.x, candidate.y - box.y) < Math.hypot(best.x - box.x, best.y - box.y) ? candidate : best);
     }
     let tail = bubbleTail(box, face);
-    if (tail && model.dialogueRegions) {
+    if (tail && model.dialogue) {
+      // Büyük başta kuyruk ağza uzanırsa saçtan ve alından geçer: baş tepesinde biter.
+      tail = cutTail(tail, steadyFace(model, motions, k, speaker, true).y);
       const tailBox = boxOf([...tail.base, tail.tip]);
       const labels = textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf);
       if (labels.some((label) => overlap(tailBox, label) > 0)) tail = undefined;
@@ -4431,6 +4506,7 @@ function ShotStage({
   craft,
   typography,
   world,
+  dialogue,
 }: ShotModel &
   ShotFrame & {
     world?: boolean;
@@ -4469,15 +4545,13 @@ function ShotStage({
   // 3D sahne: WebGL açılamazsa çekim 2D çizilir (kimse kaybolmaz).
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  const live3d = Boolean(world) && !failed && !bg?.meta.exact && spec.dialogueLayout !== "full_element";
+  // Diyalog yerleşimi kişileri tuval üstünde büyütüp taşır: 3D sahne kurulmaz.
+  const live3d = Boolean(world) && !failed && !bg?.meta.exact && !dialogue;
   const setup = useMemo(() => (live3d ? worldSetup({ spec, safe, placed, cam, centre, subject }, visual.shotId) : undefined), [live3d, spec, safe, placed, cam, centre, subject, visual.shotId]);
   const w3 = setup ? worldFrame(setup, { spec, safe, placed, cam, centre, keys, drawnAt, motions, k, p, dur, shotId: visual.shotId, paper, blur: dof?.layers }) : undefined;
   // Suluboyada odanın saydam boyası kâğıdın üstünde (koyu palet degradesi zemini çamur rengine çeviriyordu).
   const stage = (
     <AbsoluteFill style={{ overflow: "hidden", background: flat ? c0 : (paper ?? `linear-gradient(160deg, ${c0}, ${c1})`) }}>
-      {spec.dialogueLayout && bg && !bg.meta.globe && (
-        <AbsoluteFill dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(bg.svg, "slice"), `${visual.shotId}-fill-`) }} />
-      )}
       {lineStyle === "sketch" && (
         // El çizimi titreşimi: sabit gürültüyle konturlar hafifçe dalgalanır.
         <svg width={0} height={0} style={{ position: "absolute" }}>
@@ -4527,11 +4601,10 @@ function ShotStage({
               // Harita bilgi taşır: renkleri olduğu gibi kalır.
               // Alan derinliğinde duvar da bulanıklaşır; kenarı saydamla karışıp açılmasın diye bulanıklık kadar büyütülür.
               style={{
-                filter: spec.dialogueLayout === "full_element" ? "blur(14px) brightness(0.78)" : flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
+                filter: dialogue?.soften ? "blur(14px) brightness(0.78)" : flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
                 opacity: bg.meta.globe ? clamp01((p - GLOBE_SETTLE) / 0.06) : undefined,
-                ...(spec.dialogueLayout === "full_element" ? { transform: "scale(1.04)" } : spec.dialogueLayout === "wide" && height > width && !bg.meta.exact
-                  ? { transform: "scale(1.6)", transformOrigin: `50% ${floorYOf(spec, safe)}px` }
-                  : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
+                // Bulanık oda kenarda açılmasın diye biraz büyütülür.
+                ...(dialogue?.soften ? { transform: "scale(1.04)" } : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
               }}
               dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(bg.svg, "slice"), `${visual.shotId}-bg-`) }}
             />
@@ -4577,13 +4650,9 @@ function ShotStage({
               // Klavyedeki eller (keysOver): yazarken ön kollar cihazdan hemen sonra çizilir.
               const typing = (i: number) => !motions.get(i)!.side && spec.layers[i]!.anims.some((a) => a.type === "typing" && gestureWeight(p, a, dur) > 0);
               const over = [...(keys ?? [])].filter(([i, kb]) => kb.device === pl.index && typing(i));
-              const layerNode = <Layer key={pl.index} {...props(pl.index)} prefix={`${visual.shotId}-${pl.index}-`} {...(keys?.has(pl.index) && typing(pl.index) ? { hands: "behind" as const } : {})} />;
-              const area = (spec.dialogueLayout === "close" || spec.dialogueLayout === "wide") && asset.kind === "character" ? dialogueRegions(spec.dialogueLayout, width, height).safe : undefined;
-              const camera = area ? cameraAt(cam, k, centre) : undefined;
-              const limit = area && camera ? ((area.y + area.h - (height > width ? 160 : 0) - (height - H * fit) / 2) / fit - camera.ty) / camera.scale : undefined;
               return [
                 ...extras,
-                limit === undefined ? layerNode : <div key={pl.index} style={{ position: "absolute", left: 0, top: 0, width: W, height: Math.max(0, limit), overflow: "hidden" }}>{layerNode}</div>,
+                <Layer key={pl.index} {...props(pl.index)} prefix={`${visual.shotId}-${pl.index}-`} {...(keys?.has(pl.index) && typing(pl.index) ? { hands: "behind" as const } : {})} />,
                 ...over.map(([i, kb]) => <Layer key={`${i}-k`} {...props(i)} prefix={`${visual.shotId}-${i}-k-`} hands={{ top: kb.top }} />),
               ];
             })}
