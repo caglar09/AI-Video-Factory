@@ -14,7 +14,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { Ambience } from "./Ambience.tsx";
-import { captionPages, cutLook, cutsOf, type Cut } from "./cut.ts";
+import { captionPages, cutLook, cutsOf, dominantVisual, type Cut } from "./cut.ts";
 import { captionBand } from "./dialogue-regions.ts";
 import { stageFit, VectorScene } from "./Vector.tsx";
 import { Overlays } from "./Overlays.tsx";
@@ -131,7 +131,7 @@ export function CutIn({ children, cut, id = "cut" }: { children: ReactNode; cut?
   );
 }
 
-function Captions({ captions, typography, lang, visuals, assets }: { captions: Timeline["captions"]; typography?: Typography; lang: string; visuals: Visual[]; assets: Timeline["vectorAssets"] }) {
+function Captions({ captions, typography, lang, visuals, cuts, assets }: { captions: Timeline["captions"]; typography?: Typography; lang: string; visuals: Visual[]; cuts: (Cut | undefined)[]; assets: Timeline["vectorAssets"] }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const nowMs = (frame / fps) * 1000;
@@ -140,7 +140,7 @@ function Captions({ captions, typography, lang, visuals, assets }: { captions: T
 
   const page = pages.find((p) => nowMs >= p.startMs && nowMs < p.startMs + p.durationMs);
   // Diyalogda bölünmüş ve öğeli karede altyazı ortadaki banda çıkar (dialogue-regions.ts).
-  const shown = visuals.find((v) => frame >= v.fromFrame && frame < v.fromFrame + v.durationInFrames);
+  const shown = dominantVisual(visuals, cuts, frame);
   const band = captionBand(shown?.vector, assets, width, height);
   // Bölünmüş ekranda bant iki yarıyı ayırır: altyazı arasında da durur.
   const strip = band && shown!.vector!.dialogueLayout === "split";
@@ -259,7 +259,7 @@ export function Episode({ timeline }: EpisodeProps) {
 
       {timeline.elements?.length ? <ScreenElements elements={timeline.elements} visuals={timeline.visuals} assets={timeline.vectorAssets} palette={timeline.palette} lineStyle={timeline.lineStyle} typography={typography} /> : null}
 
-      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} visuals={timeline.visuals} assets={timeline.vectorAssets} />}
+      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} visuals={timeline.visuals} cuts={cuts} assets={timeline.vectorAssets} />}
     </AbsoluteFill>
   );
 }

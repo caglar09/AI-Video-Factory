@@ -62,6 +62,15 @@ export function cutsOf(visuals: readonly { shotId: string; carried?: string[]; s
   });
 }
 
+/**
+ * Karede ağır basan çekim: geçişin ilk yarısında hâlâ giden (altyazı bandı onunkidir, yoksa giden yüzün üstüne binerdi).
+ */
+export function dominantVisual<T extends { fromFrame: number; durationInFrames: number }>(visuals: readonly T[], cuts: readonly (Cut | undefined)[], frame: number): T | undefined {
+  const at = visuals.findIndex((v) => frame >= v.fromFrame && frame < v.fromFrame + v.durationInFrames);
+  const early = at > 0 && frame - visuals[at]!.fromFrame < (cuts[at]?.frames ?? 0) / 2;
+  return visuals[early ? at - 1 : at];
+}
+
 /** Geçişin q (0–1) anındaki gelen çekim biçemi; sonunda boş (biçem yok). Çapraz geçiş doğrusal, sahne geçişleri yumuşak. */
 export function cutStyle(cut: Cut, q: number): Record<string, string | number> {
   if (q >= 1) return {};

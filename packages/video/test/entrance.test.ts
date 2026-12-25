@@ -10,6 +10,11 @@ const after = SCENE_CUT.frames / FPS + ENTER.pause;
 const enters = (spec: VectorShot) => spec.layers.map((l) => l.anims.filter((a) => a.type === "fade_in" || a.type === "pop").map((a) => [a.type, +a.start.toFixed(4), +a.end.toFixed(4)]));
 
 describe("sahnenin parça parça kurulması", () => {
+  it("diyalog karesinde kişiler belirmez, sahneyle birlikte oradadır", () => {
+    const spec = VectorShot.parse({ dialogueLayout: "card_speaker", layers: [{ asset: "hero", x: 500 }] });
+    expect(buildIn(spec, ASSETS, 10, FPS)).toBe(spec);
+  });
+
   it("önce üstünde bir şey duran eşya, sonra nesneler (arkadan öne), en son kişiler; elde tutulan tutanla birlikte", () => {
     const spec = VectorShot.parse({
       layers: [

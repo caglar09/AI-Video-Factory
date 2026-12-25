@@ -3,6 +3,7 @@ import { cleanup, render } from "@testing-library/react";
 import { VectorAsset, VectorShot, typographyForStyle, type Timeline, type TimelineElement } from "@ys/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chunkKeys } from "../src/chunks.ts";
+import { dominantVisual } from "../src/cut.ts";
 import { ScreenElements } from "../src/ScreenElements.tsx";
 import { dialogueFrame } from "../src/dialogue-regions.ts";
 import { ELEMENT, elementArea, elementBox, elementColors, elementSize, smallElements } from "../src/element-layout.ts";
@@ -171,6 +172,13 @@ describe("öğeyi bilen denetimler", () => {
     const [plain, shown] = [await keys(timeline()), await keys(timeline([element()]))];
     expect(shown[0]).not.toBe(plain[0]);
     expect(shown[1]).toBe(plain[1]);
+  });
+
+  it("geçişin ilk yarısında altyazı bandı giden çekimindir", () => {
+    const shots = [visual(vector("wide", ["a"])), visual(vector("card_speaker", ["a"]), 90)];
+    const cuts = [undefined, { kind: "wipe" as const, frames: 18, dir: 1 as const }];
+    expect([0, 89, 90, 98, 99, 179].map((f) => dominantVisual(shots, cuts, f)!.fromFrame)).toEqual([0, 0, 0, 0, 90, 90]);
+    expect(dominantVisual(shots, cuts, 400)).toBeUndefined();
   });
 
   it("boş öğe karesi kusursuzdur", () => {
