@@ -16,6 +16,7 @@ import { clock, DonePlayer } from "./done-player";
 import { FinalCheck } from "./final-check";
 import { AltyaziKelimeleri } from "./subtitle-words";
 import { offersVoice, VoiceChange } from "./voice-change";
+import { OldRenderPlayer, VersionPanel } from "./version-panel";
 
 type Output = "main" | "short";
 type Setting = "captions" | "music" | "sfx" | "world";
@@ -57,6 +58,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
   const grabBar = useRef<HTMLDivElement>(null);
   const pending = useRef<number>(initialOutput === "short" && !state.short ? undefined : initialTime);
   const [output, setOutput] = useState<Output>(initialOutput ?? "main");
+  const [oldRender, setOldRender] = useState<string>();
   const [time, setTime] = useState(0);
   const [length, setLength] = useState<number>();
   const [size, setSize] = useState<number>();
@@ -88,6 +90,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
   }, [src]);
 
   const seek = (target: Output, seconds: number) => {
+    if (oldRender) { setOldRender(undefined); pending.current = seconds; }
     const next: Output = target === "short" && short ? "short" : "main";
     if (next === shown && video.current) {
       video.current.currentTime = seconds;
@@ -106,6 +109,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
     pending.current = undefined;
   };
   const openGrab = () => {
+    setOldRender(undefined);
     setGrab({ status: "open" });
     video.current?.pause();
     grabBar.current?.scrollIntoView?.({ block: "nearest" });
@@ -134,8 +138,8 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
     <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
         <div data-part="oynatici" className="relative">
-          <DonePlayer videoRef={video} src={playing} poster={shown === "main" && render.thumbnail ? `${src}&thumb` : undefined} onReady={ready} onTime={setTime} />
-          {short && (
+          {oldRender ? <OldRenderPlayer key={oldRender} episodeId={state.id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : <DonePlayer videoRef={video} src={playing} poster={shown === "main" && render.thumbnail ? `${src}&thumb` : undefined} onReady={ready} onTime={setTime} />}
+          {!oldRender && short && (
             <div role="group" aria-label={t("done.outputs")} className="absolute top-3 right-3 flex overflow-hidden rounded-xl border border-kit-line bg-[rgba(14,14,16,.82)] text-kit-small">
               {(["main", "short"] as const).map((id) => (
                 <button key={id} type="button" aria-pressed={shown === id} onClick={() => setOutput(id)}
@@ -147,9 +151,9 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
           )}
         </div>
         {/* Kelimelerin zamanı ana videonundur; dikey Short başka bir aralıktır. */}
-        {shown === "short"
+        {!oldRender && (shown === "short"
           ? <p className="text-kit-small text-kit-soft">{t("video-stops.words.mainOnly")}</p>
-          : <AltyaziKelimeleri data={data} ms={time * 1000} pause={() => video.current?.pause()} busy={busy} act={act} finished projectId={projectId} />}
+          : <AltyaziKelimeleri data={data} ms={time * 1000} pause={() => video.current?.pause()} busy={busy} act={act} finished projectId={projectId} />)}
         <div ref={grabBar} hidden={!grab}>
           {grab && (
             <Kart tone="attention">
@@ -169,6 +173,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
       </div>
 
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
+        <VersionPanel data={data} onWatch={setOldRender} />
         <Downloads data={data} busy={busy} act={act} base={base} src={src} hasSubtitles={hasSubtitles}
           meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: size < 104_858 ? `${fmt.number(Math.ceil(size / 1024))} KB` : `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
         <Changes data={data} busy={busy} act={act} projectId={projectId} />

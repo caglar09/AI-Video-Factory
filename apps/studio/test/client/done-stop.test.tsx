@@ -16,6 +16,7 @@ vi.mock("../../src/app/episodes/[id]/quality-issue-board", () => ({
 
 // "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
 vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+vi.mock("../../src/app/videos/[id]/version-panel", () => ({ VersionPanel: () => <div data-version-panel="" />, OldRenderPlayer: () => <div data-old-render="" /> }));
 
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { chaptersOf, DoneStop } from "../../src/app/videos/[id]/done-stop.tsx";

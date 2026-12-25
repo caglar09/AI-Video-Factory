@@ -21,6 +21,7 @@ vi.mock("../../src/app/episodes/[id]/timeline-player", () => ({ default: "oynati
 import { PreviewStop } from "../../src/app/videos/[id]/preview-stop.tsx";
 // "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
 vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+vi.mock("../../src/app/videos/[id]/version-panel", () => ({ VersionPanel: () => <div data-version-panel="" />, OldRenderPlayer: () => <div data-old-render="" /> }));
 
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import type { EpisodeResponse } from "../../src/lib/types.ts";
