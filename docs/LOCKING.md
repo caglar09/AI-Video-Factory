@@ -34,5 +34,14 @@ Local concurrency, delayed release, error handling and process-exit recovery are
 covered by deterministic tests. S3 tests simulate the SDK boundary and assert the
 conditional headers and conflict behavior; they do not certify a deployed endpoint.
 
+## Machine render lock
+
+`ys-render.lock` (`YS_RENDER_LOCK`, `packages/video/src/render-lock.ts`) holds
+`<pid>:<token>`. Checking the holder, removing a dead or long-empty record and writing
+the new one happen in one `BEGIN IMMEDIATE` transaction on `<lock>.sqlite`, so two
+processes that see the same dead holder cannot both take over. The lock file format is
+unchanged and older locks are read; an older application still running removes stale
+locks without the transaction.
+
 References: [Node SQLite API](https://nodejs.org/api/sqlite.html),
 [S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html).
