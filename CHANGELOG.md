@@ -4,6 +4,7 @@ Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot w
 
 ## Unreleased
 
+- **MCP no longer starts one video twice.** Two `episode_run` (or work run) calls arriving together for the same item now open one process; the other is told it is busy.
 - **A film re-rendered after turning subtitles on or off no longer keeps silent scenes in the old layout.** Cached parts of a motion film are now redrawn when subtitles or the language change.
 - **Two renders can no longer start at once after a crash.** When a render process died and left its lock behind, two waiting jobs could both take it over. Now exactly one does.
 - **An approval now counts only for what you saw.** Script, cast and preview approval check that the content has not changed since the screen was drawn; if it has, nothing is written and you are asked to look again (your own saved edits are not counted against you). A spending approval is refused when the question changed, even if the amount is the same (other service, shots or stage). A 3D model is approved only if the model on screen is still the current one. CLI `episode approve … --seen`, MCP `episode_approve` `seen` and `work_approve` `fileKey` are optional: without them the current record is approved, as before.

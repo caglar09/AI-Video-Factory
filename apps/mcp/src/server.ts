@@ -1011,11 +1011,6 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const from = args.from !== undefined ? parseStageName(args.from) : undefined;
         const only = args.only !== undefined ? parseStageName(args.only) : undefined;
         const state = await deps.repo.load(episodeId);
-        if (args.providerId !== undefined || args.agentModels !== undefined) {
-          // Süren bölümün girdisi değiştirilmez.
-          if (await deps.jobs.isBusy(episodeId, state, runStatusOf(state).status)) throw new LocalizedError(msg("api.busy"));
-          await applyModelChoice({ repo: deps.repo, providers: deps.providers }, episodeId, args);
-        }
         const cliArgs = [
           "episode",
           "run",
@@ -1030,6 +1025,10 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           until === "script" ? "job.script" : "job.resume",
           cliArgs,
           { heartbeatAt: state.heartbeatAt, fileStatus: runStatusOf(state).status },
+          // Süren bölümün girdisi değiştirilmez: seçim, başlatma hakkı alındıktan sonra yazılır.
+          args.providerId !== undefined || args.agentModels !== undefined
+            ? () => applyModelChoice({ repo: deps.repo, providers: deps.providers }, episodeId, args)
+            : undefined,
         );
         const waitResult = await waitForEpisodeRun(deps, [episodeId], args.wait, extra as ProgressExtra, locale);
         return { ...job, ...(waitResult ?? {}) };
