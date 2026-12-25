@@ -16,7 +16,13 @@ export interface ModelOption {
   vision?: boolean;
 }
 
+/** Ayar uçlarının sürüm başlığı: okunan sürüm yazımda geri gönderilir. */
+export const SETTINGS_REVISION_HEADER = "x-settings-revision";
+
 export interface RoutingSummary {
+  /** Kayıtlı yönlendirmenin ve alt iş seçimlerinin sürümü; yazarken gönderilir. */
+  revision: string;
+  roleRevision: string;
   /** Kayıtlı yönlendirme: bağlı olmayan servisler de içinde. */
   routing: RoutingSettings;
   /** Alt iş (ajan) başına kayıtlı seçimler. */

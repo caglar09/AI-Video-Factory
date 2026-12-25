@@ -419,6 +419,72 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(startJob).toHaveBeenCalledOnce();
   });
 
+  it("aynı gönderimin tekrarı ilk işi döndürür: ikinci iş açılmaz, ikinci kez başlatılmaz", async () => {
+    const project = await projectRepo.create("Tekrar");
+    const providers = [fakeProvider({ id: "fake:a", capabilities: ["t2i"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id }));
+    const deps = { store, providers, startJob };
+    const send = (request: unknown, prompt = "Cam") =>
+      createOrResumeProjectWork(deps, project.id, { kind: "photo", input: { prompt, providerId: "fake:a" }, request });
+    const count = async () => (await projectRepo.listWorks(project.id)).length;
+
+    // Aynı anda iki istek tek iş üretir ve ikisi de onu alır.
+    const [first, second] = await Promise.all([send("gonderim-1"), send("gonderim-1")]);
+    expect(second.work.id).toBe(first.work.id);
+    // Yanıtı kaybolan istek sonra yeniden gelir: ilk iş döner, başlatılmaz.
+    const again = await send("gonderim-1");
+    expect(again).toMatchObject({ work: { id: first.work.id }, job: null, status: 200 });
+    expect(await count()).toBe(1);
+    expect(startJob).toHaveBeenCalledOnce();
+    // Yeni gönderim yeni iştir; kimliksiz istek eskisi gibi her seferinde iş açar.
+    expect((await send("gonderim-2")).work.id).not.toBe(first.work.id);
+    await send(undefined);
+    await send(undefined);
+    expect(await count()).toBe(4);
+    expect(startJob).toHaveBeenCalledTimes(4);
+    for (const bad of ["kısa", "x".repeat(65), "../../baska", 7]) await expect(send(bad)).rejects.toMatchObject({ text: { key: "api.badJson" } });
+    expect(await count()).toBe(4);
+  });
+
+  it("başlatılamayan gönderim iz bırakmaz: aynı kimlikle tekrar iş açar", async () => {
+    const project = await projectRepo.create("Tekrar 2");
+    const providers = [fakeProvider({ id: "fake:a", capabilities: ["t2i"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id }));
+    startJob.mockRejectedValueOnce(new Error("spawn"));
+    const body = { kind: "photo", input: { prompt: "Cam", providerId: "fake:a" }, request: "gonderim-1" };
+    const deps = { store, providers, startJob };
+    const failed = await Promise.allSettled([createOrResumeProjectWork(deps, project.id, body), createOrResumeProjectWork(deps, project.id, body)]);
+    expect(failed.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await projectRepo.listWorks(project.id)).toHaveLength(0);
+    expect((await createOrResumeProjectWork(deps, project.id, body)).status).toBe(201);
+    expect(await projectRepo.listWorks(project.id)).toHaveLength(1);
+  });
+
+  it("süren karakter işinin tekrarı meşgul demez, aynı işi döndürür", async () => {
+    const project = await projectRepo.create("Tekrar 3");
+    const character = await new CharacterRepository(store).create({ name: "Mira", description: "kız" });
+    const providers = [fakeProvider({ id: "fake:a", capabilities: ["t2i", "i2i_multiref"] })];
+    const running = new Set<string>();
+    const deps = { store, providers, startJob: vi.fn(async (id: string) => { running.add(id); return { jobId: id }; }), isBusy: async (id: string) => running.has(id) };
+    const body = { kind: "character", input: { characterId: character.id, budgetUsd: 1 }, request: "gonderim-1" };
+    const first = await createOrResumeProjectWork(deps, project.id, body);
+    await expect(createOrResumeProjectWork(deps, project.id, body)).resolves.toMatchObject({ work: { id: first.work.id }, job: null, status: 200 });
+    await expect(createOrResumeProjectWork(deps, project.id, { ...body, request: "gonderim-2" })).rejects.toMatchObject({ text: { key: "api.busy" } });
+    expect(deps.startJob).toHaveBeenCalledOnce();
+  });
+
+  it("projesiz otomatik yolda da tekrar aynı işi döndürür; bozuk kimlik iş açmaz", async () => {
+    const providers = [fakeProvider({ id: "fake:a", capabilities: ["t2i"] })];
+    const deps = { store, providers, startJob: vi.fn(async (id: string) => ({ jobId: id })) };
+    const body = { kind: "photo", input: { prompt: "Cam", providerId: "fake:a" }, request: "gonderim-1" };
+    const first = await createOrResumeProjectWork(deps, "", body, { autoProject: true });
+    await expect(createOrResumeProjectWork(deps, "", body, { autoProject: true })).resolves.toMatchObject({ work: { id: first.work.id }, job: null });
+    for (const request of [7, "kisa", "a b c d e f g h", "x".repeat(65)]) {
+      await expect(createOrResumeProjectWork(deps, "", { ...body, request }, { autoProject: true })).rejects.toMatchObject({ text: { key: "api.badJson" } });
+    }
+    expect(deps.startJob).toHaveBeenCalledOnce();
+  });
+
   it("manages works across projects, enforces maxBudgetUsd, locks, and game-asset export", async () => {
     const project = await projectRepo.create("Works Project");
     const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];

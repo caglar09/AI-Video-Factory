@@ -25,7 +25,7 @@ import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
 import type { PhotoPrefill, PhotoValues, StudioCharacter, StudioProject } from "./types";
-import { characterStyleOf, isProjectStyle, refsSentence } from "./panel-common";
+import { characterStyleOf, isProjectStyle, refsSentence, useWorkRequest } from "./panel-common";
 import { useQuote } from "./use-quote";
 
 /** Kodun sınırları (`packages/core/src/photo.ts`): en çok 8 tarif ya da çeşit, karakter ve örnek resim birlikte en çok 4. */
@@ -163,23 +163,19 @@ export function PhotoPanel({ project, projects, characters, customs, prefill, on
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
+  const createWork = useWorkRequest();
   async function submit() {
     // Panelin kilidi çift tıklamayı zaten durdurur; hata satırındaki "Tekrar dene" de aynı kilitten geçer.
     if (sending.current || blocked) return;
     sending.current = true;
     setFailure(undefined);
     try {
-      const response = await fetch(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ input: photoInput({ ...styled, characterIds: selected }) }),
-      });
-      const body = (await response.json().catch(() => ({}))) as { work?: StartedWork; error?: string };
-      if (!response.ok || !body.work) {
-        setFailure({ sentence: body.error || t("studio.photo.failed"), action: response.status >= 500 ? "retry" : "wait" });
+      const sent = await createWork(project, { input: photoInput({ ...styled, characterIds: selected }) });
+      if (!sent.ok || !sent.body.work) {
+        setFailure({ sentence: sent.body.error || t("studio.photo.failed"), action: sent.status >= 500 ? "retry" : "wait" });
         return;
       }
-      onStarted(body.work);
+      onStarted(sent.body.work);
     } catch {
       setFailure({ sentence: t("studio.photo.failed"), action: "retry" });
     } finally {

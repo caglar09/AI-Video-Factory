@@ -6,7 +6,7 @@ import { AGY_BACKEND } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import { withRouting } from "../src/estimate.ts";
-import { createMediaRouting, loadAgentSettings, loadModelSettings, loadRoutingSettings, loadSavedModelSettings, loadSavedRouting, saveAcpSettings, saveModelSettings, saveRoutingSettings } from "../src/settings.ts";
+import { createMediaRouting, loadAgentSettings, loadModelSettings, loadRoutingSettings, loadSavedModelSettings, loadSavedRouting, modelSettingsRevision, routingRevision, saveAcpSettings, saveModelSettings, saveRoutingSettings, writtenRevision } from "../src/settings.ts";
 
 const tempStore = (): AssetStore => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-routing-")));
 const agy = { ...AGY_BACKEND, models: [{ id: "g1", name: "G1" }] };
@@ -116,5 +116,22 @@ describe("görev yönlendirme ayarları", () => {
     // Sıra yoksa ücretli yedek ayarı (varsayılan kapalı) politikaya yazılır.
     expect(withRouting(ctx, { capability: "tts" }, { tier: "economy" })).toEqual({ tier: "economy", paidFallback: false });
     expect(withRouting({}, { capability: "t2i" }, { tier: "economy" })).toEqual({ tier: "economy", paidFallback: false });
+  });
+
+  it("sürümle yazım: kayıt o arada değiştiyse hiçbir şey yazmaz", async () => {
+    const store = tempStore();
+    expect(await routingRevision(store)).toBe("0");
+    const first = await saveRoutingSettings(store, { tasks: { image: { models: ["a"] } } }, { revision: "0" });
+    const revision = await routingRevision(store);
+    expect(revision).toBe(await writtenRevision(first));
+    await saveRoutingSettings(store, { tasks: { image: { models: ["b"] } } }, { revision });
+    await expect(saveRoutingSettings(store, { tasks: {} }, { revision })).rejects.toMatchObject({ text: { key: "err.settings.changed" } });
+    expect((await loadSavedRouting(store)).tasks.image!.models).toEqual(["b"]);
+    // Sürüm uyuşsa da karşılaştırmalı yazım, okumayla yazım arasına giren değişikliği geçirmez.
+    const raced = Object.assign(Object.create(store), { compareAndSwap: async () => false }) as AssetStore;
+    await expect(saveModelSettings(raced, {}, { revision: await modelSettingsRevision(store) })).rejects.toMatchObject({ text: { key: "err.settings.changed" } });
+    const plain = Object.assign(Object.create(store), { compareAndSwap: undefined }) as AssetStore;
+    await expect(saveModelSettings(plain, {}, { revision: "0" })).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
+    expect(await modelSettingsRevision(store)).toBe("0");
   });
 });

@@ -33,6 +33,41 @@ const ROUTING_KEY = "settings/routing.json";
 
 export type AgentSettingsResolveOptions = Omit<ResolveOpenAiProvidersInput, "store">;
 
+/** Ayar dosyasının sürümü: kayıtlı baytların özeti; dosya yoksa "0". */
+async function revisionOf(bytes: Uint8Array | null): Promise<string> {
+  if (!bytes) return "0";
+  const hash = await globalThis.crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer);
+  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const settingsBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+/** Az önce yazılan değerin sürümü: yeniden okumak araya giren başka yazımın sürümünü verebilirdi. */
+export const writtenRevision = (value: unknown): Promise<string> => revisionOf(settingsBytes(value));
+
+/** Görev yönlendirmesinin sürümü. Ekran veriyi okumadan ÖNCE alır: arada yazılan değişiklik eski sürümle reddedilsin. */
+export const routingRevision = async (store: AssetStore): Promise<string> => revisionOf(await store.get(ROUTING_KEY));
+
+/** Ajan başına model seçimlerinin sürümü. */
+export const modelSettingsRevision = async (store: AssetStore): Promise<string> => revisionOf(await store.get(MODELS_KEY));
+
+/**
+ * Ayar dosyasını yazar. `revision` verilmişse (Stüdyo formu) yalnız kayıt hâlâ o sürümdeyken, karşılaştırmalı yazımla:
+ * formun okuduğundan sonra değişen ayarın üstüne yazılmaz, hiçbir şey yazılmadan `err.settings.changed` atılır.
+ */
+async function writeSettings(store: AssetStore, key: string, value: unknown, revision: string | undefined): Promise<void> {
+  if (revision === undefined) {
+    await putJson(store, key, value);
+    return;
+  }
+  if (!store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
+  const current = await store.get(key);
+  const bytes = settingsBytes(value);
+  if ((await revisionOf(current)) !== revision || !(await store.compareAndSwap(key, current, bytes, "application/json"))) {
+    throw new LocalizedError(msg("err.settings.changed"));
+  }
+}
+
 /**
  * Hazır tanımların dışında çalıştırılmasına izin verilen ACP komut satırları (sunucu ortamı; argümanlarıyla tam satır,
  * noktalı virgül ya da satır sonuyla ayrılır; ör. "claude-code-acp; gemini --experimental-acp").
@@ -105,9 +140,9 @@ async function readRouting(store: AssetStore): Promise<unknown> {
  * Yalnız yapıca geçerli seçimler yazılır (bilinmeyen görev, bozuk ya da yinelenen model düşer). Bağlı olmayan servis
  * sıradan silinmez: servis yeniden bağlanınca sıra olduğu gibi geçerli olur (plan §7.10).
  */
-export async function saveRoutingSettings(store: AssetStore, raw: unknown): Promise<RoutingSettings> {
+export async function saveRoutingSettings(store: AssetStore, raw: unknown, options?: { revision?: string }): Promise<RoutingSettings> {
   const clean = cleanRouting(raw);
-  await putJson(store, ROUTING_KEY, clean);
+  await writeSettings(store, ROUTING_KEY, clean, options?.revision);
   return clean;
 }
 
@@ -179,18 +214,19 @@ export async function loadSavedModelSettings(store: AssetStore): Promise<ModelSe
 /**
  * Yalnız geçerli seçimler yazılır; varsayılanla aynı olan seçim de saklanır (kullanıcı bilerek seçti).
  * `keepUnavailable`: biçimi geçerli her seçim saklanır (ekran bütün listeyi yazar; bağlı olmayanınki kaybolmasın).
+ * `revision`: formun okuduğu sürüm; uyuşmazsa hiçbir şey yazılmaz.
  */
 export async function saveModelSettings(
   store: AssetStore,
   raw: unknown,
-  options?: AgentSettingsResolveOptions & { keepUnavailable?: boolean },
+  options?: AgentSettingsResolveOptions & { keepUnavailable?: boolean; revision?: string },
 ): Promise<ModelSettings> {
   const [{ backends }, { providers }] = await Promise.all([
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
   const clean = options?.keepUnavailable ? cleanModelSettings(raw) : cleanModelSettings(raw, backends, providers);
-  await putJson(store, MODELS_KEY, clean);
+  await writeSettings(store, MODELS_KEY, clean, options?.revision);
   return clean;
 }
 

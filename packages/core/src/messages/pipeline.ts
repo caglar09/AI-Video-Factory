@@ -611,10 +611,15 @@ export const PIPELINE_MESSAGES = {
   "err.gallery.notFound": { tr: "Galeri çıktısı bulunamadı: {id}", en: "Gallery output not found: {id}" },
   "err.gallery.titleEmpty": { tr: "Ad boş olamaz.", en: "The name cannot be empty." },
   "err.gallery.indexUnavailable": { tr: "Galeri indeksi için atomik yazma bu depoda kullanılamıyor", en: "Atomic writes are unavailable for the gallery index store" },
+  "err.gallery.indexRead": { tr: "Galeri listesi kurulamadı: bir kayıt şu an okunamıyor. Yeniden deneyin.", en: "Could not build the gallery list: a record cannot be read right now. Try again." },
   "err.gallery.indexBusy": { tr: "Galeri indeksi güncellenemedi; yeniden deneyin", en: "Could not update the gallery index; try again" },
   "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
   "err.video.workInput": { tr: "Video işi episode, platform ön ayarı ve karakter kimlikleri gerektiriyor.", en: "Video work requires an episode, platform preset, and character IDs." },
+  "err.settings.changed": {
+    tr: "Bu ayar başka bir yerde değişmiş; hiçbir şey yazılmadı. Güncel ayarı yükleyip yeniden dene.",
+    en: "This setting changed somewhere else; nothing was written. Load the current setting and try again.",
+  },
   "err.routing.unreadable": {
     tr: "Görev modelleri ayarı okunamıyor; hiçbir servis denenmedi. Ayarı yeniden kaydet.",
     en: "The task model settings cannot be read; no service was tried. Save the settings again.",

@@ -35,7 +35,9 @@ describe("/api/settings/acp", () => {
     expect(found.status).toBe(200);
     const body = (await found.json()) as { acp: { backends: { models: { id: string }[] }[] } };
     expect(body.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2"]);
-    expect(await (await models.PUT(req("PUT", { "youtube-analyst": "acp:agy:m2" }))).json()).toEqual({ "youtube-analyst": "acp:agy:m2" });
+    const pick = req("PUT", { "youtube-analyst": "acp:agy:m2" });
+    pick.headers.set("x-settings-revision", (await models.GET()).headers.get("x-settings-revision")!);
+    expect(await (await models.PUT(pick)).json()).toEqual({ "youtube-analyst": "acp:agy:m2" });
     expect(await (await acp.PUT(req("PUT", { backends: [] }))).json()).toEqual({ acp: { backends: [] }, models: {} });
   });
 

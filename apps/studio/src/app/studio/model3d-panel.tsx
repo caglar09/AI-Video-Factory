@@ -11,7 +11,7 @@ import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
 import { StilSatiri, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { Alan, postJson, isProjectStyle } from "./panel-common";
+import { Alan, isProjectStyle, useWorkRequest } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
 import type { Model3dPrefill, Model3dValues, StudioCharacter, StudioProject } from "./types";
 
@@ -71,12 +71,13 @@ export function Model3dPanel({ project, projects, characters, customs, prefill, 
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
+  const createWork = useWorkRequest();
   async function submit() {
     if (sending.current || blocked) return;
     sending.current = true;
     setFailure(undefined);
     try {
-      const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "model3d", input: model3dInput({ ...values, characterId }) });
+      const sent = await createWork(project, { kind: "model3d", input: model3dInput({ ...values, characterId }) });
       if (!sent.ok || !sent.body.work) {
         setFailure({ sentence: sent.body.error || t("panels.model3d.failed"), action: sent.status >= 500 ? "retry" : "wait" });
         return;

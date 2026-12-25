@@ -19,7 +19,7 @@ import { SecimKutusu } from "../../ui/kit/select-box";
 import { StilSatiri, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { Alan, postJson, SinirAlani, useEstimate, isProjectStyle } from "./panel-common";
+import { Alan, postJson, SinirAlani, useEstimate, isProjectStyle, useWorkRequest } from "./panel-common";
 import { slotName } from "../../lib/character-steps";
 import type { StartedWork } from "./photo-panel";
 import type { CharacterPrefill, CharacterValues, StudioProject } from "./types";
@@ -182,6 +182,7 @@ export function CharacterPanel({ project, projects, customs, prefill, onPrefille
   // Yarıda kalan gönderimde biten adım, kendi girdisi değişmedikçe yinelenmez (ikinci kayıt ya da ücretli iş açılmaz).
   const progress = useRef<{ record?: { key: string; id: string }; work?: string; drawn?: string }>({});
 
+  const createWork = useWorkRequest();
   async function submit() {
     if (sending.current || blocked) return;
     sending.current = true;
@@ -202,7 +203,7 @@ export function CharacterPanel({ project, projects, customs, prefill, onPrefille
         const input = characterWorkInput(values, characterId!);
         const workKey = JSON.stringify([project, input]);
         if (step.work !== workKey) {
-          const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "character", input });
+          const sent = await createWork(project, { kind: "character", input });
           if (!sent.ok || !sent.body.work) return fail(sent);
           step.work = workKey;
           onStarted({ ...sent.body.work, title: values.name.trim() });

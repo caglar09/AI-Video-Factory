@@ -81,7 +81,7 @@ describe("Oyun varlığı paneli", () => {
     expect(screen.getByText("Bir stil seç ya da Gelişmiş'te tarif et")).toBeTruthy();
     fireEvent.click(screen.getByRole("group", { name: "Hangi stilde?" }).querySelector("button")!);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "3 öğeyi üret" })); });
-    expect(posts()).toEqual([["/api/projects/p1/works", { kind: "game-asset", input: expect.objectContaining({ names: ["Altın", "Anahtar", "İksir"], count: 3, styleLockId: "pixel" }) }]]);
+    expect(posts()).toEqual([["/api/projects/p1/works", { kind: "game-asset", input: expect.objectContaining({ names: ["Altın", "Anahtar", "İksir"], count: 3, styleLockId: "pixel" }), request: expect.any(String) }]]);
     expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id: "w1", title: "Altın, Anahtar ve İksir" }));
   });
 
@@ -93,6 +93,10 @@ describe("Oyun varlığı paneli", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "1 öğeyi üret" })); });
     expect(posts()[0]![1].input).toMatchObject({ characterId: "mira", characterIds: ["mira"] });
     expect(screen.getByText("Sınır yetmez")).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "1 öğeyi üret" })); });
+    const ids = api.mock.calls.filter(([url, init]) => String(url).endsWith("/works") && init?.method === "POST").map(([, init]) => JSON.parse(String(init.body)).request);
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(ids[1]).toBe(ids[0]);
   });
 });
 
