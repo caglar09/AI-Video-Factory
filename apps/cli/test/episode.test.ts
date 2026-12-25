@@ -960,6 +960,50 @@ describe("episode voice", () => {
   });
 });
 
+describe("episode new --dialogue", () => {
+  const providers = [{ id: "local:say", capabilities: ["tts"], limits: {} }] as never;
+  const fileWith = (dialogue: object) => {
+    const path = join(mkdtempSync(join(tmpdir(), "ys-diyalog-")), "diyalog.json");
+    writeFileSync(path, JSON.stringify(dialogue));
+    return path;
+  };
+  const one = {
+    topic: "Sohbet",
+    lang: "tr",
+    speakers: [{ name: "Anlatıcı", voice: { providerId: "local:say", voiceId: "Yelda" } }],
+    lines: [{ text: "Merhaba." }],
+  };
+
+  it("dosyadaki replikleri aynen alıp bölüm açar; --speaker ile yalnız o konuşanın sesi değişir", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-diyalog-")));
+    const h = fakePipeline();
+    const lines: string[] = [];
+    vi.mocked(console.log).mockImplementation((line) => void lines.push(String(line)));
+    const dialogue = fileWith(one);
+    await episodeCommand(h.pipeline, "new", undefined, { dialogue, providers, manual: true }, store);
+    const id = lines.at(-1)!;
+    const made = await new EpisodeRepo(store).load(id);
+    expect(made.input).toMatchObject({ topic: "Sohbet", lang: "tr", autoApprove: false, captions: true });
+    expect(made.input.dialogue!.scenes[0]!.lines).toEqual([{ speaker: "sp1", text: "Merhaba." }]);
+
+    await episodeCommand(h.pipeline, "voice", id, { value: "local:say", voice: "Cem", speaker: "sp1", providers }, store);
+    expect((await new EpisodeRepo(store).load(id)).input.dialogue!.speakers[0]!.voice).toEqual({ providerId: "local:say", voiceId: "Cem" });
+
+    // Komut satırındaki konu ve dil dosyadakinin önüne geçer; vertical ve captions seçilebilir.
+    await episodeCommand(h.pipeline, "new", undefined, { dialogue, providers, topic: "Başka", lang: "tr", vertical: true, noCaptions: true, noQa: true, budget: "3", tier: "premium" }, store);
+    expect((await new EpisodeRepo(store).load(lines.at(-1)!)).input).toMatchObject({ topic: "Başka", captions: false, qa: false, width: 1080, budgetUsd: 3, tier: "premium", autoApprove: true });
+    expect(h.calls.create).toEqual([]);
+  });
+
+  it("başka kaynakla ya da depo olmadan açılmaz", async () => {
+    const h = fakePipeline();
+    const dialogue = fileWith(one);
+    for (const other of [{ youtube: "u" }, { film: true }, { footage: ["a.mp4"] }])
+      await expect(episodeCommand(h.pipeline, "new", undefined, { dialogue, ...other })).rejects.toThrow("--dialogue");
+    await expect(episodeCommand(h.pipeline, "new", undefined, { dialogue })).rejects.toThrow("depo gerekli");
+  });
+});
+
 describe("episode discard-change", () => {
   const rendered = () => base({ done: { timeline: "x", render: "x" }, timeline: {}, render: { outputPath: "v.mp4" } } as unknown as Partial<EpisodeState>);
 
