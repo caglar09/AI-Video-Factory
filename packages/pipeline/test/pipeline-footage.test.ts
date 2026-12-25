@@ -342,11 +342,21 @@ describe("footage hattı", () => {
     await expect(h.pipeline.run(id, { only: "story", signal: controller.signal })).rejects.toThrow("iptal");
   });
 
+  it("kurgu yeniden yazılsa da seçilmiş yazı tipi durur", async () => {
+    const h = harness();
+    withStt(h);
+    const { id } = await h.pipeline.createFootage(input({ fontChoice: { captionLook: "bold" } }), FILES);
+    const pinned = (await h.pipeline.run(id, { until: "script" })).fonts;
+    expect(pinned).toMatchObject({ captionLook: "bold" });
+    expect((await h.pipeline.run(id, { only: "script" })).fonts).toEqual(pinned);
+  });
+
   it("kesim parmak izi aynıysa yeniden kesilmez; sese dönen parça sessizleşince ses anahtarı silinir; müzik ve efekt kapatılabilir", async () => {
     const h = harness();
     withStt(h);
-    const { id } = await h.pipeline.createFootage(input({ sfx: false, music: false }), FILES);
+    const { id } = await h.pipeline.createFootage(input({ sfx: false, music: false, fontChoice: { captionLook: "bold" } }), FILES);
     let state = await h.pipeline.run(id, { until: "timeline" });
+    expect(state.timeline!.fonts).toMatchObject({ captionLook: "bold" });
     expect(ff.cuts).toHaveLength(3);
     expect(state.timeline!.audio.map((a) => a.role)).toEqual(["voice", "voice", "source", "source"]);
     state = await h.pipeline.run(id, { only: "clips" });

@@ -151,7 +151,7 @@ function Captions({ captions, typography, lang }: { captions: Timeline["captions
           textAlign: "center",
           fontFamily: face ? fontFamily(face) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
           fontSize: 54,
-          fontWeight: bold ? Math.max(face?.weight ?? 800, 700) : face?.weight ?? 800,
+          fontWeight: bold ? Math.max(face!.weight, 700) : face?.weight ?? 800,
           lineHeight: 1.25,
           color: "white",
           textShadow: "0 3px 12px rgba(0,0,0,0.85)",

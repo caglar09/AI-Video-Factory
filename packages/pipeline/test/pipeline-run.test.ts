@@ -489,6 +489,14 @@ describe("stil aşaması", () => {
     expect(seen[3]).toContain("inter");
     expect(failed.done.story).toBeDefined();
     list.mockRestore();
+
+    // Serinin birden çok bölümü yazı tipi taşıyorsa en yenisi alınır; kendi yazı tipi olan bölümünki durur.
+    const third = await h.seed(makeState({ lang: "tr", stylePack: "chibi", series: "Yazı" }));
+    expect((await h.pipeline.run(third, { until: "story" })).fonts).toBeDefined();
+    expect(seen[4]).toEqual([]);
+    const own = { reason: { heading: "h", body: "b" }, captionLook: "bold" as const };
+    const held = await h.seed(makeState({ lang: "tr", stylePack: "chibi" }, { fonts: own }));
+    expect((await h.pipeline.run(held, { until: "story" })).fonts).toEqual(own);
   });
 
   it("özel stil sanat yönetmeninden gelir", async () => {

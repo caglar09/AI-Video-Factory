@@ -74,6 +74,10 @@ describe("önizleme ve bitti'de yazı tipi değişikliği", () => {
     // Kalın altyazıda başlık yüzünün kalın ağırlığı yoksa (katalogdan düşmüş yüz) eldeki başlık durur.
     const gone = { ...planned, heading: { ...face, id: "yok" }, body: undefined };
     expect(await changeFonts(store, "tr", { heading: "yok" }, gone)).toBeUndefined();
+    // Katalogdan düşmüş altyazı yüzü düz görünümde durur; kalın ağırlığı sorulamadığı için kalına çevrilemez.
+    const goneBody = { ...planned, heading: undefined, body: { ...small, id: "yok" } };
+    expect(await changeFonts(store, "tr", { body: "yok" }, goneBody)).toBeUndefined();
+    await expect(changeFonts(store, "tr", { body: "yok", captionLook: "bold" }, goneBody)).rejects.toThrow("kullanılamıyor");
     expect(resolveFont).not.toHaveBeenCalled();
   });
 

@@ -189,8 +189,9 @@ describe("film hattı", () => {
   it("anlatım açıkken sahneler sesin süresine vuruşla uzar, altyazı gelir; dikey filmde yönetmen dikey yazar", async () => {
     const h = harness();
     media.probe.mockImplementation(async () => 6000);
-    const a = await h.pipeline.createMotion(input({ width: 1080, height: 1920 }, { narration: true }));
+    const a = await h.pipeline.createMotion(input({ width: 1080, height: 1920, fontChoice: { captionLook: "bold" } }, { narration: true }));
     const state = await h.pipeline.run(a.id, { until: "timeline" });
+    expect(state.timeline!.fonts).toMatchObject({ captionLook: "bold" });
     expect((callsOf("motionDirector")[0]!.args[0] as { tall: boolean }).tall).toBe(true);
     expect(Object.keys(state.voice!)).toEqual(["m1", "m2"]);
     expect(state.motionTimed!.scenes[0]!.beats).toBeGreaterThanOrEqual(13);

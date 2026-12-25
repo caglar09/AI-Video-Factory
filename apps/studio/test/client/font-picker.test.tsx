@@ -120,6 +120,37 @@ describe("Yazı tipi satırı", () => {
     expect(seen.at(-1)).toEqual({ heading: "", body: "", captionLook: "plain" });
   });
 
+  it("inmiş örnek yeniden istenmez; altyazı örneği düz ağırlıktadır; yer değişince eski yanıt işlenmez", async () => {
+    renderIn(<Harness />);
+    open();
+    await waitFor(() => expect(rows()).toHaveLength(24));
+    // Yanıt gelmeden yer değişir: başlığın (inen ve inmeyen) örneği altyazı satırına yazılmaz.
+    show("inter");
+    show("lora");
+    fireEvent.click(screen.getByRole("radio", { name: "Altyazı" }));
+    await waitFor(() => expect(loaded).toHaveLength(2));
+    await new Promise((done) => setTimeout(done, 0));
+    const sample = () => document.querySelector("[data-font=inter] [data-part=yazi-ornegi]") as HTMLElement;
+    expect(sample().style.fontFamily).toBe("");
+    expect(document.querySelector("[data-font=lora]")!.textContent).not.toContain("kullanılamıyor");
+    watchers.length = 0;
+    fireEvent.click(screen.getByRole("radio", { name: "Başlık" }));
+    show("inter");
+    await waitFor(() => expect(sample().style.fontFamily).toContain("YSP-inter"));
+    expect(posted.filter((p) => p.id === "inter" && p.role === "heading")).toHaveLength(1);
+    watchers.length = 0;
+    fireEvent.click(screen.getByRole("radio", { name: "Altyazı" }));
+    show("inter");
+    await waitFor(() => expect(sample().style.fontWeight).toBe("600"));
+  });
+
+  it("liste gelmeden kaldırılan satır güncellenmez", async () => {
+    const view = renderIn(<Harness initial={{ heading: "inter", body: "", captionLook: "" }} />);
+    view.unmount();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("indirilmiş yüz adları verilince katalog sorulmaz; kapalıyken değiştirilemez", () => {
     renderIn(<Harness names={{ heading: "Oswald" }} reasons={{ heading: "Konuya uyuyor.", body: "Okunaklı." }} disabled />);
     expect(row()).toContain("Neden: Konuya uyuyor.");

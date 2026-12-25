@@ -79,6 +79,16 @@ describe("video panelinin istek gövdesi", () => {
     `);
   });
 
+  it("yazı tipi seçimi yalnız seçilince gider: kalın altyazı", async () => {
+    const api = videoApi();
+    panel();
+    type("Ne anlatılsın?", "Galata Kulesi");
+    fireEvent.click(button("Yazı tipini değiştir"));
+    fireEvent.click(radio("Kalın"));
+    fireEvent.click(button("Bu seçimi kullan"));
+    expect(await send(api)).toMatchObject({ fontChoice: { captionLook: "bold" } });
+  });
+
   it("bir konu, Çizgi: anlatan, kadro, çizgi ve çizgi videonun anahtarları", async () => {
     const api = videoApi();
     panel({ project: undefined });
