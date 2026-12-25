@@ -355,6 +355,7 @@ export const VectorSceneOut = z.object({
     .describe("Extra backgrounds (empty room shells / places) this scene needs that are not in the list, max 2"),
 });
 export type VectorSceneOut = z.infer<typeof VectorSceneOut>;
+const DialogueSceneOut = VectorSceneOut.extend({ shots: z.array(VectorPlannedShot.extend({ spec: VectorShot.extend({ dialogueLayout: z.string().optional().describe("Dialogue layout: wide, close, split, card_speaker, or full_element") }) })).min(1) });
 
 export interface VectorSceneInput {
   scene: ScriptOut["scenes"][number];
@@ -386,6 +387,8 @@ export interface VectorSceneInput {
   sceneImages?: SceneImageBrief[];
   /** Diyalog sahnesi: hangi kelimeleri ekranda kim söylüyor (`asset` yoksa görünmeyen anlatıcı). */
   lines?: { from: number; to: number; name: string; asset?: string }[];
+  /** Bu sahnede kullanılabilecek öğelerin replik aralıkları; içerik yönetmene verilmez. */
+  elementMoments?: { from: number; to: number }[];
 }
 
 export const STAGING_RULES = `Staging (code does the physics — do not give pixel y or height for things on the floor):
@@ -415,10 +418,10 @@ export const WORLD_CAMERA_RULE =
   "- 3D SCENE: every shot is drawn in 3D and the camera always moves a little through the room. Set camera.move to the move that serves the shot: push_in on a key object or a face when a detail or a realisation matters, pull_out to reveal a place or a group after a detail, orbit_left/orbit_right around two people talking or around a machine worth seeing from more than one side, slide_left/slide_right alongside someone walking (their direction) or along a row of things, rise to open on a place, lower to settle on the people. The direction is the camera's own travel. push_in and pull_out follow your zoom: zoomTo above zoomFrom is a push. Vary the move between consecutive shots.";
 
 /** Diyalog sahnesinin replik listesi; tek anlatıcılı sahnede boş (istem değişmez). */
-function linesBlock(lines: VectorSceneInput["lines"]): string {
+function linesBlock(lines: VectorSceneInput["lines"], elements?: VectorSceneInput["elementMoments"]): string {
   if (!lines) return "";
   const list = lines.map((l) => `- words ${l.from}-${l.to}: ${l.asset ? `${l.asset} (${l.name})` : `${l.name}, off-screen`}`).join("\n");
-  return `\nThis scene is a dialogue, spoken line by line:\n${list}\nPut each line's speaker in the shots that cover it (never more than 3 characters in one shot) and cut between shots at line starts. Do not add "talk" animations: code moves only the current speaker's mouth and turns the others toward them.`;
+  return `\nThis scene is a dialogue, spoken line by line:\n${list}\nPut each line's speaker in the shots that cover it (never more than 3 characters in one shot) and cut between shots at line starts. Do not add "talk" animations: code moves only the current speaker's mouth and turns the others toward them. Choose spec.dialogueLayout: wide (up to three people), close (one speaker), split (two people), card_speaker (one speaker and space for an element), or full_element (only the element). Use card_speaker or full_element only where an element is available. Vary consecutive shots, even for a single speaker.\nElement availability: ${elements?.length ? elements.map((e) => `words ${e.from}-${e.to}`).join(", ") : "none"}.`;
 }
 
 /** Bir sahnenin tüm çekimlerini kısa vektör tarifleri olarak planlar. */
@@ -440,7 +443,7 @@ export function vectorDirector(
       name: "vector-director",
       model: models().fast,
       effort: "medium",
-      schema: VectorSceneOut,
+      schema: input.lines ? DialogueSceneOut : VectorSceneOut,
       system: `You direct an animated explainer combining reusable vector assets, procedural Three.js illustrations, PixiJS particles and motion graphics on a 1920×1080 canvas. Code animates and stages everything you specify; be concrete.
 Rules:
 - Split the narration into shots by the word index where each shot starts (first shot 0, strictly increasing). Shots last 4–9 seconds; cut on meaning.
@@ -467,7 +470,7 @@ ${
 - Avoid repetition: consecutive shots must differ in background, framing or layout. Mix wide shots (whole room), medium shots (zoom ~1.3 on people) and close-ups (zoom 1.6–2.2 with focusX/focusY on a face or object).
 ${
         input.vertical
-          ? `- VERTICAL VIDEO (9:16): the 1920×1080 canvas is scaled to fill the full height and centre-cropped, so only about x 656–1264 is visible (right edge x 1180–1264 sits behind platform UI). Keep every character, prop and text inside x 680–1180; stack vertically or by depth instead of spreading side by side; at most 2 characters per shot; prefer medium shots and close-ups.
+          ? `- VERTICAL VIDEO (9:16): the 1920×1080 canvas is scaled to fill the full height and centre-cropped, so only about x 656–1264 is visible (right edge x 1180–1264 sits behind platform UI). Keep every character, prop and text inside x 680–1180; stack vertically or by depth instead of spreading side by side; ${input.lines ? "at most 3 characters in wide shots and 2 in other shots" : "at most 2 characters per shot"}; prefer medium shots and close-ups.
 `
           : ""
       }${input.world ? `${WORLD_CAMERA_RULE}\n` : ""}- mood sets the colour grade: day, warm (nostalgia, success), cool (tension, technology), night, dramatic (twist, crisis), neutral. Follow the emotional arc.
@@ -478,7 +481,7 @@ ${assets}
 
 ## ${input.scene.id} (${input.durationSec.toFixed(1)} s, location: ${input.scene.location}, emotion: ${input.scene.emotion})
 Visual intent: ${input.scene.visualIntent || NO_INTENT}
-Narration: ${annotated}${linesBlock(input.lines)}${requiredBlock(input.required)}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
+Narration: ${annotated}${linesBlock(input.lines, input.elementMoments)}${requiredBlock(input.required)}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
         // Düzeltme isteği kullanıcı isteminde: sistem talimatı sahneler arasında aynı kalsın (önek önbelleği bozulmasın).
         input.feedback
           ? `\n\nA reviewer looked at the rendered draft of this scene.${input.images?.length ? " The attached images are that draft, one frame per shot in order (shot 1 first): look at what is wrong in them." : ""} Fix these problems in your new plan:\n${input.feedback}`

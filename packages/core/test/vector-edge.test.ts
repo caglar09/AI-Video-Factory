@@ -82,7 +82,7 @@ describe("para ve sürüm", () => {
 describe("çekim şeması", () => {
   it("diyalog yerleşimi isteğe bağlıdır ve yalnız tanımlı biçimleri kabul eder", () => {
     expect(VectorShot.parse({})).not.toHaveProperty("dialogueLayout");
-    for (const dialogueLayout of ["everyone", "close", "split", "card-speaker", "full-screen"]) {
+    for (const dialogueLayout of ["wide", "close", "split", "card_speaker", "full_element"]) {
       expect(VectorShot.parse({ dialogueLayout }).dialogueLayout).toBe(dialogueLayout);
     }
     expect(VectorShot.safeParse({ dialogueLayout: "unknown" }).success).toBe(false);

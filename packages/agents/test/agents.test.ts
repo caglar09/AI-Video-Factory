@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { AssetPlan } from "@ys/core";
 import {
   AgentError,
@@ -213,6 +214,21 @@ describe("yönetmen", () => {
     const prompt = await run([{ from: 0, to: 2, name: "Ada", asset: "c1" }, { from: 3, to: 3, name: "Anlatıcı" }]);
     expect(prompt).toContain("- words 0-2: c1 (Ada)\n- words 3-3: Anlatıcı, off-screen");
     expect(await run()).not.toContain("dialogue");
+    const base = { scene, durationSec: 4, cast, props: {}, lang: "tr" };
+    const plain = await capture((d) => vectorDirector(base, style, d));
+    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elementMoments: [{ from: 0, to: 2 }] }, style, d));
+    expect(JSON.stringify(plain.options.outputFormat)).not.toContain("dialogueLayout");
+    expect(JSON.stringify(dialogue.options.outputFormat)).toContain("dialogueLayout");
+    expect(dialogue.prompt).toContain("Element availability: words 0-2");
+    expect(dialogue.prompt).toContain("card_speaker");
+  });
+
+  it("diyalogsuz dikey yönetmen isteğinin metni ve şeması önceki sürümle aynıdır", async () => {
+    const input = { scene: { id: "s1", beatId: "b1", narration: "One two", visualIntent: "v", emotion: "neutral", location: "room" }, durationSec: 4, cast: { characters: [], locations: [] }, props: {}, lang: "en", vertical: true } as never;
+    const look = { artStyle: "flat", promptPrefix: "flat", negativeRules: [], palette: ["#111111"], lighting: "soft", lensLanguage: "wide" };
+    const request = await capture((d) => vectorDirector(input, look, d));
+    const bytes = JSON.stringify([request.prompt, request.system, request.options.outputFormat]);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("58065959c6a0e42f46b94a73c269897cfac710a1bf84375b7e52cebfb08b7276");
   });
 
   it("yapımcının eklediği üyeler yalnız kendi sahnesinin bloğuna zorunlu yazılır", async () => {

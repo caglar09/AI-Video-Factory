@@ -172,6 +172,7 @@ import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } f
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
 import { dialogueScript, dialogueStory, lineSpans } from "./dialogue.ts";
+import { elementMoments, layoutDialoguePlan } from "./dialogue-layout.ts";
 import { dialogueOutdated, voiceDialogue } from "./dialogue-voice.ts";
 import { outdatedVoice, QuotaError, voiceFields, voicePolicy } from "./voice-choice.ts";
 export { QuotaError } from "./voice-choice.ts";
@@ -2063,7 +2064,7 @@ export class EpisodePipeline {
         {
           scene: briefedScene(state, scene),
           durationSec,
-          ...(scene.lines ? { lines: lineSpans(state, scene.lines) } : {}),
+          ...(scene.lines ? { lines: lineSpans(state, scene.lines), elementMoments: elementMoments(state.input.dialogue?.elements ?? [], scene.id, lineSpans(state, scene.lines).map((span, i) => ({ ...span, id: scene.lines![i]!.id }))) } : {}),
           cast: cast!,
           props: known,
           ...(previousVector ? { previousShot: { description: previous!.description, vector: previousVector } } : {}),
@@ -2173,7 +2174,7 @@ export class EpisodePipeline {
     // Sahne planının girdileri: değişirse eski taslak kullanılmaz.
     const sigOf = (scene: (typeof script.scenes)[number], duration: number) =>
       createHash("sha256")
-        .update(JSON.stringify([scene, duration, style, cast.characters.map((c) => c.id), cast.locations.map((l) => l.id), state.input.width, state.input.height, ...(styleCraftOf(style.craftPreset ?? style.pack) ? [state.shotPlanDraft?.[script.scenes[script.scenes.indexOf(scene) - 1]?.id ?? ""]?.shots] : []), ...(pictures.length ? [pictureBriefs(pictures)] : [])]))
+        .update(JSON.stringify([scene, duration, style, cast.characters.map((c) => c.id), cast.locations.map((l) => l.id), state.input.width, state.input.height, ...(styleCraftOf(style.craftPreset ?? style.pack) ? [state.shotPlanDraft?.[script.scenes[script.scenes.indexOf(scene) - 1]?.id ?? ""]?.shots] : []), ...(pictures.length ? [pictureBriefs(pictures)] : []), ...(scene.lines && state.input.dialogue?.elements?.length ? [state.input.dialogue.elements] : [])]))
         .digest("hex")
         .slice(0, 16);
     const draft = (state.shotPlanDraft ??= {});
@@ -2194,6 +2195,7 @@ export class EpisodePipeline {
     });
     delete state.shotPlanDraft;
     state.shotPlan = { scenes: script.scenes.map((s) => ({ sceneId: s.id, shots: /* v8 ignore next -- her sahne planlanır; planlanamazsa mapLimit zaten fırlatır */ planned.get(s.id) ?? [] })) };
+    layoutDialoguePlan(state);
     state.shots = resolveShotTimes(state.shotPlan, script.scenes.map((s) => s.id), voice);
     this.placeImages(state, state.shots, pictures);
     this.varyShots(state);
@@ -2695,6 +2697,7 @@ export class EpisodePipeline {
       const entry = state.shotPlan!.scenes.find((s) => s.sceneId === scene.id);
       if (entry) entry.shots = replanned;
     });
+    layoutDialoguePlan(state);
     state.shots = resolveShotTimes(state.shotPlan!, script.scenes.map((s) => s.id), voice);
     if (state.acceptedWeak) state.acceptedWeak = state.acceptedWeak.filter((id) => !scenes.some((s) => id.startsWith(`${s.id}-sh`)));
     let placed = stay;

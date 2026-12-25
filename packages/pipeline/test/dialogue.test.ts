@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DIALOGUE_LIMITS, formatText, isLocalizedError, msg } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError, UnknownResultError, type ProviderAdapter } from "@ys/media-gateway";
 import { wavFile } from "@ys/video/sfx";
-import { approve, EpisodeRepo, editLine, editNarration, setLang, setScriptNote, setSpeakerVoice, setVoice, changeVoice, voiceCopy, episodePrefixes, revoiceScene } from "../src/actions.ts";
+import { approve, EpisodeRepo, editLine, editNarration, replanShots, setLang, setScriptNote, setSpeakerVoice, setVoice, changeVoice, voiceCopy, episodePrefixes, revoiceScene } from "../src/actions.ts";
 import { briefedLines, dialogueScript, dialogueSeconds, dialogueStory, lineSpans, readDialogue, speakerAssets } from "../src/dialogue.ts";
 import { decodePcm, JOIN, joinLines, levelLine, msOfSamples, pcmOfWav } from "../src/dialogue-audio.ts";
 import { createNormalEpisode, dispatchEpisodeAction } from "../src/service.ts";
@@ -281,6 +281,31 @@ describe("diyalog girdisi", () => {
     expect(briefedLines(state, lines)).toEqual([{ speaker: "Ada", text: "bir iki üç" }, { speaker: "Anlatıcı", text: "dört" }]);
     expect(briefedLines({ input: {} as never }, lines)[0]!.speaker).toBe("a");
   });
+});
+
+it("ilk plan ve kullanıcı yeniden planı eksik konuşanları ve geçersiz yerleşimi düzeltir", async () => {
+  const h = harness();
+  const { id, state } = await produced(h);
+  expect(state.shots![0]!.vector!.dialogueLayout).toBe("split");
+  expect(state.shots![0]!.characterIds).toHaveLength(2);
+  const repo = new EpisodeRepo(h.store);
+  await repo.update(id, (s) => replanShots(s, [s.shots![0]!.id], "Yerleşimi yenile"));
+  onAgent("vectorDirector", () => ({ shots: [{ startWord: 0, description: "talk", ambience: "none", spec: vshot({ layers: [], dialogueLayout: "full_element" }) }], newProps: [], newBackgrounds: [] }));
+  const after = await h.pipeline.run(id, { only: "keyframes" });
+  expect(after.shots![0]!.vector!.dialogueLayout).toBe("split");
+  expect(after.shots![0]!.characterIds).toEqual(state.shots![0]!.characterIds);
+});
+
+it("yönetmenin öğeli yerleşimi yalnız bağlı replikte kullanılabilir", async () => {
+  const h = harness();
+  onAgent("vectorDirector", (input: { cast: { characters: { id: string }[] } }) => ({
+    shots: [{ startWord: 0, description: "talk", ambience: "none", spec: vshot({ layers: input.cast.characters.map((c) => ({ asset: c.id, x: 900 })), dialogueLayout: "card_speaker" }) }],
+    newProps: [], newBackgrounds: [],
+  }));
+  const { state } = await produced(h, [{ speaker: "Ada", text: "Merhaba." }], undefined, [{ text: "öğe", scene: "s1", line: "l1" }]);
+  expect(state.shots![0]!.vector!.dialogueLayout).toBe("card_speaker");
+  expect(state.shots![0]!.characterIds).toHaveLength(1);
+  expect((callsOf("vectorDirector")[0]!.args[0] as { elementMoments: unknown }).elementMoments).toEqual([{ from: 0, to: 0 }]);
 });
 
 describe("replik seslerini birleştirme", () => {

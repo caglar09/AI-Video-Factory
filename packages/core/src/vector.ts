@@ -500,11 +500,11 @@ export const VectorCrowd = z.object({
 });
 export type VectorCrowd = z.infer<typeof VectorCrowd>;
 
-export const DialogueLayout = z.enum(["everyone", "close", "split", "card-speaker", "full-screen"]);
+export const DialogueLayout = z.enum(["wide", "close", "split", "card_speaker", "full_element"]);
 export type DialogueLayout = z.infer<typeof DialogueLayout>;
 
 export const VectorShot = z.object({
-  dialogueLayout: DialogueLayout.optional().describe("Dialogue only: everyone, close, split, card-speaker or full-screen"),
+  dialogueLayout: DialogueLayout.optional().describe("Dialogue only: wide, close, split, card_speaker or full_element"),
   effects: z.array(SceneEffect).max(3).optional().describe("Timed PixiJS and compositing accents; keep titles and faces readable"),
   three: z.array(SceneThree).max(2).optional().describe("Procedural Three.js illustrations, staged beside characters"),
   /** Arka plan varlığı; yoksa paletten degrade. */
