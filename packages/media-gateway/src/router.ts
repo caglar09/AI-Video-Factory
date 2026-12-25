@@ -27,6 +27,8 @@ export interface RouteChoice {
   order?: string[];
   /** Otomatik seçimde ücretli ve fiyatı bilinmeyen yedekler de denensin. */
   autoPaidFallback?: boolean;
+  /** Elle seçilmiş görev sırasındaki ücretli yedeklere izin. */
+  allowPaidFallback?: boolean;
   /** Sıradaki bağlı bir servis, ücretli yedek kapalı olduğu için elendi (hata cümlesi bunu söyler). */
   paidBlocked?: boolean;
 }
@@ -56,9 +58,13 @@ export function withJobFallbacks<T extends GenerationRequest>(
   if (!fallbackProviderIds?.length) return { req, policy: routed };
   const { providerId, ...rest } = req;
   const primary = providerId ?? rankProviders(adapters, req, routed)[0]?.adapter.id;
-  const order = [...new Set([...(primary ? [primary] : []), ...fallbackProviderIds])];
+  const allowed = fallbackProviderIds.filter((id) => {
+    const adapter = adapters.find((a) => a.id === id);
+    return route?.allowPaidFallback === true || route?.autoPaidFallback === true || (adapter && freeToFallback(billingOfAdapter(adapter)));
+  });
+  const order = [...new Set([...(primary ? [primary] : []), ...allowed])];
   // Sabit servis `allow` ile de kısıtlanmışsa yazılan yedekler listeye girer; başka servis eklenmez.
-  return { req: rest as T, policy: { ...policy, order, ...(policy.allow ? { allow: [...policy.allow, ...fallbackProviderIds] } : {}) } };
+  return { req: rest as T, policy: { ...policy, order, ...(policy.allow ? { allow: [...policy.allow, ...allowed] } : {}) } };
 }
 
 /** Aday kalmadığında ya da hepsi düştüğünde hangi nedenin söyleneceği. */
@@ -214,6 +220,6 @@ export function routingFromSettings(
     if (!route?.models.length) return route?.autoPaidFallback ? { autoPaidFallback: true } : undefined;
     const order = mediaOrder(routing, capability, (id) => (byId.has(id) ? billingOfAdapter(byId.get(id)!) : "paid"))!;
     const paidBlocked = route.models.some((id) => byId.has(id) && !order.includes(id));
-    return { order: order.filter((id) => byId.has(id)), ...(paidBlocked ? { paidBlocked } : {}) };
+    return { order: order.filter((id) => byId.has(id)), ...(paidBlocked ? { paidBlocked } : {}), ...(route.allowPaidFallback ? { allowPaidFallback: true } : {}) };
   };
 }
