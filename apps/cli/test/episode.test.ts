@@ -860,23 +860,26 @@ describe("episode voice", () => {
     expect(h.calls.run).toEqual([]);
   });
 
-  it("seslendirilmiş videoda üretimi sürdürür; çıktısı hazır videoyu kopyalar", async () => {
+  it("seslendirilmiş videoda üretimi sürdürür; kopyayı yalnız istendiğinde açar", async () => {
     const voiced = { ...spoken(), voice: {} } as EpisodeState;
     const planned = await setup(voiced);
     await episodeCommand(planned.h.pipeline, "voice", "e1", { value: "local:say", providers }, planned.store);
     expect(planned.h.calls.run).toEqual([["e1", expect.anything()]]);
 
     const done = await setup(spoken({ style: "x", story: "x", script: "x", cast: "x", concept: "x", render: "x" }));
+    await episodeCommand(done.h.pipeline, "voice", "e1", { value: "local:say", providers }, done.store);
+    expect((await done.load()).input.voiceChoice).toEqual({ providerId: "local:say" });
+    const original = await setup(spoken({ style: "x", story: "x", script: "x", cast: "x", concept: "x", render: "x" }));
     const lines: string[] = [];
     const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
     // Kopya sahte üretim hattında yoktur: koşması istendiğini görmek yeter.
-    done.h.pipeline.run = (async (id: string) => done.load(id)) as never;
-    await episodeCommand(done.h.pipeline, "voice", "e1", { value: "local:say", providers }, done.store);
+    original.h.pipeline.run = (async (id: string) => original.load(id)) as never;
+    await episodeCommand(original.h.pipeline, "voice", "e1", { value: "local:say", providers, copy: true }, original.store);
     log.mockRestore();
     const copy = lines.at(-1)!;
     expect(copy).not.toBe("e1");
-    expect((await done.load(copy)).input.voiceChoice).toEqual({ providerId: "local:say" });
-    expect((await done.load()).input.voiceChoice).toBeUndefined();
+    expect((await original.load(copy)).input.voiceChoice).toEqual({ providerId: "local:say" });
+    expect((await original.load()).input.voiceChoice).toBeUndefined();
   });
 
   it("servis verilmezse, depo yoksa ve bağlı olmayan serviste durur", async () => {

@@ -1151,20 +1151,20 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     "episode_set_voice",
     {
       description:
-        "Change the narration voice of an episode. providerId is a voice service and model id (e.g. elevenlabs:tts, openai:<instance>:<model>); omit it for the automatic order of Settings. The shot plan and drawings are kept and re-timed; a rendered episode is copied with the new voice instead (the copy's id is returned). The chosen service is never replaced by another one. A paid or unpriced service still asks for spending approval in Studio or the CLI.",
+        "Change the narration voice of an episode in place. providerId is a voice service and model id (e.g. elevenlabs:tts, openai:<instance>:<model>); omit it for the automatic order of Settings. The shot plan and drawings are kept and re-timed. Set copy to create a separate episode instead. The chosen service is never replaced by another one. A paid or unpriced service still asks for spending approval in Studio or the CLI.",
       inputSchema: {
         episodeId: z.string(),
         providerId: z.string().optional(),
         voiceId: z.string().optional().describe("voice name or id of that service; omit for the service's default voice"),
+        copy: z.boolean().optional().describe("create a separate episode instead"),
         wait: z.number().optional(),
       },
     },
     (args, extra) =>
       runTool(async () => {
         assertValidEpisodeId(args.episodeId);
-        const rendered = Boolean((await deps.repo.load(args.episodeId)).done.render);
         const result = await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
-          type: rendered ? "copy-voice" : "set-voice",
+          type: args.copy ? "copy-voice" : "set-voice",
           // Servis verilmemesi "Otomatik" demektir; boş istek sayılmasın.
           providerId: args.providerId ?? "",
           voiceId: args.voiceId,
@@ -1172,7 +1172,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const episodeId = result.ids?.[0] ?? args.episodeId;
         const job = deps.jobs.get(episodeId);
         const waitResult = await waitForEpisodeRun(deps, [episodeId], args.wait, extra as ProgressExtra, locale);
-        return { ok: true, episodeId, copied: rendered, job, ...(waitResult ?? {}) };
+        return { ok: true, episodeId, copied: Boolean(args.copy), job, ...(waitResult ?? {}) };
       }),
   );
 

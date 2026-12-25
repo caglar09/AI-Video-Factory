@@ -161,7 +161,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("episode_set_voice keeps the episode and copies a rendered one", async () => {
+  it("episode_set_voice changes a rendered episode in place or explicitly copies it", async () => {
     const script = { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] };
     const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t" };
     await repo.save(makeState("ep-voice", { script, done } as never));
@@ -172,11 +172,14 @@ describe("apps/mcp server and jobs", () => {
       expect(set.structuredContent).toMatchObject({ ok: true, episodeId: "ep-voice", copied: false });
       expect((await repo.load("ep-voice")).input.voiceChoice).toEqual({ providerId: "fake:tts", voiceId: "nova" });
 
-      const copied = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-done", providerId: "fake:tts", wait: 0 } });
+      const changed = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-done", providerId: "fake:tts", wait: 0 } });
+      expect(changed.structuredContent).toMatchObject({ ok: true, episodeId: "ep-done", copied: false });
+      expect((await repo.load("ep-done")).input.voiceChoice).toEqual({ providerId: "fake:tts" });
+      const copied = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "fake:tts", copy: true, wait: 0 } });
       const { episodeId } = copied.structuredContent as { episodeId: string };
-      expect(episodeId).not.toBe("ep-done");
+      expect(episodeId).not.toBe("ep-voice");
       expect((await repo.load(episodeId)).input.voiceChoice).toEqual({ providerId: "fake:tts" });
-      expect((await repo.load("ep-done")).input.voiceChoice).toBeUndefined();
+      expect((await repo.load("ep-voice")).input.voiceChoice).toEqual({ providerId: "fake:tts", voiceId: "nova" });
 
       const missing = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "gone:tts" } });
       expect(missing.structuredContent).toMatchObject({ code: "err.voice.chosenMissing" });

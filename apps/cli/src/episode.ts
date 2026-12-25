@@ -45,6 +45,7 @@ export interface EpisodeArgs {
   clips?: string;
   style?: string;
   voice?: string;
+  copy?: boolean;
   until?: string;
   from?: string;
   only?: string;
@@ -159,10 +160,8 @@ export async function episodeCommand(
       return;
     }
     case "voice": {
-      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>]  (servisler: pnpm ys providers)");
+      if (!id || !args.value) throw new Error("Kullanım: episode voice <id> <ses servisi|auto> [--voice <ses kimliği>] [--copy]  (servisler: pnpm ys providers)");
       if (!store) throw new Error("depo gerekli");
-      const rendered = Boolean((await pipeline.load(id)).done.render);
-      // Stüdyo ve MCP ile aynı eylem. Çıktısı hazır video değişmez: yeni sesli kopyası üretilir.
       const result = await dispatchEpisodeAction({
         store,
         repo: new EpisodeRepo(store),
@@ -171,7 +170,7 @@ export async function episodeCommand(
         /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
         cancelJob: () => {},
         providers: args.providers,
-      }, id, { type: rendered ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
+      }, id, { type: args.copy ? "copy-voice" : "set-voice", providerId: args.value === "auto" ? "" : args.value, voiceId: args.voice });
       for (const copy of result.ids ?? []) console.log(copy);
       return;
     }
