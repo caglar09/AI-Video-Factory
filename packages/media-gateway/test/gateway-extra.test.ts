@@ -493,3 +493,68 @@ it("keeps generating when the attempt observer throws", async () => {
   const { gateway } = setup([provider("a")]);
   await expect(gatewayAttemptObserver.run(() => { throw new Error("observer"); }, () => gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1) }))).resolves.toMatchObject({ providerId: "a" });
 });
+
+describe("önbellek indeksi yazımı", () => {
+  const run = { policy: { tier: "economy" as const }, budgetCapMicros: usd(100) };
+  const only = (id: string) => ({ ...run, policy: { tier: "economy" as const, allow: [id] } });
+  const key = `cache/${hashRequest(img)}.json`;
+  const png = { files: [{ bytes: new Uint8Array([1]), mimeType: "image/png" }] };
+  /** Depoyu sarar; `over` yalnız verilen işlemi değiştirir. */
+  const wrap = (real: AssetStore, over: Partial<AssetStore>): AssetStore => ({
+    get: (k) => real.get(k),
+    put: (k, b, m) => real.put(k, b, m),
+    list: (p) => real.list(p),
+    delete: (k) => real.delete(k),
+    compareAndSwap: (k, e, b, m) => real.compareAndSwap!(k, e, b, m),
+    ...over,
+  });
+
+  it("eşzamanlı iki sağlayıcının sonucu da indekste kalır; ikisi de sonra önbellekten gelir", async () => {
+    let entered = 0, open!: () => void;
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    const calls: string[] = [];
+    const slow = (id: string) => provider(id, {
+      generate: async () => {
+        calls.push(id);
+        if (++entered === 2) open();
+        await both;
+        return png;
+      },
+    });
+    const { gateway, store } = setup([slow("a"), slow("b")]);
+    await Promise.all([gateway.generate(img, only("a")), gateway.generate(img, only("b"))]);
+    const manifest = await getJson<{ entries: Record<string, unknown> }>(store, key);
+    expect(Object.keys(manifest!.entries).sort()).toEqual(["a", "b"]);
+    expect((await gateway.generate(img, only("a"))).cacheHit).toBe(true);
+    expect((await gateway.generate(img, only("b"))).cacheHit).toBe(true);
+    expect(calls).toHaveLength(2);
+  });
+
+  it.each([
+    ["yazma hatası", { compareAndSwap: async () => { throw new Error("disk dolu"); } }],
+    ["sürekli çakışma", { compareAndSwap: async () => false }],
+  ])("indeks yazılamazsa (%s) ödenmiş sonuç döner, yeni istek gitmez", async (_name, over) => {
+    const calls: string[] = [];
+    const paid = (id: string) => provider(id, { generate: async () => (calls.push(id), png) });
+    const real = tempStore();
+    const { gateway, logs, ledger } = setup([paid("a"), paid("b")], wrap(real, over));
+    const res = await gateway.generate(img, run);
+    expect(res.cacheHit).toBe(false);
+    expect(await real.get(res.files[0]!.key)).toEqual(new Uint8Array([1]));
+    expect(calls).toEqual(["a"]);
+    expect(ledger.entries).toHaveLength(1);
+    expect(logs.some((l) => l.startsWith("önbellek indeksi yazılamadı"))).toBe(true);
+  });
+
+  it("koşullu yazması olmayan depoda güncel indekse ekler", async () => {
+    const real = tempStore();
+    const store = wrap(real, { compareAndSwap: undefined });
+    const { gateway } = setup([provider("a", { generate: async () => {
+      await putJson(real, key, { providerId: "eski", files: [] });
+      return png;
+    } })], store);
+    await gateway.generate(img, run);
+    const manifest = await getJson<{ entries: Record<string, unknown> }>(real, key);
+    expect(Object.keys(manifest!.entries).sort()).toEqual(["a", "eski"]);
+  });
+});

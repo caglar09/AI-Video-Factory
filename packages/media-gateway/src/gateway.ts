@@ -18,7 +18,7 @@ import {
   type Text,
   type WordTiming,
 } from "@ys/core";
-import { getJson, putJson, type AssetStore } from "@ys/storage";
+import { getJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing, priceKnown } from "./pricing.ts";
 import { billingOfAdapter, HealthTracker, noCandidateReason, noCandidateText, paidFallbackBlocked, rankProviders, taskNameOf, withJobFallbacks, type RankedProvider, type RouteChoice, type RoutePolicy } from "./router.ts";
@@ -167,6 +167,25 @@ function normalizeManifest(raw: CacheManifest | CacheEntry | null): CacheManifes
   if (!raw) return { entries: {} };
   if ("entries" in raw) return raw;
   return { entries: { [raw.providerId]: raw } };
+}
+
+/** İndeks başka yazarlarla çakışırsa en çok bu kadar yeniden okunur. */
+const CACHE_WRITE_TRIES = 10;
+
+/**
+ * Girdiyi kayıt anındaki güncel indekse ekler: aynı isteği eşzamanlı başka sağlayıcıyla üreten sürecin girdisi silinmez.
+ * Koşullu yazması olmayan depoda güncel kayıt okunup yazılır.
+ */
+async function addCacheEntry(store: AssetStore, key: string, id: string, entry: CacheEntry): Promise<void> {
+  for (let attempt = 0; attempt < CACHE_WRITE_TRIES; attempt++) {
+    const current = await store.get(key);
+    const manifest = normalizeManifest(current ? (JSON.parse(new TextDecoder().decode(current)) as CacheManifest | CacheEntry) : null);
+    manifest.entries[id] = entry;
+    const next = new TextEncoder().encode(JSON.stringify(manifest));
+    if (!store.compareAndSwap) return void (await store.put(key, next, "application/json"));
+    if (await store.compareAndSwap(key, current, next, "application/json")) return;
+  }
+  throw new Error("önbellek indeksi sürekli değişiyor");
 }
 
 /** Sağlayıcı kimliğini dosya yoluna güvenli parçaya çevirir ("fal:flux-dev" → "fal_flux-dev"). */
@@ -583,8 +602,12 @@ export class MediaGateway {
           files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
         }
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
-        manifest.entries[cacheEntryKey(adapter, req.voicePinned)] = entry;
-        await putJson(store, manifestKey, manifest);
+        try {
+          await addCacheEntry(store, manifestKey, cacheEntryKey(adapter, req.voicePinned), entry);
+        } catch (e) {
+          // Üretim ödendi ve dosyaları yazıldı: indeks hatası sonucu düşürüp yeniden istek göndertmesin.
+          this.log(`önbellek indeksi yazılamadı: ${requestHash.slice(0, 12)} (${adapter.id}): ${trText(safeErrorText(e))}`);
+        }
         emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId, ...unpriced });
         return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false, ...unpriced };
       } finally {

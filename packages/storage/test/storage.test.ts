@@ -16,6 +16,8 @@ import {
 // rename sahte: Windows'taki geçici kilit (EPERM/EBUSY) hatalarını taklit edebilmek için.
 const renameFail = vi.hoisted(() => ({ errors: [] as (Error & { code?: string })[] }));
 const diskFull = vi.hoisted(() => ({ on: false }));
+// Geçici dosyayı açma, kapatma ve silme hataları.
+const broken = vi.hoisted(() => ({ open: false, close: false, rm: false, closed: 0 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
@@ -24,6 +26,21 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     writeFile: async (path: string, data: Uint8Array | string) => {
       await real.writeFile(path, data);
       if (diskFull.on) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    },
+    open: async (path: string, flags: string) => {
+      if (broken.open) throw Object.assign(new Error("EMFILE"), { code: "EMFILE" });
+      const handle = await real.open(path, flags);
+      const close = handle.close.bind(handle);
+      handle.close = async () => {
+        await close();
+        broken.closed++;
+        if (broken.close) throw Object.assign(new Error("EIO-close"), { code: "EIO" });
+      };
+      return handle;
+    },
+    rm: async (path: string, options?: Parameters<typeof real.rm>[1]) => {
+      if (broken.rm && path.endsWith(".tmp")) throw Object.assign(new Error("EBUSY-rm"), { code: "EBUSY" });
+      return real.rm(path, options);
     },
     rename: async (from: string, to: string) => {
       const e = renameFail.errors.shift();
@@ -42,6 +59,7 @@ describe("FsAssetStore", () => {
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "ys-store-"));
     renameFail.errors = [];
+    diskFull.on = broken.open = broken.close = broken.rm = false;
   });
   afterEach(async () => {
     vi.useRealTimers();
@@ -118,6 +136,59 @@ describe("FsAssetStore", () => {
     diskFull.on = false;
     expect(await readdir(root)).toEqual(["a.bin"]);
     expect(await store.get("a.bin")).toEqual(new Uint8Array([1]));
+  });
+
+  it.each(["put", "putVersioned"] as const)("%s: yazma, açma ya da ad değiştirme hatasında geçici dosya kalmaz, ilk hata korunur", async (method) => {
+    const store = new FsAssetStore(root);
+    const write = () => store[method]("a.bin", new Uint8Array([2, 3]));
+    const fail = async (code: string) => {
+      await expect(write()).rejects.toMatchObject({ code });
+      expect(await readdir(root)).toEqual([]);
+    };
+    diskFull.on = true;
+    await fail("ENOSPC");
+    diskFull.on = false;
+    renameFail.errors = [errno("ENOTDIR")];
+    broken.close = true;
+    broken.closed = 0;
+    await fail("ENOTDIR");
+    // Açılmış tanıtıcı kapanır (yalnız sürümlü yazma açar).
+    expect(broken.closed).toBe(method === "putVersioned" ? 1 : 0);
+    broken.close = false;
+    if (method === "putVersioned") {
+      broken.open = true;
+      await fail("EMFILE");
+      broken.open = false;
+    }
+    // Temizlik de düşerse asıl hata gizlenmez.
+    broken.rm = true;
+    diskFull.on = true;
+    await expect(write()).rejects.toMatchObject({ code: "ENOSPC" });
+    diskFull.on = false;
+    broken.rm = false;
+  });
+
+  it("aralık okuması yalnız istenen baytları verir; boyut ve dosya aynı açılıştan gelir", async () => {
+    const store = new FsAssetStore(root);
+    await store.put("a.bin", new Uint8Array([0, 1, 2, 3, 4]));
+    expect(await store.readRange("a.bin", (size) => ({ start: 1, end: size - 2 }))).toEqual({ size: 5, bytes: new Uint8Array([1, 2, 3]) });
+    expect(await store.readRange("a.bin", () => null)).toEqual({ size: 5, bytes: null });
+    expect(await store.readRange("yok.bin", () => null)).toBeNull();
+    await expect(store.readRange("../x", () => null)).rejects.toThrow("Geçersiz anahtar");
+    // Okurken yerine yeni dosya yazılsa da eski sürüm tutarlı okunur.
+    let replaced: Promise<string> | undefined;
+    const seen = await store.readRange("a.bin", (size) => {
+      replaced = store.put("a.bin", new Uint8Array([9]));
+      return { start: 0, end: size - 1 };
+    });
+    await replaced;
+    expect(seen).toEqual({ size: 5, bytes: new Uint8Array([0, 1, 2, 3, 4]) });
+    // Dosya yerinde kısaltılmışsa yarım yanıt yerine hata.
+    await expect(store.readRange("a.bin", () => ({ start: 0, end: 9 }))).rejects.toThrow("kısaldı");
+    await store.put("dir/a.json", new Uint8Array([1]));
+    await expect(store.readRange("dir", () => ({ start: 0, end: 0 }))).rejects.toMatchObject({ code: expect.stringMatching(/EISDIR|EPERM|EACCES/) });
+    await writeFile(join(root, "dosya"), "x");
+    await expect(store.readRange("dosya/alt", () => null)).rejects.toMatchObject({ code: "ENOTDIR" });
   });
 
   it("liste önekin klasöründen başlar; olmayan klasör boş, kökün dışı reddedilir", async () => {
@@ -313,5 +384,52 @@ describe("createStoreFromEnv", () => {
     expect(await (s3r as InstanceType<typeof S3AssetStore>)["client"].config.region()).toBe("eu");
     expect(createStoreFromEnv(env({}), "x")).toBeInstanceOf(FsAssetStore);
     expect(createStoreFromEnv(env({}))).toBeInstanceOf(FsAssetStore);
+  });
+});
+
+describe("S3AssetStore aralık okuması", () => {
+  const opts = { region: "auto", bucket: "b", accessKeyId: "k", secretAccessKey: "s" };
+  const head = (size: number, etag = '"v1"') => ({ ContentLength: size, ETag: etag }) as never;
+  const body = (bytes: number[]) => ({ Body: { transformToByteArray: async () => new Uint8Array(bytes) } }) as never;
+  const status = (code: number) => Object.assign(new Error(String(code)), { $metadata: { httpStatusCode: code } });
+  const range = () => ({ start: 1, end: 2 });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("boyutu HEAD ile alır, yalnız aralığı aynı sürümden ister; geçersiz aralıkta gövde istemez", async () => {
+    const send = vi.spyOn(S3Client.prototype, "send");
+    const store = new S3AssetStore(opts);
+    send.mockResolvedValueOnce(head(5)).mockResolvedValueOnce(body([1, 2]));
+    expect(await store.readRange("k", range)).toEqual({ size: 5, bytes: new Uint8Array([1, 2]) });
+    expect((send.mock.calls[1]![0] as GetObjectCommand).input).toMatchObject({ Range: "bytes=1-2", IfMatch: '"v1"' });
+    send.mockResolvedValueOnce(head(5));
+    expect(await store.readRange("k", () => null)).toEqual({ size: 5, bytes: null });
+    send.mockRejectedValueOnce(status(404));
+    expect(await store.readRange("k", range)).toBeNull();
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it("nesne arada değişirse yeniden başlar; kısa gövde, eksik boyut ve başka hata yükselir", async () => {
+    const send = vi.spyOn(S3Client.prototype, "send");
+    const store = new S3AssetStore(opts);
+    send.mockResolvedValueOnce(head(5)).mockRejectedValueOnce(status(412)).mockResolvedValueOnce(head(9, '"v2"')).mockResolvedValueOnce(body([7, 8]));
+    expect(await store.readRange("k", range)).toEqual({ size: 9, bytes: new Uint8Array([7, 8]) });
+    send.mockResolvedValueOnce(head(5)).mockRejectedValueOnce(new NoSuchKey({ message: "missing", $metadata: {} })).mockRejectedValueOnce(status(404));
+    expect(await store.readRange("k", range)).toBeNull();
+    send.mockReset().mockImplementation((async (cmd: object) => {
+      if (cmd instanceof GetObjectCommand) throw status(412);
+      return head(5);
+    }) as never);
+    await expect(store.readRange("k", range)).rejects.toThrow("412");
+    expect(send).toHaveBeenCalledTimes(6);
+    send.mockReset().mockResolvedValueOnce(head(5)).mockResolvedValueOnce(body([1]));
+    await expect(store.readRange("k", range)).rejects.toThrow("eksik");
+    send.mockReset().mockResolvedValueOnce(head(5)).mockResolvedValueOnce({} as never);
+    await expect(store.readRange("k", range)).rejects.toThrow("eksik");
+    send.mockReset().mockResolvedValueOnce({ ETag: "v" } as never);
+    await expect(store.readRange("k", range)).rejects.toThrow("ContentLength");
+    send.mockReset().mockRejectedValueOnce(status(403));
+    await expect(store.readRange("k", range)).rejects.toThrow("403");
+    send.mockReset().mockResolvedValueOnce(head(5)).mockRejectedValueOnce(status(500));
+    await expect(store.readRange("k", range)).rejects.toThrow("500");
   });
 });

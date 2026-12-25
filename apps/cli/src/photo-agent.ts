@@ -1,3 +1,4 @@
+import { agentSpendOf } from "@ys/agents";
 import { usd } from "@ys/core";
 import type { CostLedger } from "@ys/media-gateway";
 import { loadAgentSettings } from "@ys/pipeline/light";
@@ -10,12 +11,12 @@ interface PhotoAgentFailure { model?: string; costUsd: number; message: string }
 export async function photoAgentDependencies(store: AssetStore, ledger: CostLedger, workId: string, log: (line: string) => void) {
   const settings = await loadAgentSettings(store);
   let call = 0;
-  const record = (model: string | undefined, costUsd: number, durationMs: number, error?: string) => ledger.record({
+  const record = (model: string, costUsd: number, durationMs: number, error?: string) => ledger.record({
     at: new Date().toISOString(),
     episodeId: workId,
     stage: "prompt",
     refId: "art-director",
-    providerId: model?.startsWith("acp:") ? model : `claude:${model ?? "?"}`,
+    providerId: model.startsWith("acp:") ? model : `claude:${model}`,
     capability: "llm",
     estimateMicros: usd(costUsd),
     cacheHit: false,
@@ -25,7 +26,12 @@ export async function photoAgentDependencies(store: AssetStore, ledger: CostLedg
   });
   return {
     agentDeps: { ...settings, log },
-    onAgentResult: (result: PhotoAgentResult) => record(result.model, result.costUsd, result.durationMs),
-    onAgentFailure: (failure: PhotoAgentFailure) => record(failure.model, failure.costUsd, 0, failure.message),
+    // Yedek zincirinde her model kendi satırına yazılır.
+    onAgentResult: async (result: PhotoAgentResult) => {
+      for (const s of agentSpendOf(result)) await record(s.model, s.costUsd, result.durationMs);
+    },
+    onAgentFailure: async (failure: PhotoAgentFailure) => {
+      for (const s of agentSpendOf(failure)) await record(s.model, s.costUsd, 0, failure.message);
+    },
   };
 }

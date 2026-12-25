@@ -28,4 +28,15 @@ describe("character agent ledger", () => {
     ]);
     expect(log).not.toHaveBeenCalled();
   });
+
+  it("writes one row per paid model of a fallback chain", async () => {
+    const ledger = new InMemoryLedger();
+    const deps = await characterAgentDependencies(new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-character-agent-"))), ledger, "work-2", vi.fn());
+    const spent = [{ agent: "asset-gate", model: "a", costUsd: 0.11 }, { agent: "asset-gate", model: "b", costUsd: 0.07 }];
+    await deps.onAgentResult!({ name: "asset-gate", model: "b", costUsd: 0.18, durationMs: 4, spent } as never);
+    await deps.onAgentFailure!({ message: "failed", costUsd: 0.18, model: "b", spent } as never);
+    expect((await ledger.list("work-2")).map((e) => [e.providerId, e.estimateMicros, e.requestHash.split(":").at(-1)])).toEqual([
+      ["claude:a", usd(0.11), "1"], ["claude:b", usd(0.07), "2"], ["claude:a", usd(0.11), "3"], ["claude:b", usd(0.07), "4"],
+    ]);
+  });
 });

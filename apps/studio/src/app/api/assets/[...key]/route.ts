@@ -34,8 +34,28 @@ export async function GET(req: Request, ctx: { params: Promise<{ key: string[] }
   if ((!ROOTS.has(root) && root !== FONTS) || key.some((k) => !k || k.startsWith(".") || /[\\/\0]/.test(k))) {
     return textResponse(req, msg("api.forbidden"), 403);
   }
-  const bytes = root === FONTS ? await typographyFile(key.join("/")) : await store().get(key.join("/"));
-  if (!bytes) return textResponse(req, msg("api.notFound"), 404);
+  const wanted = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
+  const range = wanted && (wanted[1] || wanted[2]) ? wanted : null;
+  // "bytes=-500" son 500 bayt demektir; boyut dışı aralık null (416).
+  const pick = (size: number) => {
+    const suffix = !range![1];
+    const start = suffix ? Math.max(0, size - Number(range![2])) : Number(range![1]);
+    const end = suffix || !range![2] ? size - 1 : Math.min(Number(range![2]), size - 1);
+    return start >= size || start > end ? null : { start, end };
+  };
+  // Aralık istenince depodan yalnız o baytlar okunur; yazı tipleri ve aralık okuyamayan depo dosyanın tamamını verir.
+  const assets = store();
+  const path = key.join("/");
+  let picked: ReturnType<typeof pick> = null;
+  let found: { size: number; bytes: Uint8Array | null } | null;
+  if (range && root !== FONTS && assets.readRange) {
+    found = await assets.readRange(path, (size) => (picked = pick(size)));
+  } else {
+    const all = root === FONTS ? await typographyFile(path) : await assets.get(path);
+    picked = all && range ? pick(all.byteLength) : null;
+    found = all && { size: all.byteLength, bytes: !range ? all : picked && all.subarray(picked.start, picked.end + 1) };
+  }
+  if (!found) return textResponse(req, msg("api.notFound"), 404);
   // Yukarıdaki denetim en az bir dolu parça garanti eder; "" yalnız tip için (ulaşılamaz).
   /* v8 ignore next */
   const ext = key.at(-1)?.split(".").pop()?.toLowerCase() ?? "";
@@ -47,15 +67,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ key: string[] }
     "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     "x-content-type-options": "nosniff",
   };
-  const size = bytes.byteLength;
-  const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
-  if (!range || (!range[1] && !range[2])) return new Response(new Uint8Array(bytes), { headers });
-  // "bytes=-500" son 500 bayt demektir; boyut dışı aralık 416.
-  const suffix = !range[1];
-  const start = suffix ? Math.max(0, size - Number(range[2])) : Number(range[1]);
-  const end = suffix || !range[2] ? size - 1 : Math.min(Number(range[2]), size - 1);
-  if (start >= size || start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
-  return new Response(new Uint8Array(bytes.subarray(start, end + 1)), {
+  const { size, bytes } = found;
+  if (!bytes) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  if (!range) return new Response(new Uint8Array(bytes), { headers });
+  const { start, end } = picked!;
+  return new Response(new Uint8Array(bytes), {
     status: 206,
     headers: { ...headers, "content-range": `bytes ${start}-${end}/${size}` },
   });
