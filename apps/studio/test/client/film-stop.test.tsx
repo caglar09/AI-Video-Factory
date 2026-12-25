@@ -189,7 +189,7 @@ describe("Film durağı", () => {
     expect(approve().disabled).toBe(true);
     expect(screen.getByText(tr("other-stops.unsaved"))).toBeTruthy();
     await reactAct(async () => void fireEvent.click(screen.getByRole("button", { name: tr("common.save") })));
-    expect(act).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "m1", narration: "Yeni cümle.", fingerprint: "fp" });
+    expect(act).toHaveBeenCalledWith({ type: "edit-narration", sceneId: "m1", narration: "Yeni cümle.", fingerprint: "fp" }, expect.any(Function));
     before = "";
     fireEvent.change(boxes()[0]!, { target: { value: "Senaryodaki cümle." } });
     await reactAct(async () => void fireEvent.click(screen.getByRole("button", { name: tr("common.undo") })));

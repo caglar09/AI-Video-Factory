@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { LocalizedError, msg } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
-import { editNarration, type EpisodeRepo } from "./actions.ts";
+import { approvalDigest, editNarration, type EpisodeRepo } from "./actions.ts";
 import { acquireLock } from "./lock.ts";
 import { STAGES, type EpisodeState } from "./state.ts";
 
@@ -43,14 +43,19 @@ export function previewNarrationEdit(state: EpisodeState, sceneId: string, narra
 }
 export type NarrationEditPreview = ReturnType<typeof previewNarrationEdit>;
 
-/** Eski API istemcileri için parmak izi isteğe bağlıdır; yeni Studio akışı her zaman gönderir. */
-export async function saveNarrationEdit(opts: { id: string; store: AssetStore; repo: Repo; sceneId: string; narration: string; fingerprint?: string }) {
+/**
+ * Eski API istemcileri için parmak izi isteğe bağlıdır; yeni Studio akışı her zaman gönderir. `seen` ekrandaki senaryo
+ * özetidir: kayıttan önce de güncelse, kayıttan sonraki özet döner ("kaydet ve onayla" kendi değişikliği yüzünden
+ * reddedilmez). Ekran zaten eskiyse dönmez; onay reddedilir.
+ */
+export async function saveNarrationEdit(opts: { id: string; store: AssetStore; repo: Repo; sceneId: string; narration: string; fingerprint?: string; seen?: unknown }): Promise<string | undefined> {
   const release = await acquireLock(opts.store, opts.id);
   try {
     const state = await opts.repo.load(opts.id);
     const preview = previewNarrationEdit(state, opts.sceneId, opts.narration);
     if (opts.fingerprint !== undefined && preview.fingerprint !== opts.fingerprint) throw new LocalizedError(msg("err.edit.changed"));
-    if (!preview.changed) return;
+    const continued = opts.seen === approvalDigest(state, "script");
+    if (!preview.changed) return continued ? approvalDigest(state, "script") : undefined;
     const next = structuredClone(state), id = randomUUID(), at = new Date().toISOString();
     editNarration(next, opts.sceneId, opts.narration);
     next.narrationEdit = { id, at, sceneId: opts.sceneId, count: narrationEditCount(state) + 1 };
@@ -58,6 +63,7 @@ export async function saveNarrationEdit(opts: { id: string; store: AssetStore; r
     // Önce geri alma kaydı yazılır; durum kaydı düşerse eski bölüm olduğu gibi kalır.
     await putJson(opts.store, editKey(opts.id, id), record);
     await opts.repo.save(next);
+    return continued ? approvalDigest(await opts.repo.load(opts.id), "script") : undefined;
   } finally { await release(); }
 }
 

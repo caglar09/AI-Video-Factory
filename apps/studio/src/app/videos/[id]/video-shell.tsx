@@ -51,8 +51,8 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
   const panel = VIDEO_STOP_TABS[stop];
   const { data, loadFailed, pending, error, act: send, reload } = useEpisode(id, panel);
   const [approvedHere, setApprovedHere] = useState(false);
-  const act: Act = useCallback(async (action) => {
-    const ok = await send(action);
+  const act: Act = useCallback(async (action, onBody) => {
+    const ok = await send(action, onBody);
     if (ok && APPROVALS.includes(String(action.type))) setApprovedHere(true);
     return ok;
   }, [send]);

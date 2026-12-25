@@ -131,7 +131,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
   const approve = async () => {
     setApproving(true);
     try {
-      if (await motion.flush()) await act({ type: "approve-concept" });
+      if (await motion.flush()) await act({ type: "approve-concept", seen: data.gateDigests?.concept });
     } finally {
       setApproving(false);
     }

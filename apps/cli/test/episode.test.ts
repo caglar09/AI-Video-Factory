@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, trText } from "@ys/core";
-import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, approvalDigest, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson } from "@ys/storage";
 import { putReadyCard } from "../../../packages/pipeline/test/card-fixtures.ts";
 
@@ -493,6 +493,7 @@ describe("episode run, show, preview", () => {
       "Başlık:  Kuşatma",
       expect.stringMatching(/^Aşamalar: ✓style ✓story ·script/),
       "⏸ Onay bekleniyor: concept  →  pnpm ys episode approve e1 concept",
+      `  Yalnız bu içeriği onaylamak için: --seen ${approvalDigest(full, "concept")}`,
       "  c1 Fatih: 2 aday, seçili #1",
       "  l1 Sur: 1 aday",
       "  l2 Saray: 0 aday",
@@ -631,7 +632,10 @@ describe("episode approve ve select", () => {
     const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-")));
     const repo = new EpisodeRepo(store);
     await repo.save(initial);
-    await episodeCommand(pipeline, "approve", "e1", { gate: "script" }, store);
+    // Eskimiş özetle onay yazılmaz; güncel özetle yazılır.
+    await expect(episodeCommand(pipeline, "approve", "e1", { gate: "script", seen: "eski" }, store)).rejects.toMatchObject({ ysHttpStatus: 409 });
+    expect((await repo.load("e1")).approvals?.script).toBeUndefined();
+    await episodeCommand(pipeline, "approve", "e1", { gate: "script", seen: approvalDigest(await repo.load("e1"), "script") }, store);
     expect((await repo.load("e1")).approvals?.script).toBeDefined();
     expect((await repo.load("e1")).waitingFor).toBeUndefined();
     for (const [id, gate] of [[undefined, "script"], ["e1", "render"], ["e1", undefined]] as const) {

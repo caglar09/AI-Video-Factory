@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { askedLabel, BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
 import {
+  approvalDigest,
   approve,
   discardChange,
   approveCost,
@@ -99,6 +100,8 @@ export interface EpisodeArgs {
   review?: boolean;
   noMusic?: boolean;
   retryUnknown?: boolean;
+  /** approve: görülen içeriğin özeti (`show` yazar); içerik değiştiyse onay reddedilir. */
+  seen?: string;
   /** preview: deneme kareleri yerine tek deneme klibi. */
   trial?: boolean;
   /** add-cast: ad, tarif ve kayıtlı karakter (kimlik kartı kimliği ya da kütüphane anahtarı). */
@@ -375,7 +378,7 @@ export async function episodeCommand(
       if (!id || (args.gate !== "script" && args.gate !== "concept" && args.gate !== "preview")) throw new Error("Kullanım: episode approve <id> script|concept|preview");
       if (!store) throw new Error("depo gerekli");
       const gate = args.gate;
-      const state = await new EpisodeRepo(store).update(id, (current) => approve(current, gate));
+      const state = await new EpisodeRepo(store).update(id, (current) => approve(current, gate, args.seen));
       printSummary(state);
       return;
     }
@@ -485,7 +488,10 @@ function printSummary(s: EpisodeState): void {
     console.log(`⏸ Harcama onayı bekleniyor: ${clips ? `${clips.shots} çekim, ${clips.moving} hareketli, ` : ""}yaklaşık ${askedText(s.costRequest)}  →  pnpm ys episode approve-cost ${s.id}`);
     if (clipUpperUsd !== undefined) console.log(`  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok ${formatUsd(usd(clipUpperUsd))}`);
   }
-  else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+  else if (s.waitingFor) {
+    console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+    if (s.waitingFor === "script" || s.waitingFor === "concept" || s.waitingFor === "preview") console.log(`  Yalnız bu içeriği onaylamak için: --seen ${approvalDigest(s, s.waitingFor)}`);
+  }
   if (s.keptDraft) console.log(`↩ Son çalışan taslak${s.keptDraft.rendered ? " ve videosu" : ""} saklı; değişiklikten vazgeçmek için  →  pnpm ys episode discard-change ${s.id}`);
   // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
   const below = s.waitingFor === "preview" ? draftBelow(s) : [];

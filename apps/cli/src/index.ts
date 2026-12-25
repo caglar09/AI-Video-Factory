@@ -148,7 +148,7 @@ Komutlar:
   episode set-lang <id> <dil>       dili değiştir (tr, en, es, pt-BR, de, fr, ar, hi, ja, id): hikâye kalır, senaryo yeni
                                     dilde yazılır ve senaryo onayında durur; elle anlatım düzeltmeleri gider;
                                     senaryo onaylandıktan sonra dil değişmez
-  episode approve <id> script|concept|preview
+  episode approve <id> script|concept|preview [--seen <özet>]
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   episode discard-change <id>        uygulanmamış değişiklikten vazgeçer: son çalışan taslağa döner (üretim başlatmaz)
   episode use-voice <id> <sürüm>     o sürümdeki hazır sese geçer (ücretsiz; render başlamaz)
@@ -280,6 +280,7 @@ async function main(): Promise<void> {
       slot: { type: "string", multiple: true },
       note: { type: "string" },
       trial: { type: "boolean", default: false },
+      seen: { type: "string" },
       shots: { type: "string" },
       moving: { type: "string" },
       label: { type: "string" },
@@ -567,6 +568,7 @@ async function main(): Promise<void> {
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
       retryUnknown: values["retry-unknown"],
+      seen: values.seen,
       stylePack: values["style-pack"],
       motionBrief: values["motion-brief"],
       sceneImage: values["scene-image"],

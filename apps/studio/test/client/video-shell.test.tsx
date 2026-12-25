@@ -8,12 +8,15 @@ const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn(
 vi.mock("next/navigation", () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams(nav.scene ? `scene=${nav.scene}` : nav.query) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
-type Props = Record<string, unknown> & { act: (action: Record<string, unknown>) => Promise<boolean>; busy: boolean };
+type Props = Record<string, unknown> & { act: (action: Record<string, unknown>, onBody?: (body: Record<string, unknown>) => void) => Promise<boolean>; busy: boolean };
+/** Eylem yanıtının gövdesi durak sahtesinden buraya düşer. */
+const replies = vi.hoisted(() => [] as unknown[]);
 /** Eski sekmelerin ve durak gövdelerinin sahteleri: hangi gövdenin hangi verilerle çizildiği okunur. */
 const stub = (name: string) => (props: Props) => (
   <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify(props.issue ?? null)} data-done={String(props.doneHref)} data-project={String(props.projectId)} data-output={String(props.initialOutput)} data-time={String(props.initialTime)}>
     <button type="button" onClick={() => void props.act({ type: "resume" })}>{`${name}:act`}</button>
     <button type="button" onClick={() => void props.act({ type: "approve-concept" })}>{`${name}:approve`}</button>
+    <button type="button" onClick={() => void props.act({ type: "edit-narration" }, (reply) => replies.push(reply))}>{`${name}:reply`}</button>
     {typeof props.onScene === "function" && <button type="button" onClick={() => (props.onScene as (id: string) => void)("s2")}>{`${name}:scene`}</button>}
     {typeof props.onInspect === "function" && <button type="button" onClick={() => (props.onInspect as (issue: unknown) => void)({ id: "q1", shotId: "s1-sh1" })}>{`${name}:issue`}</button>}
   </div>
@@ -416,6 +419,15 @@ describe("VideoShell: loading, polling and actions", () => {
     reply = () => json({ ok: true });
     await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("başarılı eylemin yanıt gövdesini durağa verir; okunamayan gövde boş sayılır, ret gövde vermez", async () => {
+    const answers = [json({ ok: true, seen: "d1" }), new Response("ok"), json({ error: "Değişti" }, 409)];
+    await show("script", makeData(makeState({ script })), { onAction: () => answers.shift()! });
+    replies.length = 0;
+    for (let i = 0; i < 3; i++) await click(screen.getByRole("button", { name: "script-stop:reply" }));
+    expect(replies).toEqual([{ ok: true, seen: "d1" }, {}]);
+    expect(screen.getByRole("alert").textContent).toContain("Değişti");
   });
 
   it("shows a network error on an action and unlocks again", async () => {

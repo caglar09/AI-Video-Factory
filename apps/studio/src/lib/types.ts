@@ -35,6 +35,8 @@ export interface CastCards {
 
 export interface EpisodeResponse {
   hasAuditTimeline?: boolean;
+  /** Onay eylemlerinin geri gönderdiği "görülen içerik" özetleri. */
+  gateDigests?: Record<"script" | "concept" | "preview", string>;
   sourceRevision?: string;
   outputVersions?: { main?: string; short?: string };
   revision?: string;

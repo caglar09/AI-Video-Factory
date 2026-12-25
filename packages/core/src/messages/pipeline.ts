@@ -495,6 +495,9 @@ export const PIPELINE_MESSAGES = {
     en: "The new script is not finished yet; continue the writing first, then approve the new text",
   },
   "err.action.noCandidate": { tr: "Aday yok: {id}", en: "No candidate: {id}" },
+  "err.approve.scriptChanged": { tr: "Senaryo değişti; yeniden okuyup onaylayın.", en: "The script changed; read it again and approve." },
+  "err.approve.conceptChanged": { tr: "Kadro değişti; yeniden bakıp onaylayın.", en: "The cast changed; look at it again and approve." },
+  "err.approve.previewChanged": { tr: "Video taslağı değişti; yeniden izleyip onaylayın.", en: "The draft changed; watch it again and approve." },
   "err.action.draftPending": {
     tr: "Değişiklik henüz taslağa işlenmedi: oynatılan önceki taslaktır. Yeni taslak çıkınca onaylayın ya da değişiklikten vazgeçin",
     en: "The change is not in the draft yet: what plays is the previous draft. Approve once the new draft is ready, or give up the change",
