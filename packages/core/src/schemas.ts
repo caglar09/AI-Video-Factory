@@ -103,6 +103,11 @@ export const WordTiming = z.object({
   endMs: z.number().int().nonnegative(),
   /** Seslendirmedeki okunuşu yazılışından farklıysa ("C++" → "si pılas pılas"): ağız şekilleri ve vurgu bunu izler. */
   say: z.string().optional(),
+  /**
+   * Diyalog: kelimeyi söyleyenin varlık kimliği (ekranda görünmeyen anlatıcıda `speaker:<kimlik>`). Ağız yalnız onda
+   * oynar, öbürleri ona bakar, altyazı sayfası konuşan değişince biter. Tek anlatıcılı videoda yok.
+   */
+  speaker: z.string().optional(),
   /** Sahnenin (footage'da vuruşun) ilk kelimesi: altyazı sayfası ve SRT satırı burada her zaman biter. */
   sceneStart: z.boolean().optional(),
 });

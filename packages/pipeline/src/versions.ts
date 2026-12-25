@@ -64,6 +64,9 @@ export const contentOf = (state: EpisodeState): string =>
 /** Videoyu seslendiren ses: servis (model kimliğin içindedir), ses adı ve servis ayarı. Ses yoksa "". */
 export function voiceIdOf(state: EpisodeState): string {
   if (!state.voice || !Object.keys(state.voice).length) return "";
+  // Diyalog: kimlik konuşan başına sestir; birinin sesi değişince sürüm ayrı bir "hazır ses" olur.
+  const speakers = state.input.dialogue?.speakers;
+  if (speakers) return JSON.stringify(["dialogue", speakers.map((s) => [s.id, s.voice.providerId, s.voice.voiceId ?? ""])]);
   const choice = state.input.voiceChoice;
   return JSON.stringify([state.voiceProviderId ?? choice?.providerId ?? "", choice?.voiceId ?? state.input.voiceId ?? "", state.voiceSalt ?? ""]);
 }

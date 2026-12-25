@@ -170,7 +170,10 @@ import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
-import { outdatedVoice, voiceFields, voicePolicy } from "./voice-choice.ts";
+import { dialogueScript, dialogueStory, lineSpans } from "./dialogue.ts";
+import { dialogueOutdated, voiceDialogue } from "./dialogue-voice.ts";
+import { outdatedVoice, QuotaError, voiceFields, voicePolicy } from "./voice-choice.ts";
+export { QuotaError } from "./voice-choice.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository, leftOutMascots } from "./characters.ts";
@@ -335,9 +338,6 @@ function virtualState(id: string, packId: string, topic: string, lineStyle?: Lin
 
 /** Kalite kapısını geçemeyen SVG: kullanılmaz (nesne çekimden düşer, karakter/mekân konsepti durdurur). */
 export class AssetRejectedError extends LocalizedError {}
-
-/** Sağlayıcı kotası işi bitirmeye yetmiyor; para harcanmadan önce durulur. */
-export class QuotaError extends LocalizedError {}
 
 /** Hatanın ilk satırı. Çevrilebilir hatada çok satırlı düz parametreler (ör. sarılmış model hatası) ilk satırına iner. */
 export const firstLine = (e: unknown): Text => {
@@ -1988,6 +1988,7 @@ export class EpisodePipeline {
         {
           scene: briefedScene(state, scene),
           durationSec,
+          ...(scene.lines ? { lines: lineSpans(state, scene.lines) } : {}),
           cast: cast!,
           props: known,
           ...(previousVector ? { previousShot: { description: previous!.description, vector: previousVector } } : {}),
@@ -3464,6 +3465,13 @@ export class EpisodePipeline {
     },
 
     story: async (state) => {
+      // Replikler kullanıcınındır: hikâye de senaryo da koddan kurulur, ajan çağrılmaz.
+      if (state.input.dialogue) {
+        state.story = dialogueStory(state.input.topic, state.script ?? dialogueScript(state.input.dialogue));
+        if (!state.fonts) await this.selectFonts(state);
+        this.log(msg("log.story.done", { title: state.story.title, beats: state.story.beats.length }));
+        return;
+      }
       const research = researchContext(await loadResearch(this.deps.store, state.id));
       const { fonts, ...story } = await this.agent(state, "story", storyArchitect({ ...this.brief(state), ...(research ? { research } : {}) }, this.agentDepsFor(state), await this.fontList(state)));
       state.story = story;
@@ -3474,6 +3482,13 @@ export class EpisodePipeline {
 
     script: async (state) => {
       if (!state.story) throw new LocalizedError(msg("err.missing", { what: "story" }));
+      if (state.input.dialogue) {
+        // Elle düzenlenmiş replikler senaryoda durur; yeniden çalışınca girdiden kurulup silinmez.
+        if (!state.script?.scenes.some((s) => s.lines)) state.script = dialogueScript(state.input.dialogue);
+        const lines = state.script.scenes.reduce((n, s) => n + (s.lines?.length ?? 0), 0);
+        this.log(msg("log.dialogue.script", { scenes: state.script.scenes.length, lines }));
+        return;
+      }
       const book = await loadLessons(this.deps.store);
       const research = researchContext(await loadResearch(this.deps.store, state.id));
       // Notla yeniden yazma: senarist mevcut senaryodan başlar; not ve metin taslak parmak izine de girer.
@@ -3698,9 +3713,29 @@ export class EpisodePipeline {
       const todo = state.script.scenes.filter((s) => {
         // Anlatımsız sahne (footage modunda kaynağın kendi konuşmasını taşıyan vuruş) seslendirilmez.
         if (!s.narration.trim()) return false;
+        if (s.lines) return dialogueOutdated(state, s, voice[s.id], initialTerms, language);
         return Boolean(outdatedVoice(s.narration, voice[s.id], initialTerms, language));
       });
       if (todo.length === 0) { delete state.pronunciationPlan; return; }
+      if (state.input.dialogue) {
+        // Plan korunarak yeniden seslendirmede telaffuz ajanı yeniden sorulmaz (aşağıdaki tek sesli yolla aynı kural).
+        const terms = state.retime === undefined ? await this.pronunciations(state, todo, book) : initialTerms;
+        await voiceDialogue(
+          {
+            store: this.deps.store,
+            gateway,
+            runOptions: (refId) => this.runOptions(state, "voice", opts.signal, refId),
+            log: (text) => this.log(text),
+            save: () => this.save(state),
+            errorText,
+          },
+          state,
+          todo,
+          { terms, language, pronunciation: { revision: book.revision, fingerprint: pronunciationTermsFingerprint(state, book) }, signal: opts.signal },
+        );
+        delete state.pronunciationPlan;
+        return;
+      }
 
       // Görev sırası ayarlıysa sağlayıcı o sıradan seçilir; ekranda ve ağ geçidinde görülen sırayla aynıdır.
       const routes = new Map(await Promise.all((["tts_timestamps", "tts"] as const).map(async (c) => [c, await gateway.routeOf(c)] as const)));

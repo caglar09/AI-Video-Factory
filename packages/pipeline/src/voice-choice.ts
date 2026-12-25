@@ -44,6 +44,9 @@ export function readVoiceChoice(raw: { providerId?: unknown; voiceId?: unknown }
   return { providerId, ...(voiceId ? { voiceId } : {}) };
 }
 
+/** Sağlayıcı kotası işi bitirmeye yetmiyor; para harcanmadan önce durulur. */
+export class QuotaError extends LocalizedError {}
+
 type Book = Awaited<ReturnType<typeof loadPronunciationBook>>;
 
 /**
@@ -53,7 +56,12 @@ type Book = Awaited<ReturnType<typeof loadPronunciationBook>>;
 export function outdatedVoice(narration: string, previous: SceneVoice | undefined, terms: Parameters<typeof sayPlan>[1], language: Parameters<typeof sayPlan>[2]): "text" | "pronunciation" | undefined {
   if (!previous || previous.text !== undefined && previous.text !== narration) return "text";
   const spoken = previous.spoken ?? previous.text;
-  return spoken !== undefined && spoken !== sayPlan(narration, terms, language).spoken ? "pronunciation" : undefined;
+  return spoken !== undefined && spoken !== spokenOf(narration, previous.lines, terms, language) ? "pronunciation" : undefined;
+}
+
+/** Sesin okuması gereken metin. Diyalogda her replik ayrı okunur; okunuşlar replik replik uygulanıp birleştirilir. */
+export function spokenOf(narration: string, lines: readonly { text: string }[] | undefined, terms: Parameters<typeof sayPlan>[1], language: Parameters<typeof sayPlan>[2]): string {
+  return lines ? lines.map((l) => sayPlan(l.text, terms, language).spoken).join(" ") : sayPlan(narration, terms, language).spoken;
 }
 
 /**

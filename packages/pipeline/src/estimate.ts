@@ -287,6 +287,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   // --- ajanlar
   const vector = mode === "vector";
   for (const stage of vector ? (["style", "story", "script", "cast"] as const) : (["style", "story", "script", "cast", "shots"] as const)) {
+    // Diyalogda hikâye ve senaryo koddan kurulur.
+    if (input.dialogue && (stage === "story" || stage === "script")) continue;
     const m = AGENT_MODEL[stage]!;
     const agent = agentPrice(models, STAGE_ROLES[stage], m.usd + m.usdPerMin * minutes);
     add({
@@ -348,34 +350,69 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   }
 
   // --- ses
-  const lang = input.lang.split("-")[0]!;
-  const narrationChars =
-    state.script?.scenes.reduce((n, s) => n + s.narration.length, 0) ??
-    Math.round(minutes * (WPM_DEFAULT[lang] ?? 140) * CHARS_PER_WORD);
   const scenes = state.script?.scenes.length ?? Math.max(1, Math.round(videoSec / 30));
-  const vReq: PricedRequest = {
-    capability: "tts_timestamps",
-    quality: "standard",
-    text: "x".repeat(narrationChars),
-    ...voiceFields(input),
-    language: input.lang,
-  };
-  // Videoya seçilmiş ses varsa tahmin de yalnız o servisten yapılır.
-  const speech = voicePolicy(input, policy);
-  const ttsReq = quoteRequest(ctx, vReq, speech).top ? vReq : { ...vReq, capability: "tts" as const };
-  const v = price(ttsReq, speech);
-  add({
-    stage: "voice",
-    providerId: v.providerId,
-    quantity: narrationChars,
-    unit: msg("unit.chars"),
-    costUsd: v.usd,
-    mediaUsd: v.usd,
-    ...v.open,
-    // Sahneler sırayla seslendirilir; ölçüm sahne başına.
-    seconds: (scenes * v.ms) / 1000,
-    basis: state.script ? v.basis : joinText(v.basis, msg("cost.basis.textGuess")),
-  });
+  if (input.dialogue) addDialogueVoice();
+  else addNarration();
+
+  /** Diyalog: her konuşanın replikleri kendi servisiyle fiyatlanır; aşama tek satırdır. */
+  function addDialogueVoice() {
+    const lines: { speaker: string; text: string }[] = state.script?.scenes.flatMap((s) => s.lines ?? []) ?? input.dialogue!.scenes.flatMap((s) => s.lines);
+    const parts = input.dialogue!.speakers.flatMap((speaker) => {
+      const own = lines.filter((l) => l.speaker === speaker.id);
+      if (!own.length) return [];
+      const chars = own.reduce((n, l) => n + l.text.length, 0);
+      const req: PricedRequest = { capability: "tts_timestamps", quality: "standard", text: "x".repeat(chars), ...voiceFields({ voiceChoice: speaker.voice }), language: input.lang };
+      const speech = voicePolicy({ voiceChoice: speaker.voice }, policy);
+      const v = price(quoteRequest(ctx, req, speech).top ? req : { ...req, capability: "tts" as const }, speech);
+      // Replikler sırayla seslendirilir.
+      return [{ v, chars, seconds: (own.length * v.ms) / 1000 }];
+    });
+    const sum = (of: (part: (typeof parts)[number]) => number) => parts.reduce((n, part) => n + of(part), 0);
+    // Fiyatı bilinmeyen bir servis varsa toplam da bilinmiyor görünür.
+    const shown = parts.find((part) => part.v.open.priceKnown === false) ?? parts[0]!;
+    const providers = [...new Set(parts.map((part) => part.v.providerId))];
+    add({
+      stage: "voice",
+      providerId: providers.length === 1 ? providers[0] : providers.filter(Boolean).join(" + "),
+      quantity: sum((part) => part.chars),
+      unit: msg("unit.chars"),
+      costUsd: sum((part) => part.v.usd),
+      mediaUsd: sum((part) => part.v.usd),
+      ...shown.v.open,
+      seconds: sum((part) => part.seconds),
+      basis: shown.v.basis,
+    });
+  }
+
+  function addNarration() {
+    const lang = input.lang.split("-")[0]!;
+    const narrationChars =
+      state.script?.scenes.reduce((n, s) => n + s.narration.length, 0) ??
+      Math.round(minutes * (WPM_DEFAULT[lang] ?? 140) * CHARS_PER_WORD);
+    const vReq: PricedRequest = {
+      capability: "tts_timestamps",
+      quality: "standard",
+      text: "x".repeat(narrationChars),
+      ...voiceFields(input),
+      language: input.lang,
+    };
+    // Videoya seçilmiş ses varsa tahmin de yalnız o servisten yapılır.
+    const speech = voicePolicy(input, policy);
+    const ttsReq = quoteRequest(ctx, vReq, speech).top ? vReq : { ...vReq, capability: "tts" as const };
+    const v = price(ttsReq, speech);
+    add({
+      stage: "voice",
+      providerId: v.providerId,
+      quantity: narrationChars,
+      unit: msg("unit.chars"),
+      costUsd: v.usd,
+      mediaUsd: v.usd,
+      ...v.open,
+      // Sahneler sırayla seslendirilir; ölçüm sahne başına.
+      seconds: (scenes * v.ms) / 1000,
+      basis: state.script ? v.basis : joinText(v.basis, msg("cost.basis.textGuess")),
+    });
+  }
 
   if (vector) {
     add({

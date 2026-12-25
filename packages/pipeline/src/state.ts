@@ -1,5 +1,5 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { CastAddKind, ShotIntent, VideoLook } from "@ys/core";
+import type { CastAddKind, ShotIntent, VideoLook, DialogueLine, DialogueSpeaker, VoicePick } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
@@ -194,9 +194,37 @@ export interface EpisodeInput {
   motion?: MotionInput;
   /** Bu Short bir YouTube analizinin adayından üretildi (Stüdyo analize ve videodaki yerine bağlar). */
   fromYoutube?: { analysis: string; candidate: string; url: string };
+  /**
+   * Diyaloglu video (yalnız vektör modunda): konuşanlar ve kullanıcının yazdığı replikler. Verilince hikâye ve senaryo
+   * ajanları çalışmaz; senaryo bu repliklerden kurulur (dialogue.ts) ve her replik konuşanın sesiyle okunur.
+   */
+  dialogue?: DialogueInput;
   width: number;
   height: number;
   fps: number;
+}
+
+export interface DialogueSceneInput {
+  location?: string;
+  lines: { speaker: string; text: string; note?: string }[];
+}
+
+export interface DialogueInput {
+  speakers: DialogueSpeaker[];
+  scenes: DialogueSceneInput[];
+}
+
+/** Senaryo sahnesi; diyalogda `narration` repliklerin birleşimidir. */
+export type ScriptScene = ScriptOut["scenes"][number] & { lines?: DialogueLine[] };
+export type EpisodeScript = { scenes: ScriptScene[] };
+
+/** Birleştirilmiş sahne sesindeki bir replik: kimin, hangi sesle, ne okuduğu (yalnız değişen replik yeniden üretilir). */
+export interface VoicedLine {
+  id: string;
+  speaker: string;
+  text: string;
+  spoken?: string;
+  voice: VoicePick;
 }
 
 export interface SceneVoice {
@@ -213,6 +241,8 @@ export interface SceneVoice {
   spoken?: string;
   /** Üretimde kullanılan editör sözlüğü sürümü ve birleşik kuralların parmak izi. */
   pronunciation?: { revision: number; fingerprint: string };
+  /** Diyalog: sahne sesini oluşturan replikler; kelimelerin `speaker`'ı konuşanın kimliğidir. */
+  lines?: VoicedLine[];
 }
 
 export interface PlannedShotState {
@@ -374,7 +404,7 @@ export interface EpisodeState {
   agentCostUsd: number;
   style?: StyleBibleOut;
   story?: StoryOut;
-  script?: ScriptOut;
+  script?: EpisodeScript;
   /**
    * Son elle anlatım düzenlemesi: tam durum parmak izi eşleşirse kayıtlı önceki sürüme dönülebilir. count: bu senaryoda
    * kaç elle düzeltme yapıldı (notla yeniden yazma ve dil değişimi bunların gideceğini söyler); eski kayıtlarda yok, 1 sayılır.
