@@ -176,7 +176,7 @@ export function quoteRequest(
   policy: RoutePolicy,
   fallbackProviderIds?: readonly string[],
 ) {
-  const route = request.providerId ? undefined : ctx.routing?.(request.capability);
+  const route = request.providerId && !fallbackProviderIds?.length ? undefined : ctx.routing?.(request.capability);
   const { req, policy: routed } = withJobFallbacks(ctx.providers, request, policy, route, fallbackProviderIds);
   const ranked = rankProviders(ctx.providers, req, routed);
   const top = ranked[0];
