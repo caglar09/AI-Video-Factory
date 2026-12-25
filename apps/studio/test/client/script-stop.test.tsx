@@ -482,14 +482,14 @@ describe("ScriptStop: claims without a source", () => {
     const claims = [
       claim("c1"),
       claim("c2", { kind: "reconstruction", quote: "Bir zamanlar" }),
-      // Yorum olgu değildir; kararı verilmiş, kaynağı olan ve cümlesi değişmiş iddia da işaretlenmez.
+      // Yorum olgu değildir; kararı verilmiş, kaynağı olan ve cümlesi metinden silinmiş iddia da işaretlenmez.
       claim("c3", { kind: "interpretation" }),
       claim("c4", { status: "excluded" }),
       claim("c5", { status: "supported" }),
       claim("c6", { links: link("supports") }),
-      claim("c7", { status: "stale", anchorCurrent: false }),
-      // Bağlam bağlantısı dayanak değildir.
-      claim("d1", { sceneId: "s2", quote: "Halk yine de içti.", links: link("context") }),
+      claim("c7", { status: "stale", anchorCurrent: false, quote: "Kahve hiç gelmedi." }),
+      // Bağlam bağlantısı dayanak değildir. Sahne sonradan değişse de cümle duruyorsa iddia hâlâ kaynaksızdır.
+      claim("d1", { sceneId: "s2", quote: "Halk yine de içti.", links: link("context"), status: "stale", anchorCurrent: false }),
     ];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/research") ? json({ ...RESEARCH, claims }) : json({ error: "yok" }, 404))));
     show();

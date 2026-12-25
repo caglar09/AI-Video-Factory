@@ -8,7 +8,7 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 Open `/videos/<id>`: it goes to the current stop, and the card above it says what is running or waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
 ## Script stop
-- Edit each scene's narration (editor per scene; *Undo* takes back the last saved edit). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
+- Edit each scene's narration (editor per scene; *Undo* takes back the last saved edit). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); a row says how many of its claims have no source and the card marks each (informs only, approval is not blocked); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
 - *Write the script* if there is none; *Script is good, go to the cast* approves; *Reopen the script* takes the approval back while the cast is not approved.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 

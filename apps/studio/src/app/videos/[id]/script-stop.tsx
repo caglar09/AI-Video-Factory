@@ -230,7 +230,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 const impact = voiced ? (shots ? t("video-stops.script.impact", { n: shots }) : t("video-stops.script.impactVoice")) : shots ? t("video-stops.script.impactShots", { n: shots }) : undefined;
                 const text = draftOf(scene);
                 const edit = state.narrationEdit?.sceneId === scene.id ? state.narrationEdit.id : undefined;
-                const badge = sourceBadge(research.view, scene.id);
+                const badge = sourceBadge(research.view, scene);
                 const selection = selectionOf(scene.id);
                 return (
                   <li key={scene.id} id={`scene-${state.id}-${scene.id}`} onClick={() => setActive(scene.id)} onFocus={() => setActive(scene.id)} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
