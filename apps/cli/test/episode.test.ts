@@ -854,7 +854,15 @@ describe("episode redraw-cast / add-cast", () => {
   });
 });
 
-it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını siler", async () => {
+it("invalid retry stage does not clear an unknown paid request", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-unknown-invalid-")));
+  const h = fakePipeline([base()]);
+  await putJson(store, "unknown/e1/clips~x.json", {});
+  await expect(episodeCommand(h.pipeline, "run", "e1", { retryUnknown: true, only: "invalid" }, store)).rejects.toThrow("Geçersiz aşama");
+  expect(await store.list("unknown/e1/")).toEqual(["unknown/e1/clips~x.json"]);
+});
+
+it("--retry-unknown does not clear markers when a fake pipeline sends no requests", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-unknown-")));
   const h = fakePipeline([base()]);
   const id = base().id;
@@ -862,9 +870,9 @@ it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını s
   await mark("concept");
   await mark("clips");
   await episodeCommand(h.pipeline, "preview", id, { retryUnknown: true }, store);
-  expect(await store.list(`unknown/${id}/`)).toEqual([`unknown/${id}/clips~x.json`]);
+  expect((await store.list(`unknown/${id}/`)).sort()).toEqual([`unknown/${id}/clips~x.json`, `unknown/${id}/concept~x.json`]);
   await episodeCommand(h.pipeline, "run", id, { retryUnknown: true }, store);
-  expect(await store.list(`unknown/${id}/`)).toEqual([]);
+  expect((await store.list(`unknown/${id}/`)).sort()).toEqual([`unknown/${id}/clips~x.json`, `unknown/${id}/concept~x.json`]);
 });
 
 describe("episode voice", () => {

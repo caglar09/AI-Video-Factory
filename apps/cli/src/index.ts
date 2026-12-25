@@ -36,7 +36,7 @@ import {
   type RunOptions,
   unpricedCalls,
   CostApprovalRequiredError,
-  forgetUnknown,
+  withUnknownRetry,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation } from "@ys/pipeline/service";
@@ -729,16 +729,15 @@ async function main(): Promise<void> {
         return;
       }
       const work = state ?? await repo.createWork(projectId, "photo", input);
-      if (values["retry-unknown"]) await forgetUnknown(store, work.id);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
-      const completed = await withCliCancellation((signal) => runWork(store, work, PhotoWorkModule({
+      const completed = await withUnknownRetry(values["retry-unknown"] === true, () => withCliCancellation((signal) => runWork(store, work, PhotoWorkModule({
         store,
         gateway,
         ...agentDeps,
         onQualityResult: qualityDeps.onAgentResult,
         onQualityFailure: qualityDeps.onAgentFailure,
-      }), { from: values.from, signal }));
+      }), { from: values.from, signal })));
       console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: markUnpriced(completed.costRequest), outputs: markUnpriced(completed.input.photoOutputs) }, null, 2));
       printCostWait("photo", completed);
     };

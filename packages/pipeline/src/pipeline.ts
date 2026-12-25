@@ -3214,6 +3214,12 @@ export class EpisodePipeline {
    * Bir aşama değildir; konsept onaylanmadan istenildiği kadar tekrarlanabilir.
    */
   async previewConcept(id: string, count = 3, signal?: AbortSignal): Promise<EpisodeState> {
+    const release = await acquireLock(this.deps.store, id);
+    try { return await this.previewConceptLocked(id, count, signal); }
+    finally { await release(); }
+  }
+
+  private async previewConceptLocked(id: string, count: number, signal?: AbortSignal): Promise<EpisodeState> {
     const state = await this.load(id);
     const { script, cast, concept } = state;
     if (!script || !cast || !concept) throw new LocalizedError(msg("err.preview.needConcept"));

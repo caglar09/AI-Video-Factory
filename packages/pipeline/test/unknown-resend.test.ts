@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PhotoWorkInput } from "@ys/core";
-import { forgetUnknown, hasUnknown, InMemoryLedger, MediaGateway, SubmittedJobError, UnknownResultError, type PriceRule, type ProviderAdapter } from "@ys/media-gateway";
+import { forgetUnknown, hasUnknown, InMemoryLedger, MediaGateway, SubmittedJobError, UnknownResultError, withUnknownRetry, type PriceRule, type ProviderAdapter } from "@ys/media-gateway";
 import { retryUnknownArgs } from "../src/cli-jobs.ts";
 import { dispatchEpisodeAction, EpisodeRepo } from "../src/service.ts";
 import { createOrResumeProjectWork } from "../src/service-studio.ts";
@@ -132,6 +132,34 @@ describe("sonucu bilinmeyen ücretli istek", () => {
 describe("açık yeniden deneme", () => {
   const request = { capability: "tts" as const, quality: "standard" as const, text: "selam" };
   const run = { policy: { tier: "standard" as const }, episodeId: "e1", stage: "voice", refId: "s1", budgetCapMicros: 5_000_000, approvedUnpriced: ["p:lost"], holdUnknown: true };
+
+  it("a retry consumes only the item actually sent after budget approval", async () => {
+    const { store, gateway } = rig(PAID);
+    await expect(gateway().generate(request, run)).rejects.toBeInstanceOf(UnknownResultError);
+    store.putJsonSync("unknown/e1/clips~other.json", { stage: "clips", refId: "other", at: "t" });
+    await expect(withUnknownRetry(true, () => gateway().generate(request, { ...run, budgetCapMicros: 0 }))).rejects.toThrow();
+    expect(await store.list("unknown/e1/")).toHaveLength(2);
+    expect(calls).toHaveLength(1);
+    await expect(withUnknownRetry(true, () => gateway().generate(request, run))).rejects.toBeInstanceOf(UnknownResultError);
+    expect(calls).toHaveLength(2);
+    expect(await store.list("unknown/e1/")).toContain("unknown/e1/clips~other.json");
+    await expect(gateway().generate(request, run)).rejects.toBeInstanceOf(UnknownResultError);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("retrying another stage or failing to acquire the lock preserves an unknown item", async () => {
+    const { h, store } = rig(PAID);
+    const state = episode();
+    const id = await h().seed(state);
+    store.putJsonSync(`unknown/${id}/clips~s1-sh1.json`, { stage: "clips", refId: "s1-sh1", at: "t" });
+    await withUnknownRetry(true, () => h().pipeline.run(id, { only: "voice" }));
+    expect(await store.list(`unknown/${id}/`)).toContain(`unknown/${id}/clips~s1-sh1.json`);
+    const { acquireLock } = await import("../src/lock.ts");
+    const release = await acquireLock(store, id);
+    await expect(withUnknownRetry(true, () => h().pipeline.run(id, { only: "clips" }))).rejects.toThrow();
+    await release();
+    expect(await store.list(`unknown/${id}/`)).toContain(`unknown/${id}/clips~s1-sh1.json`);
+  });
 
   it("kayıt yanıt gövdesi taşımaz; silinince ücretli istek yeniden gider", async () => {
     const { store, gateway } = rig(PAID);

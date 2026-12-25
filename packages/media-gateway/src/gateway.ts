@@ -25,6 +25,9 @@ import { billingOfAdapter, HealthTracker, noCandidateReason, noCandidateText, pa
 import { readUnknown, unknownKey, UnknownResultError, writeUnknown } from "./unknown.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
 
+const retryUnknown = new AsyncLocalStorage<boolean>();
+export const withUnknownRetry = <T>(enabled: boolean, run: () => T): T => retryUnknown.run(enabled, run);
+
 export class NoProviderError extends LocalizedError {}
 export class BudgetExceededError extends LocalizedError {}
 
@@ -364,7 +367,7 @@ export class MediaGateway {
       const paid = !priceKnown(adapter.price) || estimateMicros > 0;
       const heldKey = run.holdUnknown && episode && paid ? unknownKey(episode, run.stage ?? "", run.refId ?? "") : undefined;
       const pending = heldKey ? await readUnknown(store, heldKey) : undefined;
-      if (pending) throw new UnknownResultError(pending);
+      if (pending && !retryUnknown.getStore()) throw new UnknownResultError(pending);
       const fits = await this.budgetTurn(episode, async () => {
         // Fiyat bildirmeyen servisi ne sınır ne onay tavanı durdurur: adıyla onaylanmadıysa hiç çağrılmaz.
         if (!priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
@@ -416,6 +419,8 @@ export class MediaGateway {
           total: candidates.length,
           ...unpriced,
         });
+        run.signal?.throwIfAborted();
+        if (pending) await store.delete(heldKey!);
         result = await adapter.generate(req, {
           fetch: this.fetchFn,
           signal: run.signal,

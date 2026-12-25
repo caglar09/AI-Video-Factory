@@ -1,6 +1,6 @@
 import { useVoice } from "@ys/pipeline";
 import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, listVersions, versionNumber, withCliCancellation } from "@ys/pipeline/service";
-import { forgetUnknown } from "@ys/media-gateway";
+import { withUnknownRetry } from "@ys/media-gateway";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { liveLock } from "@ys/pipeline/light";
 import { execFile } from "node:child_process";
@@ -368,8 +368,7 @@ export async function episodeCommand(
     }
     case "preview": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      if (args.retryUnknown && store) await forgetUnknown(store, id, { stage: "concept" });
-      printSummary(args.trial ? await pipeline.motionTrial(id) : await pipeline.previewConcept(id));
+      printSummary(await withUnknownRetry(args.retryUnknown === true, () => args.trial ? pipeline.motionTrial(id) : pipeline.previewConcept(id)));
       return;
     }
     case "approve": {
@@ -413,13 +412,12 @@ export async function episodeCommand(
         await applyModelChoice({ repo: new EpisodeRepo(store), providers: args.providers }, id, { providerId: args.provider, agentModels });
       }
       // Sonucu bilinmeyen (ücretlendirilmiş olabilecek) istek yalnız açıkça istenince yeniden gönderilir.
-      if (args.retryUnknown && store) await forgetUnknown(store, id);
-      const state = await withCliCancellation((signal) => pipeline.run(id, {
+      const state = await withUnknownRetry(args.retryUnknown === true, () => withCliCancellation((signal) => pipeline.run(id, {
         signal,
         until: parseStage(args.until),
         from: parseStage(args.from),
         only: parseStage(args.only),
-      }));
+      })));
       printSummary(state);
       return;
     }
