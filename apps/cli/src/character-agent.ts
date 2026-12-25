@@ -8,9 +8,9 @@ import type { AssetStore } from "@ys/storage";
 export async function characterAgentDependencies(store: AssetStore, ledger: CostLedger, workId: string, log: (line: string) => void): Promise<Pick<CharacterWorkDependencies, "agentDeps" | "onAgentResult" | "onAgentFailure">> {
   const settings = await loadAgentSettings(store);
   let call = 0;
-  const record = (name: string, model: string | undefined, costUsd: number, durationMs: number, error?: string) => ledger.record({
+  const record = (name: string, model: string, costUsd: number, durationMs: number, error?: string) => ledger.record({
     at: new Date().toISOString(), episodeId: workId, stage: "review", refId: name,
-    providerId: `claude:${model ?? "?"}`, capability: "llm", estimateMicros: usd(costUsd), cacheHit: false,
+    providerId: `claude:${model}`, capability: "llm", estimateMicros: usd(costUsd), cacheHit: false,
     requestHash: `character:${workId}:review:${++call}`, durationMs, ...(error ? { error: error.slice(0, 300) } : {}),
   });
   return {

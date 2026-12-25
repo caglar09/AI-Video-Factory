@@ -11,12 +11,12 @@ interface Model3dAgentFailure { model?: string; costUsd: number; message: string
 export async function model3dAgentDependencies(store: AssetStore, ledger: CostLedger, workId: string, log: (line: string) => void) {
   const settings = await loadAgentSettings(store);
   let call = 0;
-  const record = (model: string | undefined, costUsd: number, durationMs: number, error?: string) => ledger.record({
+  const record = (model: string, costUsd: number, durationMs: number, error?: string) => ledger.record({
     at: new Date().toISOString(),
     episodeId: workId,
     stage: "plan",
     refId: "model3d-designer",
-    providerId: `claude:${model ?? "?"}`,
+    providerId: `claude:${model}`,
     capability: "llm",
     estimateMicros: usd(costUsd),
     cacheHit: false,

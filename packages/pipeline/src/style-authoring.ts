@@ -41,7 +41,8 @@ export async function analyzeStyleReference(store: AssetStore, ledger: CostLedge
     let result;
     try { result = await styleAnalyst({ data: bytes, mimeType: "image/jpeg" }, deps); }
     catch (e) {
-      const spent = (e instanceof AgentError ? e.spent : undefined) ?? [{ model, costUsd: e instanceof AgentError ? e.costUsd : 0 }];
+      // Çalıştırıcı ödeme yapılan her hataya model dökümünü koyar; dökümü olmayan hata bedelsizdir.
+      const spent = (e instanceof AgentError ? e.spent : undefined) ?? [{ model, costUsd: 0 }];
       for (const s of spent) await ledger.record({ at: new Date().toISOString(), stage: "style-reference", refId: "style-analyst", providerId: "claude:" + s.model, capability: "llm", estimateMicros: usd(s.costUsd), cacheHit: false, requestHash: key, error: e instanceof Error ? e.message : String(e) });
       throw e;
     }

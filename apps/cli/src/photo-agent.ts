@@ -11,12 +11,12 @@ interface PhotoAgentFailure { model?: string; costUsd: number; message: string }
 export async function photoAgentDependencies(store: AssetStore, ledger: CostLedger, workId: string, log: (line: string) => void) {
   const settings = await loadAgentSettings(store);
   let call = 0;
-  const record = (model: string | undefined, costUsd: number, durationMs: number, error?: string) => ledger.record({
+  const record = (model: string, costUsd: number, durationMs: number, error?: string) => ledger.record({
     at: new Date().toISOString(),
     episodeId: workId,
     stage: "prompt",
     refId: "art-director",
-    providerId: model?.startsWith("acp:") ? model : `claude:${model ?? "?"}`,
+    providerId: model.startsWith("acp:") ? model : `claude:${model}`,
     capability: "llm",
     estimateMicros: usd(costUsd),
     cacheHit: false,
