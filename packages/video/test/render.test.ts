@@ -690,6 +690,23 @@ describe("render kilidi: kenar durumları", () => {
     }
   });
 
+  it("kilit yazılamazsa (ör. disk dolu) beklemeden hata verir", async () => {
+    vi.resetModules();
+    vi.doMock("node:fs", async (orig) => ({
+      ...(await orig<typeof import("node:fs")>()),
+      writeFileSync: () => {
+        throw Object.assign(new Error("disk dolu"), { code: "ENOSPC" });
+      },
+    }));
+    try {
+      const fresh = await import("../src/render-lock.ts");
+      await expect(fresh.withRenderLock(async () => 1)).rejects.toMatchObject({ code: "ENOSPC" });
+    } finally {
+      vi.doUnmock("node:fs");
+      vi.resetModules();
+    }
+  });
+
   it("kilit yolu verilmezse sistem Temp'indeki ys-render.lock kullanılır", async () => {
     // Temp geçici klasöre çevrilir: gerçek makine kilidine dokunulmaz.
     const temp = join(DIR, "temp");
