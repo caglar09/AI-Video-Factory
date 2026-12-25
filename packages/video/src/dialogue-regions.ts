@@ -48,3 +48,16 @@ export function splitPanelSpecs(spec: VectorShot, assets: Timeline["vectorAssets
     return { spec: { ...keepShotLayers(spec, keep), texts, dialogueLayout: "close" }, indices, person: spec.layers[person]!.asset };
   });
 }
+
+/** Dikey geniş çekimde oyuncular güvenli orta banda alınır; üçlüde ortadaki öndedir. */
+export function portraitWide(spec: VectorShot, assets: Timeline["vectorAssets"]): VectorShot {
+  const people = spec.layers.flatMap((layer, i) => assets[layer.asset]?.kind === "character" ? [i] : []);
+  if (!people.length) return spec;
+  const gap = people.length === 1 ? 0 : people.length === 2 ? 252 : 150;
+  const annotated = spec.texts.length > 0 || spec.layers.some((layer) => Boolean(layer.say?.text.trim()));
+  return { ...spec, layers: spec.layers.map((layer, i) => {
+    const index = people.indexOf(i);
+    if (index < 0) return layer;
+    return { ...layer, x: 920 + (index - (people.length - 1) / 2) * gap, depth: people.length < 3 ? (annotated ? 0.4 : 0.2) : index === 1 ? 0.45 : 0.75 };
+  }) };
+}

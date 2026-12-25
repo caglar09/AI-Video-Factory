@@ -1,7 +1,8 @@
 import { VERTICAL_SAFE, VectorAsset, VectorShot, type Timeline } from "@ys/core";
 import { describe, expect, it } from "vitest";
-import { dialogueRegions, splitPanelSpecs } from "../src/dialogue-regions.ts";
-import { cameraPoint, faceCorners, rigToCanvas, shotFrame, shotModel, type Motion } from "../src/Vector.tsx";
+import { readFileSync } from "node:fs";
+import { dialogueRegions, portraitWide, splitPanelSpecs } from "../src/dialogue-regions.ts";
+import { cameraPoint, faceBox, faceCorners, rigToCanvas, shotFrame, shotModel, textBoxOf, type Motion } from "../src/Vector.tsx";
 
 describe("diyalog alanları", () => {
   it("dikeyde platform ve altyazı alanı dışında iki paneli üst üste kurar", () => {
@@ -50,6 +51,19 @@ describe("diyalog alanları", () => {
     expect(result.map((p) => p.spec.texts.map((t) => t.text))).toEqual([["Bir"], ["İki"]]);
     expect(splitPanelSpecs(VectorShot.parse({ layers: [{ asset: "a", x: 1 }] }), assets)).toEqual([]);
   });
+  it("dikey geniş çekimde bir, iki ve üç kişiyi güvenli banda taşır", () => {
+    const assets = { a: { kind: "character" }, b: { kind: "character" }, c: { kind: "character" }, prop: { kind: "prop" } } as unknown as Timeline["vectorAssets"];
+    const empty = VectorShot.parse({ layers: [{ asset: "prop", x: 500 }] });
+    expect(portraitWide(empty, assets)).toBe(empty);
+    for (const n of [1, 2, 3]) {
+      const spec = VectorShot.parse({ layers: ["a", "b", "c"].slice(0, n).map((asset) => ({ asset, x: 1 })) });
+      const result = portraitWide(spec, assets);
+      expect(result.layers.map((l) => l.x)).toEqual(n === 1 ? [920] : n === 2 ? [794, 1046] : [770, 920, 1070]);
+      expect(result.layers.map((l) => l.depth)).toEqual(n === 1 ? [0.2] : n === 2 ? [0.2, 0.2] : [0.75, 0.45, 0.75]);
+    }
+    const annotated = VectorShot.parse({ layers: [{ asset: "a", x: 1, say: { text: "Merhaba" } }] });
+    expect(portraitWide(annotated, assets).layers[0]!.depth).toBe(0.4);
+  });
   it.each([[1080, 1920], [1920, 1080]])("yakın çekimde baş güvenli alana sığar (%s × %s)", (width, height) => {
     const actor = VectorAsset.parse({ id: "a", kind: "character", width: 400, height: 800,
       svg: '<svg viewBox="0 0 400 800"><g id="head"><ellipse cx="200" cy="180" rx="130" ry="140"/><g id="eyes"><circle cx="150" cy="180" r="10"/><circle cx="250" cy="180" r="10"/></g><g id="mouth"><path d="M170 250H230"/></g></g></svg>',
@@ -77,5 +91,45 @@ describe("diyalog alanları", () => {
     const plain = shotFrame(m, { ...args, speech: { voiceOf: () => undefined, panelGaze: 0 } });
     const down = shotFrame(m, { ...args, speech: { voiceOf: () => undefined, panelGaze: 0, panelGazeY: 1 } });
     expect(down.motions.get(0)!.pose!.eyes!.ty - plain.motions.get(0)!.pose!.eyes!.ty).toBe(3);
+  });
+  it.each([1, 2, 3])("dikey geniş planda %s kişinin başı güvenli alanda ve diğer başlardan ayrıdır", (count) => {
+    const editor = readFileSync("packages/video/test/fixtures/office-comedy/editor.svg", "utf8");
+    const manager = readFileSync("packages/video/test/fixtures/office-comedy/manager.svg", "utf8");
+    const actor = (id: string, svg: string) => VectorAsset.parse({ id, kind: "character", svg, width: 400, height: 800, meta: { realHeight: 1.7, grounded: true, proportion: "bigHead" } });
+    const assets = { a: actor("a", editor), b: actor("b", manager), c: actor("c", editor) };
+    const spec = VectorShot.parse({ dialogueLayout: "wide", layers: ["a", "b", "c"].slice(0, count).map((asset, i) => ({ asset, x: 760 + i * 220, depth: 0.3 })) });
+    const m = shotModel(spec, assets, "outline", 1080, 1920, false, 5, [], true);
+    const ox = (1080 - 1920 * m.fit) / 2, oy = (1920 - 1080 * m.fit) / 2;
+    const safe = m.dialogueRegions!.safe;
+    for (const frame of [0, 30, 60, 90, 120, 149]) {
+      const f = shotFrame(m, { shotId: "wide", frame, fps: 30, durationInFrames: 150, width: 1080, height: 1920, insets: false, overlay: false });
+      const heads = m.placed.map((pl) => faceBox(m, f.motions, f.k, pl, true)).map((b) => ({ x: ox + b.x * m.fit, y: oy + b.y * m.fit, w: b.w * m.fit, h: b.h * m.fit }));
+      for (const head of heads) {
+        expect(head.x).toBeGreaterThanOrEqual(safe.x - 1);
+        expect(head.x + head.w).toBeLessThanOrEqual(safe.x + safe.w + 1);
+        expect(head.y).toBeGreaterThanOrEqual(safe.y - 1);
+        expect(head.y + head.h).toBeLessThanOrEqual(safe.y + safe.h + 1);
+      }
+      for (let i = 0; i < heads.length; i++) for (let j = i + 1; j < heads.length; j++) {
+        const a = heads[i]!, b = heads[j]!;
+        expect(Math.min(a.x + a.w, b.x + b.w) <= Math.max(a.x, b.x) || Math.min(a.y + a.h, b.y + b.h) <= Math.max(a.y, b.y), JSON.stringify({ frame, heads })).toBe(true);
+      }
+    }
+  });
+  it("dikey geniş planda balon ve ad etiketi yüzleri ve birbirini örtmez", () => {
+    const actor = (id: string, name: string) => VectorAsset.parse({ id, kind: "character", width: 400, height: 800,
+      svg: readFileSync(`packages/video/test/fixtures/office-comedy/${name}.svg`, "utf8"), meta: { realHeight: 1.7, grounded: true, proportion: "bigHead" } });
+    const assets = { a: actor("a", "editor"), b: actor("b", "manager") };
+    const spec = VectorShot.parse({ dialogueLayout: "wide", layers: [{ asset: "a", x: 760, depth: 0.3, say: { text: "Merhaba", start: 0, end: 1 } }, { asset: "b", x: 980, depth: 0.3 }], texts: [{ text: "Konuşan", style: "label", x: 760, y: 300 }] });
+    const m = shotModel(spec, assets, "outline", 1080, 1920, false, 5, [], true);
+    const f = shotFrame(m, { shotId: "wide", frame: 60, fps: 30, durationInFrames: 150, width: 1080, height: 1920, insets: true, overlay: false });
+    expect(f.bubbles).toHaveLength(1);
+    expect(f.texts).toHaveLength(1);
+    const boxes = [f.bubbles[0]!.box, textBoxOf(f.texts[0]!)];
+    const heads = m.placed.map((pl) => faceBox(m, f.motions, f.k, pl, true));
+    const intersects = (a: { x: number; y: number; w: number; h: number }, b: typeof a) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    expect(intersects(boxes[0]!, boxes[1]!)).toBe(false);
+    expect(f.bubbles[0]!.tail).toBeUndefined();
+    for (const box of boxes) for (const head of heads) expect(intersects(box, head)).toBe(false);
   });
 });

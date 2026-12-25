@@ -63,7 +63,7 @@ import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure }
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
 import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
-import { dialogueRegions, splitPanelSpecs, type DialogueRegions } from "./dialogue-regions.ts";
+import { dialogueRegions, portraitWide, splitPanelSpecs, type DialogueRegions } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -3411,7 +3411,8 @@ export function shotModel(
   fill = false,
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
-  const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
+  const distinct = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
+  const unique = distinct.dialogueLayout === "wide" && height > width && !overlay ? portraitWide(distinct, assets) : distinct;
   const stage = unique.dialogueLayout === "full_element"
     ? { ...unique, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } }
     : unique;
@@ -3435,6 +3436,19 @@ export function shotModel(
   // Yönetmen planının saçma jestleri: elde tutma yerleşimi değiştirdiği için önce; işaret ve iş jesti yerleşimden sonra.
   const before = stageBefore(bubbled.spec, safe, dur);
   const placed = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
+  if (unique.dialogueLayout === "wide" && height > width && !overlay) {
+    const people = placed.filter((pl) => safe[before.spec.layers[pl.index]!.asset]?.kind === "character");
+    for (const pl of people) {
+      const layer = before.spec.layers[pl.index]!;
+      const dx = layer.x - pl.x;
+      pl.x = layer.x;
+      const dy = people.length === 3 && layer.x === 920 ? 200 : 0;
+      pl.y += dy;
+      const seat = layer.on === undefined ? undefined : placed.find((other) => other.index === layer.on);
+      if (seat) { seat.x += dx; seat.y += dy; }
+      pl.fixes = pl.fixes.filter((fix) => fix !== "arkadaki karakterin yüzünü örtüyordu");
+    }
+  }
   // Set eşyası odanın parçası: kadraja, jestin hedefine (işaret), iş yüzeyine ya da panoya sayılmaz.
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));
   const tops = (o: PlacedLayer) => workTopOf(o, safe[before.spec.layers[o.index]!.asset]);
@@ -3497,6 +3511,11 @@ export function shotModel(
     return { cam: faceSafe(joint, framed.centre, faces, false, bodies, props), centre: framed.centre, ...(keyed ? { subject: key!.index } : {}) };
   })();
   const { cam, centre, subject } = (() => {
+    // Sahneyi yukarı taşırken odanın zemini ve kişiler birlikte gider; büyütme neredeyse değişmez.
+    if (spec.dialogueLayout === "wide" && height > width && !overlay) {
+      const annotated = spec.texts.length > 0 || spec.layers.some((layer) => Boolean(layer.say?.text.trim()));
+      return { cam: { zoomFrom: 1.01, zoomTo: 1.01, panX: 0, focusX: 920, focusY: (annotated ? 80 : 200) / 0.01 }, centre: false, subject: undefined };
+    }
     if (spec.dialogueLayout !== "close" || overlay) return plannedCamera;
     const pl = placed.find((p) => safe[spec.layers[p.index]!.asset]?.kind === "character");
     if (!pl) return plannedCamera;
@@ -3522,7 +3541,7 @@ export function shotModel(
   // sayılır (27 Kas: yana taşınan 3D dikey Short'ta 52 çekimin 31'inde şeridin dışında kalıyordu, plandakinde 23).
   const fit = (() => {
     const base = overlay && !fill ? stageFit(width, height) : baseFit;
-    if (height <= width || overlay || bg?.meta.exact || spec.dialogueLayout === "close" || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
+    if (height <= width || overlay || bg?.meta.exact || spec.dialogueLayout === "close" || spec.dialogueLayout === "wide" || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
     const edges = [...keep.map((pl) => [pl.x - pl.width / 2, pl.x + pl.width / 2, pl.y]), ...(three ?? []).map((t) => [contentBox(t).x, contentBox(t).x + contentBox(t).w, t.y])];
     const xs = edges.flatMap(([l, r, y]) => [0, 1].flatMap((q) => [l!, r!].map((x) => cameraPoint(cam, q, centre, [x, y!])[0])));
     return contentFit(width, base, xs);
@@ -4036,8 +4055,27 @@ function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion
     const cx = face.x + face.w / 2;
     if (!timing || cx < 0 || cx > W || face.y + face.h < 0 || face.y > H) return [];
     const size = bubbleSizeFor(model, layer.say!)!;
-    const box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
-    return [{ box, tail: bubbleTail(box, face), rows: size.rows, size: size.size, kind: layer.say!.kind, ...timing }];
+    let box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
+    if (model.dialogueRegions) {
+      const occupied = [
+        ...textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf),
+        ...placed.filter((pl) => model.safe[spec.layers[pl.index]!.asset]!.kind === "character").map((pl) => steadyFace(model, motions, k, pl, true)),
+      ];
+      const xs = [box.x, bounds.left, bounds.right - size.w, ...occupied.flatMap((b) => [b.x - size.w - 8, b.x + b.w + 8])];
+      const ys = [box.y, bounds.top, bounds.bottom - size.h, ...occupied.flatMap((b) => [b.y - size.h - 8, b.y + b.h + 8])];
+      const candidates = xs.flatMap((x) => ys.map((y) => ({ x, y, w: size.w, h: size.h }))).filter((b) =>
+        b.x >= bounds.left && b.x + b.w <= bounds.right && b.y >= bounds.top && b.y + b.h <= bounds.bottom && occupied.every((o) => overlap(b, o) === 0));
+      if (!candidates.length) return [];
+      box = candidates.reduce((best, candidate) =>
+        Math.hypot(candidate.x - box.x, candidate.y - box.y) < Math.hypot(best.x - box.x, best.y - box.y) ? candidate : best);
+    }
+    let tail = bubbleTail(box, face);
+    if (tail && model.dialogueRegions) {
+      const tailBox = boxOf([...tail.base, tail.tip]);
+      const labels = textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf);
+      if (labels.some((label) => overlap(tailBox, label) > 0)) tail = undefined;
+    }
+    return [{ box, tail, rows: size.rows, size: size.size, kind: layer.say!.kind, ...timing }];
   });
 }
 
@@ -4491,7 +4529,9 @@ function ShotStage({
               style={{
                 filter: spec.dialogueLayout === "full_element" ? "blur(14px) brightness(0.78)" : flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
                 opacity: bg.meta.globe ? clamp01((p - GLOBE_SETTLE) / 0.06) : undefined,
-                ...(spec.dialogueLayout === "full_element" ? { transform: "scale(1.04)" } : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
+                ...(spec.dialogueLayout === "full_element" ? { transform: "scale(1.04)" } : spec.dialogueLayout === "wide" && height > width && !bg.meta.exact
+                  ? { transform: "scale(1.6)", transformOrigin: `50% ${floorYOf(spec, safe)}px` }
+                  : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
               }}
               dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(bg.svg, "slice"), `${visual.shotId}-bg-`) }}
             />
@@ -4538,7 +4578,7 @@ function ShotStage({
               const typing = (i: number) => !motions.get(i)!.side && spec.layers[i]!.anims.some((a) => a.type === "typing" && gestureWeight(p, a, dur) > 0);
               const over = [...(keys ?? [])].filter(([i, kb]) => kb.device === pl.index && typing(i));
               const layerNode = <Layer key={pl.index} {...props(pl.index)} prefix={`${visual.shotId}-${pl.index}-`} {...(keys?.has(pl.index) && typing(pl.index) ? { hands: "behind" as const } : {})} />;
-              const area = spec.dialogueLayout === "close" && asset.kind === "character" ? dialogueRegions("close", width, height).safe : undefined;
+              const area = (spec.dialogueLayout === "close" || spec.dialogueLayout === "wide") && asset.kind === "character" ? dialogueRegions(spec.dialogueLayout, width, height).safe : undefined;
               const camera = area ? cameraAt(cam, k, centre) : undefined;
               const limit = area && camera ? ((area.y + area.h - (height > width ? 160 : 0) - (height - H * fit) / 2) / fit - camera.ty) / camera.scale : undefined;
               return [
