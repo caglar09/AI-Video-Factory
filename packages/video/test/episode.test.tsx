@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render } from "@testing-library/react";
 import { Timeline, VectorAsset, type Ambience as AmbienceKind } from "@ys/core";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { random } from "remotion";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -34,7 +34,7 @@ vi.mock("remotion", async (orig) => ({
 }));
 
 // PixiJS (WebGL) yerine kayıt tutan sahte uygulama ve kalem: happy-dom'da WebGL yok.
-const pixi = vi.hoisted(() => ({ fail: false, apps: [] as { render: () => void; destroy: () => void }[], pens: [] as { calls: string[]; blendMode: string }[] }));
+const pixi = vi.hoisted(() => ({ fail: false, apps: [] as { render: () => void; destroy: () => void; canvas?: HTMLCanvasElement }[], pens: [] as { calls: string[]; blendMode: string }[] }));
 vi.mock("pixi.js", () => {
   class Graphics {
     calls: string[] = [];
@@ -54,10 +54,12 @@ vi.mock("pixi.js", () => {
     stage = { addChild: vi.fn() };
     render = vi.fn();
     destroy = vi.fn();
+    canvas?: HTMLCanvasElement;
     constructor() {
       pixi.apps.push(this);
     }
-    init() {
+    init(opts: { canvas: HTMLCanvasElement }) {
+      this.canvas = opts.canvas;
       return pixi.fail ? Promise.reject(new Error("WebGL yok")) : Promise.resolve();
     }
   }
@@ -128,6 +130,48 @@ describe("atmosfer katmanları", () => {
     expect(pixi.pens).toHaveLength(0);
     cleanup();
     expect(pixi.apps[1]!.destroy).not.toHaveBeenCalled();
+  });
+
+  it("efekt iki kez çalışınca her uygulama kendi tuvalini alır: ilkini yok etmek ikincinin bağlamını düşürmez", async () => {
+    const c = draw(
+      <StrictMode>
+        <Ambience kind="snow" seed="a1" />
+      </StrictMode>,
+    );
+    await act(async () => {});
+    const [first, second] = pixi.apps;
+    expect(first!.canvas).not.toBe(second!.canvas);
+    expect(first!.destroy).toHaveBeenCalled();
+    expect(second!.destroy).not.toHaveBeenCalled();
+    expect([...c.querySelectorAll("canvas")]).toEqual([second!.canvas]);
+    expect(second!.render).toHaveBeenCalled();
+    cleanup();
+    expect(second!.destroy).toHaveBeenCalled();
+  });
+
+  it("bağlamı kaybeden tuval gizlenir (sahnenin üstünü örtmez), geri gelince görünür", async () => {
+    const c = amb("snow");
+    await act(async () => {});
+    const canvas = c.querySelector("canvas")!;
+    canvas.dispatchEvent(new Event("webglcontextlost"));
+    expect(canvas.style.visibility).toBe("hidden");
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    expect(canvas.style.visibility).toBe("");
+  });
+
+  it("boyut değişince yeni uygulama hazır olana kadar yok edilmiş olana çizilmez", async () => {
+    clock.frame = 0;
+    const view = render(<Ambience kind="snow" seed="a1" size={[100, 100]} />);
+    await act(async () => {});
+    view.rerender(<Ambience kind="snow" seed="a1" size={[200, 100]} />);
+    const old = pixi.apps[0]!;
+    const drawn = vi.mocked(old.render).mock.calls.length;
+    clock.frame = 1;
+    view.rerender(<Ambience kind="snow" seed="a1" size={[200, 100]} />);
+    expect(old.render).toHaveBeenCalledTimes(drawn);
+    await act(async () => {});
+    expect(view.container.querySelectorAll("canvas")).toHaveLength(1);
+    expect(pixi.apps[1]!.render).toHaveBeenCalled();
   });
 
   it("sis iki katman zıt yönlerde kayar", () => {
