@@ -1335,27 +1335,8 @@ it("the story critic gets each frame's place in the narration; the image critic 
  const of = (shot: string) => frames.find((f) => f.shotId === shot)!;
  expect(of("s1-sh1").place).toBe("Station");
  expect(of("s1-sh2").place).toBe("empty office");
- // Her kare bütün anlatımı üçe böler: öncesi, karede duyulan, henüz anlatılmayan.
- const all = (f: { before: string; during: string; after: string }) => [f.before, f.during, f.after].filter(Boolean).join(" ");
- expect(frames.map(all)).toEqual(frames.map(() => all(frames[0]!)));
- expect(frames[0]!.before).toBe("");
- expect(frames[0]!.after).not.toBe("");
- expect(frames.at(-1)!.after).toBe("");
- expect(all(frames[0]!)).toContain(state.script!.scenes.at(-1)!.narration.split(" ").at(-1)!);
-});
-
-it("a frame needs both answers: what the story critic leaves out stays unreviewed", async () => {
- const h = harness(); agents();
- const id = await keyframeReady(h, {}, { vectorProps: {} });
- onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => scored(i.shotId, 10)), lessons: [] }));
- onAgent("storyCritic", (frames: { shotId: string }[]) => ({
-  shots: frames.filter((f) => f.shotId !== "s1-sh2").map((f) => told(f.shotId, f.shotId === "s1-sh1" ? { left_behind: "the dream mosque is still behind" } : {})),
- }));
- const state = await h.pipeline.run(id, { only: "keyframes" });
- expect(state.draftReview!.shots["s1-sh2"]).toBeUndefined();
- expect(state.draftReview!.shots["s1-sh1"]).toMatchObject({ score: 7, issues: [{ type: "left_behind", detail: "the dream mosque is still behind" }] });
- // Eksik kare bir kez daha, iki soruyla birlikte istenir.
- expect(callsOf("storyCritic").map((c) => (c.args[0] as { shotId: string }[]).map((f) => f.shotId)).at(-1)).toEqual(["s1-sh2"]);
+ // Her kare bütün anlatımı üçe böler: öncesi, karede duyulan, henüz anlatılmayan (2. sahne dahil).
+ expect(frames.map((f) => [f.before, f.during, f.after])).toEqual([["", "bir iki", "üç bir iki üç"], ["bir iki", "üç", "bir iki üç"]]);
 });
 
 it("if either call fails the frames count as unreviewed, never as passed", async () => {

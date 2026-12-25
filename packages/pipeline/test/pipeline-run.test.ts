@@ -10,7 +10,7 @@ import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
 import { FRAME_RULES, levelOf, QuotaError, type EpisodeState } from "../src/index.ts";
 import { STAGES } from "../src/state.ts";
-import { callsOf, checked, onAgent, render, media, resetFakes, scored } from "./pipeline-fakes.ts";
+import { callsOf, checked, onAgent, render, media, resetFakes, scored, told } from "./pipeline-fakes.ts";
 import { CAST, harness, makeState, scene, SCRIPT, STYLE, voiceOf } from "./pipeline-harness.ts";
 import { acquireLock } from "../src/lock.ts";
 import { approveCost } from "../src/actions.ts";
@@ -1571,6 +1571,24 @@ describe("timeline, render ve inceleme", () => {
     expect(callsOf("sceneCritic")[0]!.args[1]).toEqual(["No floating people"]);
     expect(h.store.json("library/lessons.json").lessons.map((l: { rule: string }) => l.rule)).toEqual(["No floating people", "Keep one focus per shot"]);
     expect(h.logs).toContain("  başka bir render sürüyor (süreç 4242); kareler için sıra bekleniyor");
+  });
+
+  it("inceleme: bir kare iki yanıtı da ister; anlatım denetçisinin atladığı kare denetlenmemiş kalır ve yeniden istenir", async () => {
+    const h = harness();
+    const id = await ready(h);
+    await h.pipeline.run(id, { only: "timeline" });
+    onAgent("sceneCritic", (items: { shotId: string }[]) => ({ shots: items.map((i) => checked(i.shotId)), lessons: [] }));
+    const answers = (skip?: string) => (frames: { shotId: string }[]) => ({
+      shots: frames.filter((f) => f.shotId !== skip).map((f) => told(f.shotId, f.shotId === "s1-sh1" ? { left_behind: "the dream mosque is still behind" } : {})),
+    });
+    onAgent("storyCritic", answers("s1-sh2"));
+    await expect(h.pipeline.run(id, { only: "review" })).rejects.toThrow("6/7");
+    // Eksik kare bir kez daha, iki soruyla birlikte istenir.
+    for (const name of ["sceneCritic", "storyCritic"] as const) expect((callsOf(name).at(-1)!.args[0] as { shotId: string }[]).map((f) => f.shotId)).toEqual(["s1-sh2"]);
+    onAgent("storyCritic", answers());
+    const state = await h.pipeline.run(id, { only: "review" });
+    expect(state.review!.shots["s1-sh1"]).toMatchObject({ score: 7, issues: [{ type: "left_behind", detail: "the dream mosque is still behind" }] });
+    expect(state.review!.shots["s1-sh2"]).toMatchObject({ score: 10 });
   });
 
   it("inceleme: altyazı kapalıysa kareler altyazısız çıkar, denetçiye söylenir, altyazı alanı kusuru atılır", async () => {

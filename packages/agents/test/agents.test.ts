@@ -297,7 +297,7 @@ describe("görsel denetçiler", () => {
     expect(a.images).toEqual(["Aw==", "BA=="]);
     expect(a.prompt).toBe("Image 1 = sh1: atlı\nImage 2 = sh2: çöl\nAnswer all 14 checks for each of the 2 image(s).");
     // Kontrol listesi (12 Kas): her madde komutta, önce kanıt sonra karar; puanı denetçi değil kod verir.
-    for (const c of REVIEW_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
+    for (const c of IMAGE_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
     expect(a.system).toContain("vertical frame");
     expect(a.system).toContain("- off_story: Does the frame show what the shot is about");
     expect(a.system).toContain("pass when nothing. (never na)");
