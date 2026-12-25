@@ -1716,6 +1716,13 @@ describe("/api/settings/models", () => {
     }
     expect(await (await models.GET()).json()).toEqual({ "scene-critic": "claude-haiku-5-5" });
   });
+
+  it("sürüm başlığı olmayan yazım reddedilir ve hiçbir şey yazılmaz", async () => {
+    const before = await (await models.GET()).json();
+    const refused = await models.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ screenwriter: "claude-haiku-5-5" }) }));
+    expect(refused.status).toBe(409);
+    expect(await (await models.GET()).json()).toEqual(before);
+  });
 });
 
 describe("GET /api/episodes/[id]", () => {
