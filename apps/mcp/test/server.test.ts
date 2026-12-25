@@ -223,6 +223,11 @@ describe("apps/mcp server and jobs", () => {
         const result = await conn.client.callTool({ name, arguments: { episodeId: "ep-versions", version: 1 } });
         expect(result.isError).toBe(true);
       }
+      await putJson(store, "episodes/ep-versions/versions/index.json", { schema: 1, next: 2, versions: [{ n: 1, file: "one", at: "t", fp: "a", saved: true }], renders: [] });
+      for (const name of ["episode_pin_version", "episode_unpin_version"]) {
+        const result = await conn.client.callTool({ name, arguments: { episodeId: "ep-versions", version: 1 } });
+        expect(result.structuredContent).toMatchObject({ ok: true, episodeId: "ep-versions" });
+      }
     } finally {
       await conn.close();
     }

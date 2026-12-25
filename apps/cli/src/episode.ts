@@ -141,7 +141,9 @@ export async function episodeCommand(
         store,
         repo: new EpisodeRepo(store),
         isBusy: async () => Boolean(await liveLock(store, id)),
+        /* v8 ignore next -- bu üç işlem iş başlatmaz */
         startJob: async () => {},
+        /* v8 ignore next -- bu üç işlem iş iptal etmez */
         cancelJob: () => {},
       }, id, { type: sub, version: args.value });
       return;

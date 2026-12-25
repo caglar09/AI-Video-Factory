@@ -16,7 +16,10 @@ vi.mock("../../src/app/episodes/[id]/quality-issue-board", () => ({
 
 // "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
 vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
-vi.mock("../../src/app/videos/[id]/version-panel", () => ({ VersionPanel: () => <div data-version-panel="" />, OldRenderPlayer: () => <div data-old-render="" /> }));
+vi.mock("../../src/app/videos/[id]/version-panel", () => ({ VersionPanel: (p: { onWatch: (id: string) => void; onWatchVersion: (n: number) => void; onListenVoice: (n: number) => void; onRestored: () => void }) => <div data-version-panel=""><button onClick={() => p.onWatch("r")}>history:video</button><button onClick={() => p.onWatchVersion(2)}>history:version</button><button onClick={() => p.onListenVoice(3)}>history:voice</button><button onClick={p.onRestored}>history:restore</button></div>, OldRenderPlayer: (p: { onClose: () => void }) => <button data-old-render="" onClick={p.onClose}>history:close</button> }));
+const dynamicPlayer = vi.hoisted(() => ({ loader: undefined as undefined | (() => Promise<unknown>) }));
+vi.mock("next/dynamic", () => ({ default: (loader: () => Promise<unknown>) => { dynamicPlayer.loader = loader; return () => <div data-timeline-player="" />; } }));
+vi.mock("../../src/app/episodes/[id]/timeline-player", () => ({ default: "timeline-player" }));
 
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { chaptersOf, DoneStop } from "../../src/app/videos/[id]/done-stop.tsx";
@@ -67,6 +70,25 @@ async function show(data: EpisodeResponse, props: Partial<Parameters<typeof Done
 const click = async (element: Element) => { await act(async () => { fireEvent.click(element); }); };
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const link = (name: string) => screen.getByRole("link", { name });
+
+it("switches between saved outputs and the current player", async () => {
+  expect(await dynamicPlayer.loader!()).toEqual({ default: "timeline-player" });
+  await show(makeData(state()));
+  await click(button("history:video"));
+  expect(document.querySelector("[data-old-render]")).toBeTruthy();
+  await click(button("history:close"));
+  await click(button("history:version"));
+  expect(screen.getByText(tr("history.viewingVersion", { n: 2 }))).toBeTruthy();
+  await click(button("history:voice"));
+  expect(screen.getByText(tr("history.listening", { n: 3 }))).toBeTruthy();
+  await click(button(tr("history.current")));
+  await click(button("history:version"));
+  await click(button("history:restore"));
+  expect(screen.queryByText(tr("history.viewingVersion", { n: 2 }))).toBeNull();
+  await click(button("history:video"));
+  await click(button("0:42 Güneş ışığı"));
+  expect(document.querySelector("[data-old-render]")).toBeNull();
+});
 
 describe("DoneStop: altyazıdan okunuş", () => {
   const reads = { lang: "tr", revision: 1, fingerprint: "fp", effective: [], shared: [], overrides: {}, pending: null, lines: {}, outdated: [] };

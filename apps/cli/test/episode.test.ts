@@ -940,6 +940,9 @@ describe("episode versions", () => {
       }
       await expect(episodeCommand(pipeline, "versions", undefined, {}, store)).rejects.toThrow("Kullanım");
       await expect(episodeCommand(pipeline, "versions", "e1", {})).rejects.toThrow("depo gerekli");
+      await putJson(store, "episodes/e1/versions/index.json", { schema: 1, next: 2, versions: [{ n: 1, file: "one", at: "t", fp: "a", saved: true }], renders: [] });
+      await episodeCommand(pipeline, "pin-version", "e1", { value: "1" }, store);
+      await episodeCommand(pipeline, "unpin-version", "e1", { value: "1" }, store);
     } finally {
       log.mockRestore();
     }

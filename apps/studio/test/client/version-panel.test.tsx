@@ -83,4 +83,52 @@ describe("video history", () => {
     expect(p.onRestored).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: tr("video-stops.voice.title") })).toBeTruthy();
   });
+
+  it("supports all tab keys and empty versions", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ versions: [], voices: [{ version: 1, at: "a", current: true }, { version: 2, at: "b", current: false, providerId: "service" }], renders: [] })));
+    renderIn(<VersionPanel {...props()} />);
+    await act(async () => {});
+    expect(screen.getByText(tr("history.automatic"))).toBeTruthy();
+    expect(screen.getByText("service")).toBeTruthy();
+    const current = () => screen.getByRole("tab", { selected: true });
+    fireEvent.keyDown(current(), { key: "ArrowRight" });
+    expect(screen.getByText(tr("history.noVersions"))).toBeTruthy();
+    fireEvent.keyDown(current(), { key: "ArrowLeft" });
+    fireEvent.keyDown(current(), { key: "Home" });
+    fireEvent.keyDown(current(), { key: "Enter" });
+    expect(current().textContent).toBe(tr("history.voices"));
+  });
+
+  it("can cancel a restore, pin a version and keep the dialog when an action fails", async () => {
+    const versions = [{ n: 2, at: "a", pinned: false, current: false, rendered: false }];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ versions, voices: [], renders: [] })));
+    const p = props();
+    p.act.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    renderIn(<VersionPanel {...p} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("tab", { name: tr("history.versions") }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("history.pinLabel", { n: 2 }) })); });
+    expect(p.act).toHaveBeenCalledWith({ type: "pin-version", version: 2 });
+    fireEvent.click(screen.getByRole("button", { name: tr("history.restore") }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: tr("common.cancel") }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: tr("history.restore") }));
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: tr("history.restore") })); });
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: tr("common.close") }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("ignores a history request after it is cancelled", async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    const view = renderIn(<VersionPanel {...props()} />);
+    view.unmount();
+    await act(async () => { finish(json({ versions: [], voices: [], renders: [] })); });
+    let fail!: (error: Error) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_resolve, reject) => { fail = reject; })));
+    const second = renderIn(<VersionPanel {...props()} />);
+    second.unmount();
+    await act(async () => { fail(new Error("aborted")); });
+  });
 });

@@ -10,6 +10,14 @@ import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
+const failStat = vi.hoisted(() => ({ once: false }));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return { ...actual, stat: (...args: Parameters<typeof actual.stat>) => {
+    if (failStat.once) { failStat.once = false; return Promise.reject(new Error("removed")); }
+    return actual.stat(...args);
+  } };
+});
 vi.mock("node:child_process", async (orig) => ({ ...(await orig<object>()), spawn: (await import("./fakes.ts")).spawn }));
 vi.mock("@ys/media-gateway", async (orig) => ({
   ...(await orig<object>()),
@@ -2012,7 +2020,7 @@ describe("GET saved episode renders", () => {
     { exportId: "outside", kind: "main", path: outside, at: "three" },
     { exportId: "missing", kind: "main", path: join(dir, "missing.mp4"), at: "four" },
     { exportId: "link", kind: "main", path: join(dir, "escape.mp4"), at: "five" },
-    { exportId: "dir", kind: "main", path: dir, at: "six" },
+    { exportId: "dir", kind: "main", path: join(dir, "export"), at: "six" },
   ];
   const get = (renderId: string, headers: Record<string, string> = {}, episodeId = id, query = "") =>
     oldRender.GET(new Request(`http://localhost/render${query}`, { headers }), params({ id: episodeId, renderId }));
@@ -2032,6 +2040,9 @@ describe("GET saved episode renders", () => {
     expect(list.renders[0]).not.toHaveProperty("path");
     const all = await get("main");
     expect(all.status).toBe(200); expect(await all.text()).toBe("0123456789");
+    const download = await get("main", {}, id, "?download");
+    expect(download.headers.get("content-disposition")).toBe('attachment; filename="old-render.mp4"');
+    await download.body!.cancel();
     const part = await get("short", { range: "bytes=2-5" }, id, "?download");
     expect(part.status).toBe(206); expect(part.headers.get("content-range")).toBe("bytes 2-5/10");
     expect(part.headers.get("content-disposition")).toBe('attachment; filename="old-render.short.mp4"');
@@ -2052,6 +2063,8 @@ describe("GET saved episode renders", () => {
     expect((await get("main", {}, "not-found")).status).toBe(404);
     vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk"));
     expect((await get("main")).status).toBe(500);
+    failStat.once = true;
+    expect((await get("main")).status).toBe(404);
   });
 
   it("refuses ambiguous IDs and a render directory replaced by a symlink", async () => {
