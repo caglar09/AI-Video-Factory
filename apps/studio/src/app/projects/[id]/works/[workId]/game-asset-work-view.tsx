@@ -1,6 +1,6 @@
 "use client";
 
-import type { CostRequest, Msg } from "@ys/core";
+import { gameReviewSeen, type CostRequest, type Msg } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../../../locale-provider";
@@ -87,10 +87,14 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
   async function approve(currentWork: Work) {
     setBusy(true); setError(""); setNotice("");
     try {
-      await send(`/api/projects/${currentWork.projectId}/works/${currentWork.id}`, { approve: "review" });
+      await send(`/api/projects/${currentWork.projectId}/works/${currentWork.id}`, { approve: "review", seen: gameReviewSeen(currentWork.items ?? []) });
       await send(`/api/projects/${currentWork.projectId}/works`, { workId: currentWork.id });
       setNotice(t("gameAsset.approved"));
-    } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
+    } catch (e) {
+      // Görseller değiştiyse kart güncel listeyi gösterir.
+      await reload(currentWork);
+      setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false);
+    }
   }
 
   async function retry(currentWork: Work, items: number[]) {

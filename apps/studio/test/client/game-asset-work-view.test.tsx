@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { gameReviewSeen } from "@ys/core";
 import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -77,6 +78,22 @@ describe("oyun varlığı iş ayrıntısı", () => {
       expect(screen.getByRole("heading", { name: tr("cost.approve.title", { amount: "$0,90" }) })).toBeTruthy();
     }
     expect(reads).toEqual([]);
+  });
+
+  it("onay görülen görsellerle gider; reddedilince güncel liste gösterilir", async () => {
+    const item = { index: 0, status: "review" as const, paidImageCostMicroUsd: 0, outputKey: "eski.png", transparencyKey: "eski-temiz.png" };
+    const saved = { ...baseWork, waitingFor: "review", items: [item] };
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return json({ error: "Görseller değişti" }, 409);
+      return url === "/api/projects/p1/works/w1" ? json({ work: { ...saved, items: [{ ...item, outputKey: "yeni.png" }] } }) : json({ projects: [], characters: [] });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetWorkView initialWork={saved} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
+    await waitFor(() => expect(screen.getByText("Görseller değişti")).toBeTruthy());
+    const sent = api.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ approve: "review", seen: gameReviewSeen([item]) });
+    expect(screen.getByAltText(tr("gameAsset.original")).getAttribute("src")).toContain("yeni.png");
   });
 
   it("shows approval failures and saved work pages without item records", async () => {

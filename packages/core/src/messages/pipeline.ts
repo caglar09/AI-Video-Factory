@@ -695,6 +695,7 @@ export const PIPELINE_MESSAGES = {
   "err.model3d.recipeMissing": { tr: "3D model tarifi henüz hazırlanmadı.", en: "3D model recipe has not been planned yet." },
   "err.model3d.recipeInvalid": { tr: "3D model tarifi geçersiz.", en: "3D model recipe is invalid." },
   "err.model3d.outputMissing": { tr: "Üretilen GLB dosyası depoda bulunamadı.", en: "Generated GLB file was not found in storage." },
+  "err.gameAsset.reviewChanged": { tr: "Görseller değişti; güncel listeye bakıp yeniden onaylayın.", en: "The pictures changed; look at the current list and approve again." },
   "err.model3d.changed": { tr: "3B model değişti; güncel modeli görüp yeniden onaylayın.", en: "The 3D model changed; look at the new one and approve again." },
   "err.model3d.outputInvalid": { tr: "Üretilen GLB dosyası geçerli değil.", en: "Generated GLB file is invalid." },
   "err.model3d.unknownAction": { tr: "Bilinmeyen 3D model eylemi: {action}", en: "Unknown 3D model action: {action}" },

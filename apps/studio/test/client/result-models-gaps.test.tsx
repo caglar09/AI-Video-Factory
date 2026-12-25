@@ -18,6 +18,7 @@ const work = { projectId: "p1", id: "w1" };
 const review = (over: Partial<GameReview> = {}): GameReview => ({
   waiting: true,
   approvable: true,
+  seen: "gorulen",
   items: [{ index: 0, name: "Altın", issues: ["blurry"], unfinished: false }],
   ...over,
 });

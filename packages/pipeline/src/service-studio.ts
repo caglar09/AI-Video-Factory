@@ -47,7 +47,7 @@ import { BANK_NOTE_MAX,
   type OpenAiProviderBilling,
   type OpenAiProviderCapabilities,
   type OpenAiProviderModels,
-  type WorkKindId, exhaustedPhotoIndices, withExtraPhotoDraw } from "@ys/core";
+  type WorkKindId, exhaustedPhotoIndices, withExtraPhotoDraw, gameReviewSeen } from "@ys/core";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import { getJson, type AssetStore } from "@ys/storage";
@@ -1081,7 +1081,7 @@ export async function handleProjectWorkAction(
   }
 
   if (body.action === "approve-items" && current.kind === "game-asset") {
-    return approveGameAssetItems(deps, projectId, workId, body.indices);
+    return approveGameAssetItems(deps, projectId, workId, body.indices, body.seen);
   }
 
   if (body.action !== undefined && current.kind !== "model3d") {
@@ -1156,6 +1156,7 @@ export async function handleProjectWorkAction(
     if (work.waitingFor !== "review") {
       throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
     }
+    requireSeenReview(work, body.seen);
     work.approved.review = new Date().toISOString();
     delete work.waitingFor;
     // Toptan onay: bütün öğeler girer.
@@ -1167,12 +1168,23 @@ export async function handleProjectWorkAction(
   }
 }
 
+/**
+ * İş kilidi altında: onaylanan görseller ekranda görülenlerle aynı olmalı, yoksa 409 döner ve hiçbir şey yazılmaz.
+ * Liste göndermeyen istemci (CLI, MCP) güncel kaydı onaylar.
+ */
+function requireSeenReview(work: WorkState, seen: unknown): void {
+  if (typeof seen === "string" && seen !== gameReviewSeen(work.items ?? [])) {
+    throw Object.assign(new LocalizedError(msg("err.gameAsset.reviewChanged")), { ysHttpStatus: 409 });
+  }
+}
+
 /** Öğe öğe onay (§6.13): yalnız `indices` tek sayfaya girer; kalanların kaydı ve dosyaları durur. İş ayrıca sürdürülür. */
 async function approveGameAssetItems(
   deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined },
   projectId: string,
   workId: string,
   indices: unknown,
+  seen: unknown,
 ): Promise<{ work: WorkState }> {
   if (!Array.isArray(indices) || indices.some((index) => !Number.isInteger(index))) {
     throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
@@ -1190,6 +1202,7 @@ async function approveGameAssetItems(
     if (work.approved.review || work.done.export || (work.waitingFor !== "review" && !items.some(ready))) {
       throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
     }
+    requireSeenReview(work, seen);
     const picked = new Set(indices as number[]);
     for (const index of picked) {
       if (!ready(items.find((candidate) => candidate.index === index))) throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });

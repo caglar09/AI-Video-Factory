@@ -28,6 +28,8 @@ export interface GameReview {
   items: GameReviewItem[];
   /** İnceleme bekliyor: her öğe yeniden çizilebilir. */
   waiting: boolean;
+  /** Gösterilen görsellerin listesi (`gameReviewSeen`); onayla birlikte gider. */
+  seen: string;
   /** Hazır öğeler seçilip onaylanabilir (yeniden çizim yarıda kalmış olsa da). */
   approvable: boolean;
   /** Son çizimin neden durduğu. */

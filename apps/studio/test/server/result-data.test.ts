@@ -224,6 +224,7 @@ describe("loadResult", () => {
     const half = gameReview(work({ items, waitingFor: "cost", costRequest: { usd: 1 }, lastError: { message: "m", text: { key: "err.gameAsset.changed" } } }))!;
     expect(half).toEqual({
       items: [{ index: 1, name: "2", issues: [], unfinished: true }, { index: 2, name: "3", issues: ["x"], unfinished: false, key: "k", original: "o" }],
+      seen: '[[1,null,null],[2,"o","k"]]',
       waiting: false, approvable: true, error: { message: "m", text: { key: "err.gameAsset.changed" } }, cost: { usd: 1 },
     });
     const named = gameReview(work({ input: { names: ["a", 5] }, items: [{ index: 0, status: "review", transparencyKey: "k" }], waitingFor: "review", lastError: { message: "m" } }))!;
