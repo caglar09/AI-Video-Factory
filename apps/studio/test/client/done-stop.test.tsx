@@ -78,13 +78,13 @@ it("switches between saved outputs and the current player", async () => {
   expect(document.querySelector("[data-old-render]")).toBeTruthy();
   await click(button("history:close"));
   await click(button("history:version"));
-  expect(screen.getByText(tr("history.viewingVersion", { n: 2 }))).toBeTruthy();
+  expect(screen.getByText(tr("video-stops.history.viewingVersion", { n: 2 }))).toBeTruthy();
   await click(button("history:voice"));
-  expect(screen.getByText(tr("history.listening", { n: 3 }))).toBeTruthy();
-  await click(button(tr("history.current")));
+  expect(screen.getByText(tr("video-stops.history.listening", { n: 3 }))).toBeTruthy();
+  await click(button(tr("video-stops.history.current")));
   await click(button("history:version"));
   await click(button("history:restore"));
-  expect(screen.queryByText(tr("history.viewingVersion", { n: 2 }))).toBeNull();
+  expect(screen.queryByText(tr("video-stops.history.viewingVersion", { n: 2 }))).toBeNull();
   await click(button("history:video"));
   await click(button("0:42 Güneş ışığı"));
   expect(document.querySelector("[data-old-render]")).toBeNull();

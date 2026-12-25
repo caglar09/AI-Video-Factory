@@ -325,7 +325,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
   return (
     <div className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
-        {oldRender ? <OldRenderPlayer key={oldRender} episodeId={id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : savedVersion !== undefined ? <div className="flex flex-col gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p>{t(listening ? "history.listening" : "history.viewingVersion", { n: savedVersion })}</p><Dugme size={40} onClick={() => setSavedVersion(undefined)}>{t("history.current")}</Dugme></div><TimelinePlayer id={id} savedVersion={savedVersion} {...(listening ? { seconds: 0, play: true } : {})} /></div> : costWait ? (
+        {oldRender ? <OldRenderPlayer key={oldRender} episodeId={id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : savedVersion !== undefined ? <div className="flex flex-col gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p>{t(listening ? "video-stops.history.listening" : "video-stops.history.viewingVersion", { n: savedVersion })}</p><Dugme size={40} onClick={() => setSavedVersion(undefined)}>{t("video-stops.history.current")}</Dugme></div><TimelinePlayer id={id} savedVersion={savedVersion} {...(listening ? { seconds: 0, play: true } : {})} /></div> : costWait ? (
           <Kart><p>{t("preview.costWait")}</p></Kart>
         ) : state.done.timeline ? (
           <div data-part="oynatici">
