@@ -215,7 +215,19 @@ export function useDraft<V extends DraftValues>(tool: string, project: string | 
   // `unsaved` güncelleyicinin içinde ayarlanmaz (React güncelleyiciyi iki kez çağırabilir; yazma aynı değeri yazar, zararsız):
   // sonuç ref'e yazılır, durum değişince efekt onu gösterir.
   const failed = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
   const set = useCallback((patch: Partial<V>, refs?: readonly string[]) => {
+    // Panel kapandıktan sonra gelen yazım (geç biten yükleme ya da gönderim) eldeki eski değerlerle değil, depodakinin
+    // üstüne yazılır: yeniden açılan panelde yazılan ezilmez.
+    if (!alive.current) {
+      const base = read(keyRef.current);
+      writeDraft(draftStorage(), base.key, { ...base.saved, ...patch }, refs ?? base.refs);
+      return;
+    }
     setState((current) => {
       const at = keyRef.current;
       const base = current.key === at ? current : read(at);

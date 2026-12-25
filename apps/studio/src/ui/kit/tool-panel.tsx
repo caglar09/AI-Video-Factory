@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { buttonClass, Dugme } from "./button";
 import { costText, type Estimate } from "./cost-line";
 import { HataSatiri, type Failure, type FailureAction } from "./failure-line";
 import { KapatSimgesi } from "./icons";
+import { YuklemeBildirimi } from "./reference-drop";
 
 export interface AracPaneliProps {
   /** Panelin başlığı ve bölgenin adı: "Fotoğraf üret". */
@@ -56,10 +57,17 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
   const [settled, setSettled] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   const busy = busyProp || locked;
+  // Süren resim yüklemesi: bitmeden gönderilen iş resimsiz başlardı.
+  const [uploads, setUploads] = useState(0);
+  const uploading = uploads > 0;
+  const track = useCallback(() => {
+    setUploads((n) => n + 1);
+    return () => setUploads((n) => n - 1);
+  }, []);
 
   const submit = () => {
     // Düğme kilitliyken tık gelmez; aynı karede gelen ikinci tık (çift tıklama) burada durur.
-    if (sending.current) return;
+    if (sending.current || uploading) return;
     const result = onSubmit();
     sending.current = true;
     setLocked(true);
@@ -100,15 +108,17 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
             <Dugme size={36} onClick={staleDraft.onReload}>{t("tools.draft.reload")}</Dugme>
           </div>
         )}
-        <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-[22px] border-0 p-0">{children}</fieldset>
+        <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-[22px] border-0 p-0">
+          <YuklemeBildirimi.Provider value={track}>{children}</YuklemeBildirimi.Provider>
+        </fieldset>
       </div>
       <div data-part="panel-alti" className="flex flex-col gap-2 border-t border-kit-line px-5 pt-4 pb-5">
         {draftUnsaved && <p className="text-kit-tiny text-kit-soft">{t("tools.draft.unsaved")}</p>}
-        {shownFailure && <HataSatiri failure={shownFailure} busy={busy} onAction={onFailureAction as NonNullable<typeof onFailureAction>} />}
-        <button ref={button} type="button" onClick={submit} disabled={busy || disabled} aria-busy={busy || undefined} className={`${buttonClass("primary", 48, true)} text-[15px]!`}>
+        {shownFailure && <HataSatiri failure={shownFailure} busy={busy || uploading} onAction={onFailureAction as NonNullable<typeof onFailureAction>} />}
+        <button ref={button} type="button" onClick={submit} disabled={busy || disabled || uploading} aria-busy={busy || undefined} className={`${buttonClass("primary", 48, true)} text-[15px]!`}>
           {submitLabel}
         </button>
-        {blocked && disabled && <p className="text-center text-kit-tiny text-kit-soft">{blocked}</p>}
+        {(uploading || (blocked && disabled)) && <p className="text-center text-kit-tiny text-kit-soft">{uploading ? t("tools.panel.uploading") : blocked}</p>}
         {note && <p className="text-center text-kit-tiny text-kit-soft">{note}</p>}
         {cost && !costDetail?.length && <p className="text-center text-kit-tiny text-kit-soft">{costText(cost, t, locale)}</p>}
         {cost && Boolean(costDetail?.length) && (

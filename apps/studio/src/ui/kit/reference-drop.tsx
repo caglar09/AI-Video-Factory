@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type DragEvent } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { Dugme } from "./button";
 import { Pencere } from "./dialog";
@@ -32,6 +32,9 @@ export function setGalleryDrag(event: Pick<DragEvent, "dataTransfer">, item: Ref
   event.dataTransfer.effectAllowed = "copy";
   event.dataTransfer.setData(GALLERY_DRAG_TYPE, JSON.stringify(item));
 }
+
+/** Süren yüklemeyi bildirir, dönen işlevle bitirilir. Araç paneli bununla gönderimi bekletir; panel dışında etkisizdir. */
+export const YuklemeBildirimi = createContext<() => () => void>(() => () => {});
 
 interface GalleryRow { id: string; key: string; media: string; title?: string; prompt?: string }
 
@@ -66,6 +69,7 @@ export function ReferansAlani({ value: given, max, onChange, project, accept = R
   const latest = useRef(value);
   latest.current = value;
   const room = max - value.length;
+  const track = useContext(YuklemeBildirimi);
 
   /** Sürüklenen ya da kütüphaneden seçilen öğeler: ekli olan yeniden eklenmez. Kütüphane yer kadar seçtirir, bırakma alanı yer yokken gizlidir. */
   const add = (items: RefItem[]) => {
@@ -86,6 +90,7 @@ export function ReferansAlani({ value: given, max, onChange, project, accept = R
     });
     if (ok.length > room) problems.push(t("tools.ref.max", { max }));
     const added: RefItem[] = [];
+    const done = track();
     for (const file of ok.slice(0, Math.max(0, room))) {
       setUploading(file.name);
       try {
@@ -100,8 +105,9 @@ export function ReferansAlani({ value: given, max, onChange, project, accept = R
     }
     setUploading(undefined);
     if (problems.length) setErrors((shown) => [...new Set([...shown, ...problems])]);
-    if (!added.length) return;
-    onChange([...latest.current, ...added].slice(0, max));
+    // Örnek resim değere girmeden kilit kalkmaz: ikisi aynı çizimde işlenir.
+    if (added.length) onChange([...latest.current, ...added].slice(0, max));
+    done();
   }
 
   const onDrop = (event: DragEvent) => {
