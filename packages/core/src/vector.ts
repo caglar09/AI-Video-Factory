@@ -56,10 +56,14 @@ export const BIG_HEAD_RIG = {
 
 export const RigProportion = z.enum(["bigHead"]);
 export type RigProportion = z.infer<typeof RigProportion>;
+export type Rig = { width: number; height: number; pivots: Record<RigPart, readonly [number, number]> };
 
 /** Meta alanı olmayan eski varlıkların iskeleti değişmez. */
-export const rigFor = (asset: { meta?: { proportion?: RigProportion } }) =>
-  asset.meta?.proportion === "bigHead" ? BIG_HEAD_RIG : RIG;
+export const rigFor = (asset: { meta?: { proportion?: RigProportion; figure?: unknown } }, side = false): Rig =>
+  asset.meta?.proportion === "bigHead" && !asset.meta.figure ? (side ? BIG_HEAD_RIG_SIDE : BIG_HEAD_RIG) : (side ? RIG_SIDE : RIG);
+
+/** Dirsekten elin temas noktasına bilek üstüne 22 px eklenir. */
+export const rigArm = (rig: Rig) => ({ upper: rig.pivots["forearm-r"][1] - rig.pivots["arm-r"][1], reach: rig.pivots["hand-r"][1] - rig.pivots["forearm-r"][1] + 22 });
 
 /**
  * Yan görünüş iskeleti (31 Eki): önden çizilen karakter yana yürürken gerçekçi görünmüyordu. Aynı karakterin sağa
@@ -88,6 +92,19 @@ export const RIG_SIDE = {
   },
   required: RIG.required,
 } as const satisfies { pivots: Record<RigPart, readonly [number, number]> } & Record<string, unknown>;
+
+export const BIG_HEAD_RIG_SIDE = {
+  ...BIG_HEAD_RIG,
+  pivots: {
+    ...BIG_HEAD_RIG.pivots,
+    head: [205, 335], "arm-l": [200, 365], "arm-r": [200, 365],
+    "forearm-l": [200, 435], "forearm-r": [200, 435],
+    "hand-l": [200, 500], "hand-r": [200, 500],
+    "leg-l": [200, 550], "leg-r": [200, 550],
+    "shin-l": [200, 650], "shin-r": [200, 650],
+    brows: [235, 155], eyes: [235, 190], mouth: [240, 270],
+  },
+} as const satisfies Rig;
 
 /** Timeline'da karakterin yan görünüşünün varlık kimliği: `<karakter>~side`. */
 export const sideAssetId = (id: string) => `${id}~side`;

@@ -25,6 +25,12 @@ const by = (placed: ReturnType<typeof resolveLayout>, i: number) => placed.find(
 const typing = [{ type: "typing" }];
 
 describe("sahne fiziği: iş başına geçme", () => {
+  it("büyük başta iş alanı ve pano hedefi yeni omuz ve göz hizasını kullanır", () => {
+    const person = { index: 0, x: 1000, y: 1000, width: 400, height: 800, scale: 1, z: 1, sitting: false, grounded: true, fixes: [], proportion: "bigHead" as const };
+    expect(workZone(person)).toEqual({ l: 880, r: 1120, t: 565, b: 700 });
+    const board = { index: 1, x: 1150, y: 800, width: 200, height: 500, scale: 1, z: 0, sitting: false, grounded: true, fixes: [] };
+    expect(workBoard(person, [board])!.at[1]).toBe(477.5);
+  });
   // Derinlik 0,3: ölçek 0,85, ayak y 951; kişi 578 px boy, 289 px genişlik. Masa 255 px boy, 510 px genişlik.
   it("ellerin bölgesi gövdenin ortasında, ayaktan boyun %38–%62'si; iş yüzeyi üstü el hizasında bir masa", () => {
     const z = workZone({ x: 1000, y: 1000, width: 200, height: 500 });

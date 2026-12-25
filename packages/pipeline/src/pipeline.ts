@@ -3023,7 +3023,7 @@ export class EpisodePipeline {
         const missing = RIG.required.filter((id) => !svg.includes(`id="${id}"`));
         if (missing.length) throw new LocalizedError(msg("err.asset.rigMissing", { parts: missing.join(", ") }));
       },
-      meta: (front) => ({ realHeight: front.realHeight, grounded: true }),
+      meta: (front) => ({ realHeight: front.realHeight, grounded: true, ...(front.proportion ? { proportion: front.proportion } : {}) }),
     });
   }
 
@@ -3065,7 +3065,7 @@ export class EpisodePipeline {
           state,
           "keyframes",
           vectorDesigner(
-            { ...view.designer(frontMeta), lineStyle: lineStyleOf(state), front: unweldLimbs(front), references, fix, previous: previous && unweldLimbs(previous), rebuildLimbs: limbsFailed(best?.res.scores.limbs) },
+            { ...view.designer(frontMeta), ...(kind === "character" ? { proportion: frontMeta.proportion ?? null } : {}), lineStyle: lineStyleOf(state), front: unweldLimbs(front), references, fix, previous: previous && unweldLimbs(previous), rebuildLimbs: limbsFailed(best?.res.scores.limbs) },
             state.style!,
             this.agentDepsFor(state),
           ),
@@ -3082,7 +3082,7 @@ export class EpisodePipeline {
         // Arka plan sahnenin tamamıdır: zemini atılmaz.
         svg = kind === "background" ? clean : stripBackdrop(clean, svgSize(clean));
         view.validate?.(svg);
-        if (kind === "character") svg = weldLimbs(svg, lineStyleOf(state), RIG_SIDE.pivots, true);
+        if (kind === "character") svg = weldLimbs(svg, lineStyleOf(state), rigFor({ meta: frontMeta }, true).pivots, true);
       } catch (e) {
         fix = `- The SVG was invalid: ${trText(errorText(e))}`;
         this.log(msg("log.asset.invalidSvg", { name: view.name, attempt, error: errorText(e) }));

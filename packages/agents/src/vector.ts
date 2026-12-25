@@ -1,4 +1,4 @@
-import { BIG_HEAD_RIG, FlagSpec, likenessBlock, likenessCues, MapSpec, RIG, RIG_SIDE, SCENE_MOTION_RULES, VectorShot, styleCraftBlock, customStyleBlock, stylePackOf, type AssetPlan, type Likeness, type LineStyle } from "@ys/core";
+import { BIG_HEAD_RIG, BIG_HEAD_RIG_SIDE, FlagSpec, likenessBlock, likenessCues, MapSpec, RIG, RIG_SIDE, SCENE_MOTION_RULES, VectorShot, styleCraftBlock, customStyleBlock, stylePackOf, type AssetPlan, type Likeness, type LineStyle, type RigProportion } from "@ys/core";
 import { z } from "zod";
 import { ShotIntent } from "@ys/core";
 import { indexWords, NO_INTENT, sceneImagesBlock, type SceneImageBrief, requiredBlock } from "./agents.ts";
@@ -90,6 +90,7 @@ export interface VectorAssetBrief {
   name: string;
   description: string;
   lineStyle?: LineStyle;
+  proportion?: RigProportion | null;
   /** Aynı varlığın yeni bir çeşitlemesi istendiğinde 1, 2… */
   variation?: number;
   /** Önceki incelemelerden çıkan çizim kuralları. */
@@ -241,9 +242,9 @@ export function vectorDesigner(
   const side = brief.kind === "character" && brief.view === "side";
   const reverse = brief.kind === "background" && brief.view === "reverse";
   const outlined = (brief.lineStyle ?? "outline") !== "flat";
-  const bigHead = brief.kind === "character" && stylePackOf(style.pack)?.proportion === "bigHead";
+  const bigHead = brief.kind === "character" && (brief.proportion === undefined ? stylePackOf(style.pack)?.proportion : brief.proportion) === "bigHead";
   const canvas = side
-    ? SIDE_CANVAS
+    ? bigHead ? `Canvas: viewBox="0 0 400 800", the same adult in profile facing right, with a head 40–45% of height and a compact body. Feet at y≈750. Use the following pivots and the same nesting and draw order as the front drawing:\n${pivotList(BIG_HEAD_RIG_SIDE.pivots)}\nKeep arms and legs as continuous tapered fills with rounded overlapping joints, hands with a distinct thumb.` : SIDE_CANVAS
     : brief.kind === "character"
       ? bigHead ? `Canvas: viewBox="0 0 400 800", adult character standing front-on, feet at y≈750, centred on x=200. The head occupies about 40–45% of standing height; the body is compact but reads as an adult.
 Use these exact group ids and rest-pose pivots:

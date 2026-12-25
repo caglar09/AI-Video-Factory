@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@testing-library/react";
-import { FURNITURE, RIG, RIG_SIDE, textureLayer, TimelineVisual, VectorAnimType, VectorAsset, VectorLayer, VectorShot, type LineStyle, type Texture } from "@ys/core";
+import { BIG_HEAD_RIG, FURNITURE, RIG, RIG_SIDE, textureLayer, TimelineVisual, VectorAnimType, VectorAsset, VectorLayer, VectorShot, type LineStyle, type Texture } from "@ys/core";
 import { random } from "remotion";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { visualVector } from "../src/entrance.ts";
@@ -763,6 +763,29 @@ describe("vektör sahne: karakter iskeleti", () => {
       expect(fitFace({ chin: [200, 250], head: bad }).head).toEqual(box);
     // Çene makul değilse baş da varsayılan.
     expect(fitFace({ chin: [200, 400], head: measured }).head).toEqual(box);
+  });
+
+  it("büyük başlı yüz kendi ölçülerini ve el uzunluğunu kullanır, eski iskelet sonucu değişmez", () => {
+    const head = { x: 45, y: 20, w: 310, h: 310 };
+    const mouth = { x: 180, y: 270, w: 40, h: 12 };
+    const face = { head, mouth, mouthFrame: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number], chin: [200, 320] as [number, number], hands: { l: 540, r: 540 } };
+    expect(fitFace(face)).toEqual(fitFace(face, RIG));
+    expect(fitFace(face, BIG_HEAD_RIG)).toMatchObject({ head, chin: [200, 320], fingers: { l: 18, r: 18 }, mouth: { box: mouth } });
+    expect(fitFace({}, BIG_HEAD_RIG).chin).toEqual([200, 320]);
+  });
+
+  it("poz hesapları yalnız metadata'da seçilen büyük baş iskeletini taşır", () => {
+    const frame = (hero: VectorAsset, type: "point" | "typing" | "think" | "clap") => {
+      const spec = VectorShot.parse({ layers: [{ asset: "hero", x: 960, depth: 0, anims: [{ type, start: 0, end: 1 }] }] });
+      const model = shotModel(spec, { ...ASSETS, hero }, "outline", 1920, 1080, false, 5);
+      return shotFrame(model, { shotId: "s1", frame: 75, fps: 30, durationInFrames: 150, width: 1920, height: 1080, insets: false, overlay: false }).motions.get(0)!;
+    };
+    for (const type of ["point", "typing", "think", "clap"] as const) {
+      const old = frame(ASSETS.hero, type);
+      expect(frame({ ...ASSETS.hero, meta: {} }, type)).toEqual(old);
+      expect(old.rig).toBeUndefined();
+      expect(frame({ ...ASSETS.hero, meta: { proportion: "bigHead" } }, type).rig).toEqual(BIG_HEAD_RIG);
+    }
   });
 
   it("düşünme duruşu çekim başına seçilir: çene, başını kaşıma, kollar kavuşuk; elde nesneyle kollar kavuşmaz", () => {

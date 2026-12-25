@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BIG_HEAD_RIG, LineStyle, RIG, rigFor, VectorAssetMeta } from "../src/vector.ts";
+import { BIG_HEAD_RIG, BIG_HEAD_RIG_SIDE, LineStyle, RIG, RIG_SIDE, rigArm, rigFor, VectorAssetMeta } from "../src/vector.ts";
 import { STYLE_GROUPS, STYLE_PACK_IDS, STYLE_PACKS, styleFromPack, stylePackOf } from "../src/styles.ts";
 import { Texture, textureLayer } from "../src/texture.ts";
 
@@ -7,6 +7,11 @@ describe("stil paketleri", () => {
   it("saklanmayan oran eski iskeleti, büyük baş ise kendi eklemlerini seçer", () => {
     expect(rigFor({ meta: VectorAssetMeta.parse({}) })).toBe(RIG);
     expect(rigFor({ meta: VectorAssetMeta.parse({ proportion: "bigHead" }) })).toBe(BIG_HEAD_RIG);
+    expect(rigFor({ meta: {} }, true)).toBe(RIG_SIDE);
+    expect(rigFor({ meta: { proportion: "bigHead" } }, true)).toBe(BIG_HEAD_RIG_SIDE);
+    expect(rigFor({ meta: { proportion: "bigHead", figure: {} } })).toBe(RIG);
+    expect(rigArm(RIG)).toEqual({ upper: 100, reach: 112 });
+    expect(rigArm(BIG_HEAD_RIG)).toEqual({ upper: 70, reach: 87 });
     expect(VectorAssetMeta.safeParse({ proportion: "unknown" }).success).toBe(false);
   });
   it("has at least 76 packs with unique names and IDs, valid colours and known line styles", () => {

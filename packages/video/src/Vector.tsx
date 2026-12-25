@@ -16,6 +16,9 @@ import {
   resolveLayout,
   RIG,
   RIG_SIDE,
+  rigFor,
+  rigArm,
+  type Rig,
   sideAssetId,
   sanitizeSvg,
   uniqueCharacters,
@@ -290,6 +293,7 @@ interface Attention {
   facing?: number;
   /** Yanındaki kişiyle arasındaki orta çizgi (iskelet x): işaret eden ve anlatan el onu geçmez (SPACE); uzatmada yok. */
   space?: number;
+  rig?: Rig;
 }
 
 /**
@@ -322,8 +326,9 @@ const deskShift = (a: Attention) => (a.workY === undefined ? 0 : Math.max(-DESK_
  * yukarı dikiliyor, parmakları aşağı bakan el bilekte ~150° katlanıyordu (anatomi sınırı 80°). Masa alçaksa ön kol
  * daha az öne uzanır (görünen boyu 1'e doğru): el masaya yetişir.
  */
-function deskArm(side: "l" | "r", target: readonly [number, number], lift: number, fore: number): { arm: number; forearm: number; scale: number; fore: number } {
-  const shoulder = RIG.pivots[`arm-${side}`];
+function deskArm(side: "l" | "r", target: readonly [number, number], lift: number, fore: number, rig: Rig = RIG): { arm: number; forearm: number; scale: number; fore: number } {
+  const ARM = rigArm(rig);
+  const shoulder = rig.pivots[`arm-${side}`];
   const at: [number, number] = [target[0], target[1] + lift];
   if (lift >= 0) {
     const f = fore + ((1 - fore) * lift) / DESK_WORK.shift;
@@ -386,11 +391,13 @@ const FINGERS = { rest: 22, min: 8, max: 60 } as const;
 const MOUTH_FIT = { width: 0.6, height: 0.4, maxW: 110, maxH: 70 } as const;
 
 /** Ölçülen yüzden jest yüzü: çene makul bölgede değilse ya da yoksa varsayılan; çene hattı yüz genişliğinin ~%28'i. */
-export function fitFace(face: Face): FaceFit {
-  const [x, y] = face.chin ?? CHIN;
-  const inside = x >= CHIN_ZONE.x[0] && x <= CHIN_ZONE.x[1] && y >= CHIN_ZONE.y[0] && y <= CHIN_ZONE.y[1];
-  const jaw = Math.min(42, Math.max(26, (face.head?.w ?? 120) * 0.28));
-  const chin: [number, number] = inside ? [x, y] : CHIN;
+export function fitFace(face: Face, rig: Rig = RIG): FaceFit {
+  const big = rig !== RIG;
+  const fallback: [number, number] = big ? [200, 320] : CHIN;
+  const [x, y] = face.chin ?? fallback;
+  const inside = big ? x >= 80 && x <= 320 && y >= 230 && y <= 370 : x >= CHIN_ZONE.x[0] && x <= CHIN_ZONE.x[1] && y >= CHIN_ZONE.y[0] && y <= CHIN_ZONE.y[1];
+  const jaw = Math.min(big ? 75 : 42, Math.max(26, (face.head?.w ?? 120) * 0.28));
+  const chin: [number, number] = inside ? [x, y] : fallback;
   const m = face.mouth;
   const head = face.head;
   const cx = m && m.x + m.w / 2;
@@ -403,11 +410,12 @@ export function fitFace(face: Face): FaceFit {
       : m.w <= MOUTH_FIT.maxW && m.h <= MOUTH_FIT.maxH);
   const mouth = fits ? { box: m, frame: face.mouthFrame!, ink: face.mouthInk ?? "#2b1d1d", drop: Math.max(6, chin[1] - lipLine(m!) - 3) } : undefined;
   const lips = inside && m && m.y + m.h < y ? m.y + m.h : undefined;
-  const elbowY = RIG.pivots["forearm-r"][1];
+  const elbowY = rig.pivots["forearm-r"][1];
+  const ARM = rigArm(rig);
   const finger = (low: number | undefined) => (low === undefined ? FINGERS.rest : Math.min(FINGERS.max, Math.max(FINGERS.min, low - elbowY - ARM.reach)));
   // Baş makul çeneyi yatayda kapsamalı ve onun üstünde başlamalı.
   const box =
-    inside && head && head.w >= HEAD_FIT.min && head.h >= HEAD_FIT.min && head.w <= HEAD_FIT.maxW && head.h <= HEAD_FIT.maxH && head.x < x && head.x + head.w > x && head.y < y ? head : HEAD_BOX;
+    inside && head && head.w >= HEAD_FIT.min && head.h >= HEAD_FIT.min && head.w <= (big ? 380 : HEAD_FIT.maxW) && head.h <= (big ? 380 : HEAD_FIT.maxH) && head.x < x && head.x + head.w > x && head.y < y ? head : big ? { x: 50, y: 20, w: 300, h: 315 } : HEAD_BOX;
   return { chin, jaw, ...(mouth ? { mouth } : {}), ...(lips !== undefined ? { lips } : {}), fingers: { l: finger(face.hands?.l), r: finger(face.hands?.r) }, head: box };
 }
 
@@ -418,7 +426,7 @@ const NO_FACE: FaceFit = fitFace({});
 const faces = new WeakMap<VectorAsset, FaceFit>();
 export function faceFor(asset: VectorAsset): FaceFit {
   let f = faces.get(asset);
-  if (!f) faces.set(asset, (f = asset.meta.figure ? NO_FACE : fitFace(faceOf(asset.svg))));
+  if (!f) faces.set(asset, (f = asset.meta.figure ? NO_FACE : fitFace(faceOf(asset.svg, rigFor(asset)), rigFor(asset))));
   return f;
 }
 
@@ -632,6 +640,9 @@ function rigPose(
   /** Yan görünüş çizimi yürüyor (RIG_SIDE). */
   side = false,
 ): Partial<Record<PosePart, PartPose>> {
+  const RIG = attention.rig ?? rigFor({});
+  const ARM = rigArm(RIG);
+  const targetY = (y: number) => attention.rig ? RIG.pivots["arm-r"][1] + (y - 300) * ARM.upper / 100 : y;
   const pose: Partial<Record<PosePart, PartPose>> = {};
   const part = (k: PosePart) => (pose[k] ??= { rotate: 0, sx: 1, sy: 1, tx: 0, ty: 0 });
   const r = (k: string) => random(`${seed}-${k}`);
@@ -806,7 +817,7 @@ function rigPose(
   } else if (rest === "clasped") {
     // Eller karnın önünde kavuşur (IK: iki el de göbeğin önüne, birbirine değecek kadar yakın).
     for (const hand of ["l", "r"] as const) {
-      const ik = reach(RIG.pivots[`arm-${hand}`], [RIG.width / 2 + (hand === "r" ? 6 : -6), REST.clasp], ARM.upper, ARM.reach);
+      const ik = reach(RIG.pivots[`arm-${hand}`], [RIG.width / 2 + (hand === "r" ? 6 : -6), targetY(REST.clasp)], ARM.upper, ARM.reach);
       part(`arm-${hand}`).rotate = ik.arm;
       part(`forearm-${hand}`).rotate = ik.forearm;
       part(`hand-${hand}`).rotate = 0;
@@ -1006,7 +1017,7 @@ function rigPose(
           // Yumruk sekmenin tepesinde en yukarıda; sağ el biraz geriden.
           const u = Math.abs(Math.sin(phase - i * CHEER.lag));
           const x = CHEER.pump[0] + (CHEER.high[0] - CHEER.pump[0]) * u;
-          const y = CHEER.pump[1] + (CHEER.high[1] - CHEER.pump[1]) * u;
+          const y = targetY(CHEER.pump[1] + (CHEER.high[1] - CHEER.pump[1]) * u);
           const k = reach(RIG.pivots[`arm-${s}`], [s === "l" ? x : RIG.width - x, y], ARM.upper, ARM.reach, s === "l" ? -1 : 1);
           mix(`arm-${s}`, "rotate", k.arm);
           mix(`forearm-${s}`, "rotate", k.forearm);
@@ -1078,7 +1089,7 @@ function rigPose(
         (["l", "r"] as const).forEach((s, i) => {
           const out = s === "l" ? -1 : 1;
           const x = DESK_WORK.key[0] + Math.sin(t * (1.3 + 0.4 * i) + i * 2) * DESK_WORK.drift;
-          const k = deskArm(s, [s === "l" ? x : RIG.width - x, DESK_WORK.key[1] + DESK_WORK.dip * taps[i]!], lift, DESK_WORK.fore);
+          const k = deskArm(s, [s === "l" ? x : RIG.width - x, DESK_WORK.key[1] + DESK_WORK.dip * taps[i]!], lift, DESK_WORK.fore, RIG);
           mix(`arm-${s}`, "rotate", k.arm);
           mix(`arm-${s}`, "sy", k.scale);
           mix(`forearm-${s}`, "rotate", k.forearm);
@@ -1115,14 +1126,14 @@ function rigPose(
           mix("torso", "rotate", 3 * toward);
           break;
         }
-        const pr = deskArm("r", [DESK_WORK.pen[0] + DESK_WORK.line * along, DESK_WORK.pen[1] + Math.sin(t * 17) * 1.5 * pen], lift, FORESHORTEN);
+        const pr = deskArm("r", [DESK_WORK.pen[0] + DESK_WORK.line * along, DESK_WORK.pen[1] + Math.sin(t * 17) * 1.5 * pen], lift, FORESHORTEN, RIG);
         mix("arm-r", "rotate", pr.arm);
         mix("arm-r", "sy", pr.scale);
         mix("forearm-r", "rotate", pr.forearm);
         mix("forearm-r", "sy", pr.fore);
         // Kalem ucu kâğıda: parmaklar aşağı-içe; harf kıvrımları bilekte.
         mix("hand-r", "rotate", 15 + Math.sin(t * 23) * 6 * pen - pr.arm - pr.forearm);
-        const hl = deskArm("l", DESK_WORK.hold, lift, FORESHORTEN);
+        const hl = deskArm("l", DESK_WORK.hold, lift, FORESHORTEN, RIG);
         mix("arm-l", "rotate", hl.arm);
         mix("arm-l", "sy", hl.scale);
         mix("forearm-l", "rotate", hl.forearm);
@@ -1163,7 +1174,7 @@ function rigPose(
         const open = 1 - clapClosed(t);
         (["l", "r"] as const).forEach((s) => {
           const x = CLAP.meet[0] - CLAP.open * open;
-          const k = reach(RIG.pivots[`arm-${s}`], [s === "l" ? x : RIG.width - x, CLAP.meet[1] - CLAP.lift * open], ARM.upper, ARM.reach * CLAP.fore);
+          const k = reach(RIG.pivots[`arm-${s}`], [s === "l" ? x : RIG.width - x, targetY(CLAP.meet[1] - CLAP.lift * open)], ARM.upper, ARM.reach * CLAP.fore);
           mix(`arm-${s}`, "rotate", k.arm);
           mix(`forearm-${s}`, "rotate", k.forearm);
           mix(`forearm-${s}`, "sy", CLAP.fore);
@@ -1279,7 +1290,9 @@ export const SPACE = { gap: 12, min: 0.45 } as const;
 export function keepInSpace(side: "l" | "r", arm: number, forearm: number, attention: Attention): { arm: number; forearm: number } {
   const bound = attention.space;
   if (bound === undefined) return { arm, forearm };
-  const [sx] = RIG.pivots[`arm-${side}`];
+  const rig = attention.rig ?? RIG;
+  const ARM = rigArm(rig);
+  const [sx] = rig.pivots[`arm-${side}`];
   const dir = bound >= sx ? 1 : -1;
   const limit = bound - dir * SPACE.gap;
   const tip = (k: number) => sx + rot([0, ARM.upper], arm * k)[0] + rot([0, ARM.reach + (attention.face ?? NO_FACE).fingers[side]], (arm + forearm) * k)[0];
@@ -1416,7 +1429,11 @@ const CROSSED: [PosePart, keyof PartPose, number][] = [
 /** Kısalan uyluk kadar karakter aşağı iner ki ayaklar yerde kalsın (iskelet pikseli). */
 const SIT_DROP = (RIG.pivots["shin-l"][1] - RIG.pivots["leg-l"][1]) * (1 - SIT_THIGH);
 /** Oturan kişi render'da bu kadar aşağı iner (tuval pikseli). */
-const sitDrop = (pl: PlacedLayer) => (pl.sitting ? SIT_DROP * (pl.height / RIG.height) : 0);
+const sitDrop = (pl: PlacedLayer) => {
+  const rig = rigFor({ meta: { proportion: pl.proportion } });
+  const drop = pl.proportion ? (rig.pivots["shin-l"][1] - rig.pivots["leg-l"][1]) * (1 - SIT_THIGH) : SIT_DROP;
+  return pl.sitting ? drop * (pl.height / rig.height) : 0;
+};
 
 const rot = ([x, y]: readonly [number, number], deg: number): [number, number] => {
   const r = (deg * Math.PI) / 180;
@@ -1441,6 +1458,7 @@ export interface Focus {
   board?: readonly [number, number];
   /** Aynı derinlikte en yakın kişiyle arasındaki orta çizgi (tuval x): eller onu geçmez (SPACE). */
   space?: number;
+  rig?: Rig;
 }
 
 /**
@@ -1611,8 +1629,8 @@ const PORTRAIT = { headroom: 0.07, waist: 0.44, shoulders: 0.35, width: 0.8, gai
  * öğeler de kadrajda kalır. Yaklaşma kazancı küçükse (iki kişi uzak, büyük pano) yönetmenin kadrajı kalır.
  */
 function portrait(cam: VectorShot["camera"], z: number, people: PlacedLayer[], extra: PlacedLayer[]): { cam: VectorShot["camera"]; centre: boolean } | undefined {
-  const top = Math.min(...people.map((pl) => pl.y + sitDrop(pl) - pl.height * (1 - HEAD_TOP)), ...extra.map((pl) => pl.y - pl.height));
-  const bottom = Math.max(...people.map((pl) => pl.y + sitDrop(pl) - pl.height * PORTRAIT.waist), ...extra.map((pl) => pl.y));
+  const top = Math.min(...people.map((pl) => pl.y + sitDrop(pl) - pl.height * (1 - (pl.proportion ? 0.025 : HEAD_TOP))), ...extra.map((pl) => pl.y - pl.height));
+  const bottom = Math.max(...people.map((pl) => pl.y + sitDrop(pl) - pl.height * (pl.proportion ? 0.31 : PORTRAIT.waist)), ...extra.map((pl) => pl.y));
   const left = Math.min(...people.map((pl) => pl.x - pl.width * PORTRAIT.shoulders), ...extra.map((pl) => pl.x - pl.width / 2));
   const right = Math.max(...people.map((pl) => pl.x + pl.width * PORTRAIT.shoulders), ...extra.map((pl) => pl.x + pl.width / 2));
   const zoom = Math.min(CLOSE_UP.maxZoom, (H * (1 - PORTRAIT.headroom)) / (bottom - top), (PORTRAIT.width * W) / (right - left));
@@ -1763,8 +1781,8 @@ export function keyCamera(cam: VectorShot["camera"], centre: boolean, key: Place
   const heads = people
     .map((h) => {
       // Çizilen başın tepesi kutunun tepesinin HEAD_TOP altında (portrait ile aynı).
-      const t = h.y + sitDrop(h) - h.height * (1 - HEAD_TOP);
-      return { l: h.x - h.width * 0.25, r: h.x + h.width * 0.25, t, b: t + h.height * KEY.head };
+      const t = h.y + sitDrop(h) - h.height * (1 - (h.proportion ? 0.025 : HEAD_TOP));
+      return { l: h.x - h.width * (h.proportion ? 0.45 : 0.25), r: h.x + h.width * (h.proportion ? 0.45 : 0.25), t, b: t + h.height * (h.proportion ? 0.42 : KEY.head) };
     })
     .filter((b) => {
       const [cx, cy] = [(b.l + b.r) / 2, (b.t + b.b) / 2];
@@ -1801,7 +1819,7 @@ export function keyCamera(cam: VectorShot["camera"], centre: boolean, key: Place
   const standing = people.filter((pl) => !pl.sitting);
   for (let k = zoom; k <= Math.min(CLOSE_UP.maxZoom, zoom * KEY.tighten); k *= KEY.step) {
     const c = frame(k);
-    if (shows(c) && jointSafe(c, true, standing, [], HEAD_TOP) === c) return { cam: c, centre: true };
+    if (shows(c) && jointSafe(c, true, standing, [], (pl) => pl.proportion ? 0.025 : HEAD_TOP) === c) return { cam: c, centre: true };
   }
   return { cam: frame(zoom), centre: true };
 }
@@ -2027,6 +2045,7 @@ export interface Motion {
   side?: VectorAsset;
   /** Yandan yürüyor: iskelet RIG_SIDE'a göre pozlanır (SVG yan çizimi ya da yana dönmüş 3D figür). */
   profile?: boolean;
+  rig?: Rig;
   /** 3D figürün yana dönüşü (−1…1, 90°'nin kesri; artı: katmanın kendi sağına). */
   turn?: number;
   /** Çizim aynalı mı: yan görünüşte gidiş yönünden gelir (çizim sağa bakar). */
@@ -2095,16 +2114,19 @@ function motionOf(
   let turn: number | undefined;
   const mirror = layer.flip ? -1 : 1;
   const figure = asset.meta.figure;
+  const rig = rigFor(asset);
+  const alternate = rig !== RIG;
   if ((sideAsset || figure) && !placed.sitting && gait.amount > 0.2) {
     if (gait.amount >= 0.5) {
       const flip = gait.dir ? gait.dir < 0 : layer.flip;
-      const { pose, strains } = anatomical(rigPose(anims, p, t, prefix, false, layer.expression, gait, flip, focus.holding ? { holding: true } : {}, dur, true), true);
+      const { pose, strains } = anatomical(rigPose(anims, p, t, prefix, false, layer.expression, gait, flip, { ...(focus.holding ? { holding: true } : {}), ...(alternate ? { rig: rigFor(asset, true) } : {}) }, dur, true), true);
       return {
         tr,
         flip,
         squash: figure ? 1 : 0.6 + 0.4 * Math.min(1, (gait.amount - 0.5) / 0.3),
         side: sideAsset,
         profile: true,
+        ...(alternate ? { rig: rigFor(asset, true) } : {}),
         turn: figure && 1,
         pose,
         ...(strains.length ? { strains } : {}),
@@ -2117,7 +2139,7 @@ function motionOf(
   // Ayakta dururken ağırlık aktarma: tüm gövde ayak hizasından hafifçe salınır (yürürken adım bunun yerini alır).
   // Aynalanan karakterde salınım da aynalanır (iskelet pozu gibi).
   if (!placed.sitting) tr.rotate += Math.sin(t * 0.7 + random(prefix) * 6) * 0.9 * (1 - gait.amount) * mirror;
-  else tr.y += SIT_DROP * (placed.height / RIG.height);
+  else tr.y += sitDrop(placed);
   // Tuval noktası → iskelet tuvali (katmanın o anki kayması dahil, aynalama geri alınır).
   const k = placed.height / RIG.height;
   const toRigX = (x: number) => {
@@ -2126,6 +2148,7 @@ function motionOf(
   };
   const face = faceFor(asset);
   const attention: Attention = {
+    ...(alternate ? { rig } : {}),
     aim: focus.aim ? [toRigX(focus.aim[0]), (focus.aim[1] - tr.y - (placed.y - placed.height)) / k] : undefined,
     ...(focus.aimEdge === undefined ? {} : { edge: toRigX(focus.aimEdge) }),
     ...(focus.aimSpan ? { span: focus.aimSpan.map((y) => (y - tr.y - (placed.y - placed.height)) / k) as [number, number] } : {}),
@@ -2177,7 +2200,7 @@ function motionOf(
   // Çeneyi tutan kol (sağ; sağ el nesne tutuyorsa sol) çekim boyunca başın önünde çizilir: kol yandayken başla
   // örtüşmez. Başını kaşıyan el başın arkasında kalır (saçın içinde), kavuşuk kollar başa değmez.
   const front = anims.some((a) => a.type === "think") && thinkPoseOf(prefix, focus.holding) === "chin" ? (focus.holding ? "arm-l" : "arm-r") : undefined;
-  return { tr, flip: layer.flip, squash, turn, pose, ...(speak ? { speak } : {}), ...(front ? { front } : {}), ...(strains.length ? { strains } : {}) };
+  return { tr, flip: layer.flip, squash, turn, pose, ...(alternate ? { rig } : {}), ...(speak ? { speak } : {}), ...(front ? { front } : {}), ...(strains.length ? { strains } : {}) };
 }
 
 /**
@@ -2194,7 +2217,7 @@ export function heldFraming(placed: PlacedLayer[], layers: VectorLayer[]): Place
     if (!holder) return pl;
     const layer = layers[holder.index]!;
     const arm = (rotate: number): PartPose => ({ rotate, sx: 1, sy: 1, tx: 0, ty: 0 });
-    const m: Motion = { tr: { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 }, pose: { "arm-r": arm(-HOLD_POSE.arm), "forearm-r": arm(-HOLD_POSE.forearm) }, flip: layer.flip, squash: 1 };
+    const m: Motion = { ...(holder.proportion ? { rig: rigFor({ meta: { proportion: holder.proportion } }) } : {}), tr: { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 }, pose: { "arm-r": arm(-HOLD_POSE.arm), "forearm-r": arm(-HOLD_POSE.forearm) }, flip: layer.flip, squash: 1 };
     const [hx, hy] = handPoint(holder, layer, m);
     return { ...pl, x: hx, y: hy + pl.height * 0.45 };
   });
@@ -2276,10 +2299,11 @@ export function handPoint(placed: PlacedLayer, layer: VectorLayer, m: Motion, si
   // Kısalan üst kolda dirsek omza yakın (ön kol kendi boyunda kalır).
   /* v8 ignore next */
   const us = m.pose?.[`arm-${side}`]?.sy ?? 1;
-  const [sx, sy] = (m.profile ? RIG_SIDE : RIG).pivots[`arm-${side}`];
-  const [ex, ey] = (m.profile ? RIG_SIDE : RIG).pivots[`forearm-${side}`];
+  const rig = m.rig ?? (m.profile ? RIG_SIDE : RIG);
+  const [sx, sy] = rig.pivots[`arm-${side}`];
+  const [ex, ey] = rig.pivots[`forearm-${side}`];
   const elbow = rot([ex - sx, (ey - sy) * us], a);
-  const hand = rot([0, ARM.reach * fs], a + f);
+  const hand = rot([0, rigArm(rig).reach * fs], a + f);
   return rigToCanvas(placed, layer, m, [sx + elbow[0] + hand[0], sy + elbow[1] + hand[1]]);
 }
 
@@ -2293,7 +2317,7 @@ export function rigToCanvas(placed: PlacedLayer, layer: VectorLayer, m: Motion, 
   // Üst gövde eğildiyse nokta da onunla gider (CSS: kalçadan çevir, ölçekle, kaydır).
   const tp = m.pose?.torso;
   if (tp) {
-    const [hx, hy] = (m.profile ? RIG_SIDE : RIG).pivots.body;
+    const [hx, hy] = (m.rig ?? (m.profile ? RIG_SIDE : RIG)).pivots.body;
     const [qx, qy] = rot([(rx - hx) * tp.sx, (ry - hy) * tp.sy], tp.rotate);
     rx = hx + tp.tx + qx;
     ry = hy + tp.ty + qy;
@@ -2421,7 +2445,7 @@ export function layerMarkup({
   const rigCss = pose
     ? Object.entries(pose)
         .map(([k, v]) => {
-          const pivots = (motion.side ? RIG_SIDE : RIG).pivots;
+          const pivots = (motion.rig ?? (motion.side ? RIG_SIDE : RIG)).pivots;
           // Kaş kendi ortasında döner; ayrılamayan çizimde kaşın tek parçası yok (kural yazılmaz).
           const brow = k.startsWith("brow-") ? split?.centres[k as BrowPart] : undefined;
           if (k.startsWith("brow-") && !brow) return "";
@@ -3571,8 +3595,10 @@ function headsOf({ spec, safe, placed }: ShotModel, motions: Map<number, Motion>
     .filter((pl) => safe[spec.layers[pl.index]!.asset]!.kind === "character")
     .map((pl) => {
       const tr = motions.get(pl.index)!.tr;
-      const name = safe[spec.layers[pl.index]!.asset]!.meta.check?.name ?? "";
-      return { at: [pl.x + tr.x, pl.y + tr.y - pl.height * tr.scale * (1 - HEAD_TOP)] as const, foot: [pl.x + tr.x, pl.y + tr.y] as const, name };
+      const asset = safe[spec.layers[pl.index]!.asset]!;
+      const name = asset.meta.check?.name ?? "";
+      const top = pl.proportion ? Math.min(HEAD_TOP, faceFor(asset).head.y / RIG.height) : HEAD_TOP;
+      return { at: [pl.x + tr.x, pl.y + tr.y - pl.height * tr.scale * (1 - top)] as const, foot: [pl.x + tr.x, pl.y + tr.y] as const, name };
     });
 }
 
@@ -4161,7 +4187,7 @@ export function worldFrame(
     .filter((pl) => safe[spec.layers[pl.index]!.asset]!.kind === "character")
     .map((pl) => {
       const b = boxes.get(pl.index)!;
-      const at: [number, number] = [b.x, b.y - b.height * (1 - HEAD_TOP)];
+      const at: [number, number] = [b.x, b.y - b.height * (1 - (pl.proportion ? 0.025 : HEAD_TOP))];
       const [dx, dy] = shiftOf(setup.cam, view, at[0], at[1], setup.layers.get(pl.index)!.d);
       return { screen: toScreen(crop, at[0], at[1]), dx: dx * crop.scale, dy: dy * crop.scale };
     });
