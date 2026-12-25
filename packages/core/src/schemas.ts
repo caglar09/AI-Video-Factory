@@ -103,6 +103,8 @@ export const WordTiming = z.object({
   endMs: z.number().int().nonnegative(),
   /** Seslendirmedeki okunuşu yazılışından farklıysa ("C++" → "si pılas pılas"): ağız şekilleri ve vurgu bunu izler. */
   say: z.string().optional(),
+  /** Sahnenin (footage'da vuruşun) ilk kelimesi: altyazı sayfası ve SRT satırı burada her zaman biter. */
+  sceneStart: z.boolean().optional(),
 });
 export type WordTiming = z.infer<typeof WordTiming>;
 

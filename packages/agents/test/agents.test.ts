@@ -182,6 +182,15 @@ describe("yönetmen", () => {
     expect(a.options.tools).toEqual([]);
   });
 
+  it("görsel niyeti boş gelen sahne üç istemde de anlatımdan planlanır diye yazılır", async () => {
+    const blank = { ...script, scenes: script.scenes.map((s) => ({ ...s, visualIntent: "" })) };
+    const note = "Visual intent: none (the narration was changed after this was planned: plan from the narration alone)\n";
+    expect((await capture((d) => castingDirector(blank, style, d))).prompt).toContain(note);
+    expect((await capture((d) => director(blank, style, { s1: 1 }, { aiClipRatio: 0.25 }, d))).prompt).toContain(note);
+    const vector = await capture((d) => vectorDirector({ scene: blank.scenes[0]!, durationSec: 1, cast, props: {}, lang: "tr" }, style, d));
+    expect(vector.prompt).toContain(note);
+  });
+
   it("yapımcının eklediği üyeler yalnız kendi sahnesinin bloğuna zorunlu yazılır", async () => {
     const { prompt } = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, required: [{ id: "u1", name: "Nadia", sceneId: "s2" }] }, d));
     expect(prompt).toContain('at least one shot of this scene must show each of them: u1 ("Nadia")');

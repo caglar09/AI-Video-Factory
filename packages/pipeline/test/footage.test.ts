@@ -265,6 +265,8 @@ describe("footageTimeline", () => {
       ["dünya", 700],
       ["Selam", 3500],
     ]);
+    // İkinci vuruşun ilk kelimesi korunan konuşmadan gelir.
+    expect(t.captions.map((w) => w.sceneStart)).toEqual([true, undefined, true]);
     expect(t.speech).toEqual(t.captions);
     expect(t.overlays).toEqual([{ text: "Kanca", style: "hook", fromFrame: 0, durationInFrames: 90, position: "top", anim: "kinetic" }]);
   });

@@ -1,4 +1,5 @@
 import { CAST_ADD_KINDS, CAST_DESCRIPTION_MAX, CAST_NAME_MAX, isCastProp, LocalizedError, msg, presentAdded, scenesNaming, VectorAssetMeta, type CastAddKind } from "@ys/core";
+import { briefedScript } from "./narration-intent.ts";
 import { getJson, type AssetStore } from "@ys/storage";
 import { invalidateFrom, rejectAsset, reuseCharacter } from "./actions.ts";
 import { libraryIdOf } from "./library.ts";
@@ -106,7 +107,7 @@ const text = (raw: unknown, max: number): string => {
 };
 
 /** Adın geçtiği ilk sahne; hiç geçmiyorsa ilk sahne. Yönetmene o sahnede gösterilmesi zorunlu diye söylenir. */
-const requiredScene = (state: EpisodeState, name: string) => scenesNaming(state.script!.scenes, name)[0] ?? state.script!.scenes[0]!.id;
+const requiredScene = (state: EpisodeState, name: string) => scenesNaming(briefedScript(state).scenes, name)[0] ?? state.script!.scenes[0]!.id;
 
 /**
  * Kadro listesine (ve yapımcının eklediklerine) yazar. Kişi ve eşya her sahnede kullanılabilir, yer yalnız adının geçtiği
@@ -117,7 +118,7 @@ export function placeAdded(state: EpisodeState, entry: AddedCast): void {
   const all = state.script!.scenes.map((s) => s.id);
   const reference = entry.key ? { reuse: libraryIdOf(entry.key) } : {};
   if (entry.kind === "place") {
-    const named = scenesNaming(state.script!.scenes, entry.name);
+    const named = scenesNaming(briefedScript(state).scenes, entry.name);
     cast.locations.push({ id: entry.id, name: entry.name, visualDescription: entry.description, scenes: named.length ? named : [entry.sceneId] });
   } else if (entry.kind === "thing" && vectorMode(state)) {
     (state.vectorProps ??= {})[entry.id] ??= { description: entry.description, kind: "prop", name: entry.name };

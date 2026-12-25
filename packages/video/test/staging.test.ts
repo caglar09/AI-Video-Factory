@@ -11,9 +11,16 @@ const ASSETS = {
   book: asset("book", "prop", { realHeight: 0.25 }),
   plate: asset("plate", "prop", { realHeight: 0.3 }),
   car: asset("car", "prop", { realHeight: 1.4 }),
+  wagon: asset("wagon", "prop", { realHeight: 1.4, grounded: true }),
   engine: asset("engine", "prop", { realHeight: 0.5, surface: 0.9, grounded: true }),
   thing: asset("thing", "prop"),
   desk: asset("desk", "prop", { realHeight: 0.75, surface: 1, grounded: true }, 1000, 500),
+  // Yere basmayan (tasarımcının "elde tutulur" dediği) nesneler.
+  tome: asset("tome", "prop", { realHeight: 0.32, grounded: false }),
+  anvil: asset("anvil", "prop", { realHeight: 1.2, grounded: false }),
+  "p-question-mark": asset("p-question-mark", "prop", { realHeight: 0.6, grounded: false }),
+  map: asset("map", "prop", { realHeight: 0.5, grounded: false, exact: true }),
+  blob: asset("blob", "prop", { grounded: false }),
   // Ayaklı beyaz tahta (adından tanınır).
   "p-whiteboard": asset("p-whiteboard", "prop", { realHeight: 1.8, grounded: true }, 600, 900),
 };
@@ -158,8 +165,56 @@ describe("sahneleme: yerleşimden önce", () => {
   });
 });
 
+describe("sahneleme: havada asılı nesne", () => {
+  const pointer = (extra: unknown[] = []) => ({ asset: "hero", x: 760, depth: 0.3, anims: [{ type: "point", target: 1, start: 0.1, end: 0.6 }, { type: "talk" }, ...extra] });
+
+  it("gösterilen, boşta asılı küçük nesne gösterenin eline verilir; işaret gösterip sunmaya döner (Evliya s3-sh3)", () => {
+    const { spec, problems } = stageBefore(shot([pointer(), { asset: "tome", x: 960, depth: 0.3 }]), ASSETS, 5);
+    expect(spec.layers[1]!.heldBy).toBe(0);
+    expect(types(spec, 0)).toEqual(["show@0.1-0.6", "talk@0-1"]);
+    expect(spec.layers[0]!.anims[0]!.target).toBeUndefined();
+    expect(problems).toEqual([]);
+  });
+
+  it("duvara/havaya konanlar (y), simgeler, haritalar, gösterilmeyenler ve yerde duranlar olduğu gibi kalır", () => {
+    for (const prop of [
+      { asset: "tome", x: 960, y: 400 },
+      { asset: "p-question-mark", x: 960, depth: 0.3 },
+      { asset: "map", x: 960, depth: 0.3 },
+      { asset: "book", x: 960, depth: 0.3 },
+    ]) {
+      const planned = shot([pointer(), prop]);
+      const { spec, problems } = stageBefore(planned, ASSETS, 5);
+      expect(spec.layers).toEqual(planned.layers);
+      expect(problems).toEqual([]);
+    }
+    const unpointed = shot([{ asset: "hero", x: 760, anims: [{ type: "talk" }] }, { asset: "tome", x: 960, depth: 0.3 }]);
+    expect(stageBefore(unpointed, ASSETS, 5).spec.layers).toEqual(unpointed.layers);
+  });
+
+  it("ele verilemeyen (büyük, uzak, el dolu, üstünde bir şey var, gösteren nesne) bildirilir", () => {
+    const cases: unknown[][] = [
+      [pointer(), { asset: "anvil", x: 960, depth: 0.3 }],
+      // Boyu bilinmeyen nesne ele verilmez.
+      [pointer(), { asset: "blob", x: 960, depth: 0.3 }],
+      [pointer(), { asset: "tome", x: 1850, depth: 0.3 }],
+      [pointer(), { asset: "tome", x: 960, depth: 0.3 }, { asset: "plate", x: 0, heldBy: 0 }],
+      [pointer(), { asset: "tome", x: 960, depth: 0.3 }, { asset: "plate", x: 960, on: 1 }],
+      [{ asset: "car", x: 760, anims: [{ type: "point", target: 1 }] }, { asset: "tome", x: 960, depth: 0.3 }],
+    ];
+    for (const layers of cases) {
+      const planned = shot(layers);
+      const { spec, problems } = stageBefore(planned, ASSETS, 5);
+      expect(spec.layers[1]!.heldBy).toBeUndefined();
+      expect(problems).toEqual([
+        { layer: 1, code: "floating_prop", detail: "hangs in mid-air and cannot be taken in hand: put it on furniture or in a character's hand", replan: true },
+      ]);
+    }
+  });
+});
+
 describe("sahneleme: yerleşimden sonra", () => {
-  const after = (s: VectorShot, aims: (i: number) => boolean = () => false) => stageAfter(s, resolveLayout(s, ASSETS), ASSETS, aims);
+  const after = (s: VectorShot, aims: (i: number) => boolean = () => false) => stageAfter(s, resolveLayout(s, ASSETS), ASSETS, aims, 10);
 
   it("gösterecek bir şeyi olmayan işaret anlatmaya döner (hedefi silinir); hedefi olan kalır", () => {
     const { spec, problems } = after(shot([{ asset: "hero", x: 960, anims: [{ type: "point", target: 4, start: 0.2 }, { type: "talk" }] }]));
@@ -237,5 +292,43 @@ describe("sahneleme: boş konuşma balonu", () => {
     expect(problems).toEqual([{ layer: 1, code: "empty_bubble", detail: expect.stringContaining('"say"'), replan: true }]);
     const plain = shot([{ asset: "hero", x: 500 }]);
     expect(dropEmptyBubbles(plain, BUBBLES)).toEqual({ spec: plain, problems: [] });
+  });
+});
+
+describe("birlikte hareket", () => {
+  const ride = (base: Record<string, unknown>, rider: Record<string, unknown> = {}, id = "wagon") => {
+    const spec = shot([{ asset: id, x: 500, ...base }, { asset: "hero", x: 500, on: 0, ...rider }]);
+    const placed = resolveLayout(spec, ASSETS);
+    return { placed, out: stageAfter(spec, placed, ASSETS, () => true, 10).spec };
+  };
+  const anims = (s: VectorShot, i: number) => s.layers[i]!.anims.map((a) => [a.type, a.toX, a.start, a.end]);
+  const move = { type: "move", toX: 1500, start: 0.1, end: 0.9 };
+
+  it("yanındaki kişi nesnenin yolunu yürür; kendi yürüyüşü gider, konuşması kalır", () => {
+    const { placed, out } = ride({ anims: [{ type: "shake", start: 0, end: 0.1 }, move] }, { anims: [{ type: "talk" }, { type: "walk", toX: 100 }] });
+    const x = placed.find((p) => p.index === 1)!.x;
+    const [walk] = out.layers[1]!.anims.filter((a) => a.type === "walk");
+    expect(out.layers[1]!.anims.map((a) => a.type)).toEqual(["talk", "walk"]);
+    expect(walk!.toX! - x).toBeCloseTo(1000);
+    // Nesnenin öteki animasyonu olduğu gibi kalır.
+    expect(out.layers[0]!.anims[0]).toMatchObject({ type: "shake", start: 0, end: 0.1 });
+    expect([walk!.start, walk!.end]).toEqual([0.1, out.layers[0]!.anims[1]!.end]);
+  });
+
+  it("kısa yolda yürüyüş hızına kısalan süre nesneye de yazılır: ayrışmazlar", () => {
+    const { out } = ride({ anims: [{ type: "move", toX: 600, start: 0, end: 1 }] });
+    expect(out.layers[0]!.anims[0]!.end).toBeLessThan(1);
+    expect(out.layers[1]!.anims[0]!.end).toBe(out.layers[0]!.anims[0]!.end);
+  });
+
+  it("oturan kişi adım atmadan taşınır; kayarak giren nesneyle birlikte girer", () => {
+    expect(anims(ride({ anims: [move] }, {}, "engine").out, 1)[0]![0]).toBe("move");
+    expect(ride({ anims: [{ type: "slide_in", from: "left", start: 0, end: 0.2 }] }).out.layers[1]!.anims).toEqual([{ type: "slide_in", from: "left", start: 0, end: 0.2 }]);
+  });
+
+  it("duran nesnenin yanındaki kişi yürüyüp ayrılmaz; oturanın anlatımına dokunulmaz", () => {
+    expect(anims(ride({}, { anims: [{ type: "walk", toX: 1500 }, { type: "nod" }] }).out, 1).map((a) => a[0])).toEqual(["nod"]);
+    const seated = { anims: [{ type: "move", toX: 900 }] };
+    expect(anims(ride({}, seated, "engine").out, 1)[0]![1]).toBe(900);
   });
 });

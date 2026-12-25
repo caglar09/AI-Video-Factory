@@ -493,6 +493,11 @@ export function footageTimeline(t: FootageTimelineInput): Timeline {
   }
   words.push(...sourceWords(t.cuts, t.scans));
   words.sort((a, b) => a.startMs - b.startMs);
+  // Altyazı her vuruşun başında yeni sayfa açar (korunan konuşma da anlatım da).
+  for (const at of Object.values(starts)) {
+    const first = words.find((w) => w.startMs >= at);
+    if (first) first.sceneStart = true;
+  }
   return {
     episodeId: t.episodeId,
     lang: t.lang,

@@ -296,7 +296,7 @@ export function filmTimeline(t: FilmTimelineInput): Timeline {
     if (!v) return;
     const atMs = (spans[i]!.fromFrame / t.fps) * 1000;
     audio.push({ role: "voice", assetUrl: v.key, fromFrame: spans[i]!.fromFrame, durationInFrames: Math.max(1, Math.round((v.durationMs / 1000) * t.fps)), volume: 1 });
-    words.push(...v.words.map((w) => ({ ...w, startMs: Math.round(w.startMs + atMs), endMs: Math.round(w.endMs + atMs) })));
+    words.push(...v.words.map((w, k) => ({ ...w, startMs: Math.round(w.startMs + atMs), endMs: Math.round(w.endMs + atMs), ...(k === 0 ? { sceneStart: true } : {}) })));
   });
   const end = spans.reduce((a, s) => Math.max(a, s.fromFrame + s.frames), 0);
   return {

@@ -121,14 +121,51 @@ export function cutLook(cut: Cut, q: number, dq: number, w: number, h: number): 
   return { style: { maskImage: mask, WebkitMaskImage: mask }, sigmaX: 0 };
 }
 
-/** Altyazı sayfaları: kelimeler 1,4 sn içinde birleşir (TikTok tarzı). */
+/** Bir sayfanın süresi bunu aşınca yeni sayfa açılır (TikTok tarzı). */
+const PAGE_MS = 1400;
+/** Noktası cümle bitirmeyen kelimeler: en çok iki basamaklı sıra sayısı, Roma rakamı, tek harf ve yaygın kısaltmalar. */
+const NOT_END = /^(?:\d{1,2}|[IVXL]+|\p{L}|dr|prof|doç|yrd|mr|mrs|ms|st|jr|sr|vs|vb|hz|sn|av|no)\.$/iu;
+
+function endsSentence(word: string, next: string | undefined): boolean {
+  if (!/[.!?…]["”'’»)\]]*$/.test(word)) return false;
+  // Küçük harfle süren cümle bitmemiştir ("vb. gibi", "19. yüzyılda").
+  return !NOT_END.test(word) && !(next && /^\p{Ll}/u.test(next));
+}
+
+/**
+ * Sayfaların bittiği kelimeler. Cümle sonunda ve sahne başında (noktalaması olmasa da) sayfa biter; o aralık PAGE_MS'i
+ * aşınca bölünür. Aralığın sonunda tek kelimelik sayfa kalmaz: önceki sayfadan bir kelime alır, o kısaysa ona katılır
+ * (25 Ara, Evliya Çelebi: "müjdeledi. Uyanınca" gibi iki sahnenin kelimeleri aynı sayfadaydı).
+ */
+function pageEnds(words: Timeline["captions"]): Set<number> {
+  const ends = new Set<number>();
+  let first = 0;
+  words.forEach((w, i) => {
+    const next = words[i + 1];
+    if (next && !next.sceneStart && !endsSentence(w.text, next.text)) return;
+    const pages = [first];
+    for (let k = first + 1; k <= i; k++) if (words[k - 1]!.endMs - words[pages.at(-1)!]!.startMs > PAGE_MS) pages.push(k);
+    if (pages.length > 1 && pages.at(-1) === i) {
+      if (i - pages.at(-2)! >= 3) pages[pages.length - 1] = i - 1;
+      else pages.pop();
+    }
+    for (const start of pages.slice(1)) ends.add(start - 1);
+    ends.add(i);
+    first = i + 1;
+  });
+  return ends;
+}
+
+/** Altyazı sayfaları (render, render önbelleği ve Stüdyo'nun altyazı kelimeleri aynısını kullanır). */
 export function captionPages(captions: Timeline["captions"]) {
+  const ends = pageEnds(captions);
   const tokens: Caption[] = captions.map((w, i) => ({
     text: i === 0 ? w.text : ` ${w.text}`,
     startMs: w.startMs,
     endMs: w.endMs,
     timestampMs: w.startMs,
     confidence: null,
+    pageBreakAfter: ends.has(i),
   }));
-  return createTikTokStyleCaptions({ captions: tokens, combineTokensWithinMilliseconds: 1400 }).pages;
+  return createTikTokStyleCaptions({ captions: tokens, combineTokensWithinMilliseconds: Infinity }).pages;
 }

@@ -1,3 +1,4 @@
+import { VectorShot } from "@ys/core";
 import { describe, expect, it } from "vitest";
 import type { ShotPlanOut } from "@ys/agents";
 import {
@@ -102,7 +103,7 @@ describe("buildTimeline", () => {
       { shotId: "b", kind: "ai_clip", fromFrame: 45, durationInFrames: 57, assetUrl: "assets/clip/b.mp4", playbackRate: 1, ambience: "none" },
     ]);
     expect(tl.audio).toEqual([{ role: "voice", assetUrl: "assets/voice/s1.mp3", fromFrame: 0, durationInFrames: 90, volume: 1 }]);
-    expect(tl.captions.map((c) => c.text)).toEqual(["merhaba", "dünya"]);
+    expect(tl.captions.map((c) => [c.text, c.sceneStart])).toEqual([["merhaba", true], ["dünya", undefined]]);
     // Stil kitabı yoksa doku yok; paketin dokusu timeline'a geçer, bilinmeyen paket dokusuz.
     expect(tl.texture).toBe("none");
     expect(buildTimeline({ ...state, style: { pack: "chalkboard" } as never }, (k) => k).texture).toBe("chalk");
@@ -116,8 +117,29 @@ describe("buildTimeline", () => {
   });
 });
 
+describe("timeline: yazılar söylendikleri kelimeyi bekler", () => {
+  it("çizgi çekimde sonraki sahnede söylenen yazı yoktur, aynı sahnede sonra söylenen ertelenir", () => {
+    const word = (text: string, startMs: number) => ({ text, startMs, endMs: startMs + 500 });
+    const voice = (words: ReturnType<typeof word>[]) => ({ key: "v.mp3", mimeType: "audio/mpeg", durationMs: 8000, words, estimatedTiming: false, text: "" });
+    const scene = (id: string) => ({ id, beatId: id, narration: "", visualIntent: "", emotion: "", location: "" });
+    const state = {
+      input: { lang: "tr", fps: 30, width: 1920, height: 1080 },
+      script: { scenes: [scene("s1"), scene("s2")] },
+      voice: { s1: voice([word("Rüyada", 0), word("İstanbul", 3000)]), s2: voice([word("şefaat", 0)]) },
+      shots: [{ id: "s1-sh1", sceneId: "s1", startMs: 0, endMs: 8000, camera: "static", vector: VectorShot.parse({ layers: [], texts: [{ text: "İstanbul", x: 1, y: 1, style: "title" }, { text: "Şefaat", x: 1, y: 1, style: "title" }] }) }],
+      keyframes: {},
+    } as unknown as Parameters<typeof buildTimeline>[0];
+    const texts = buildTimeline(state, (k) => k).visuals[0]!.vector!.texts;
+    expect(texts.map((t) => [t.text, t.anims[0]!.type, t.anims[0]!.start])).toEqual([["İstanbul", "fade_in", 3 / 8]]);
+  });
+});
+
 describe("toSrt", () => {
   const w = (text: string, startMs: number, endMs: number) => ({ text, startMs, endMs });
+
+  it("sahne başı, noktalama olmasa da yeni satır açar", () => {
+    expect(toSrt([w("gökyüzü", 0, 300), { ...w("peki", 350, 600), sceneStart: true }]).trimEnd().split("\n\n")).toHaveLength(2);
+  });
 
   it("kelimeleri satıra toplar: cümle sonu, uzun sessizlik, 8 kelime ve 3,5 sn yeni satır açar", () => {
     const words = [

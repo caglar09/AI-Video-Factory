@@ -3,6 +3,7 @@ import { typographyForStyle } from "@ys/core";
 import { carriedObjects, styleCraftOf, LocalizedError, msg, stylePackOf, type Timeline, type VectorAsset, type VectorShot, type WordTiming } from "@ys/core";
 import type { EpisodeState, PlannedShotState, SceneVoice } from "./state.ts";
 import { lineStyleOf } from "./state.ts";
+import { spokenTexts } from "./text-timing.ts";
 
 /** Sahneler arasında bırakılan nefes payı. */
 export const SCENE_GAP_MS = 400;
@@ -128,7 +129,7 @@ export function toSrt(words: WordTiming[]): string {
   for (const w of words) {
     const cue = cues.at(-1);
     const prev = cue?.at(-1);
-    if (cue && prev && cue.length < 8 && w.endMs - cue[0]!.startMs <= 3500 && w.startMs - prev.endMs <= 700 && !/[.!?…]$/.test(prev.text)) cue.push(w);
+    if (cue && prev && cue.length < 8 && w.endMs - cue[0]!.startMs <= 3500 && w.startMs - prev.endMs <= 700 && !w.sceneStart && !/[.!?…]$/.test(prev.text)) cue.push(w);
     else cues.push([w]);
   }
   return cues
@@ -149,6 +150,17 @@ export function buildTimeline(
   const sceneIds = script.scenes.map((s) => s.id);
   const offsets = sceneOffsets(sceneIds, voice);
   const totalMs = shots.reduce((m, s) => Math.max(m, s.endMs), 0);
+
+  const captions = sceneIds.flatMap((id) =>
+    (voice[id]?.words ?? []).map((w, i) => ({
+      text: w.text,
+      startMs: w.startMs + offsets[id]!,
+      endMs: w.endMs + offsets[id]!,
+      ...(i === 0 ? { sceneStart: true } : {}),
+    })),
+  );
+
+  const sceneWords = sceneIds.flatMap((id) => (voice[id]?.words ?? []).map((w) => ({ sceneId: id, text: w.text, startMs: w.startMs + offsets[id]! })));
 
   const visuals: Timeline["visuals"] = shots.flatMap((shot, i): Timeline["visuals"] => {
     const archive = state.archives?.[shot.id];
@@ -179,7 +191,8 @@ export function buildTimeline(
           fromFrame,
           durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame),
           ambience: shot.ambience ?? "none",
-          vector: shot.vector,
+          // Yazılar söylendikleri kelimeyi bekler (text-timing.ts).
+          vector: { ...shot.vector, texts: spokenTexts(shot.vector.texts, shot, sceneWords, input.lang) },
           ...((state.style?.craftPreset ?? state.style?.pack) ? { stylePack: state.style!.craftPreset ?? state.style!.pack } : {}),
           ...(state.mathBoards?.[shot.id] ? { overlay: assetPath(state.mathBoards[shot.id]!) } : {}),
           // Sahnenin ilk çekimi (bölümün ilki değil): katmanlar geçişten sonra sırayla belirir (@ys/video entrance.ts).
@@ -232,14 +245,6 @@ export function buildTimeline(
       },
     ];
   });
-
-  const captions = sceneIds.flatMap((id) =>
-    (voice[id]?.words ?? []).map((w) => ({
-      text: w.text,
-      startMs: w.startMs + offsets[id]!,
-      endMs: w.endMs + offsets[id]!,
-    })),
-  );
 
   return {
     episodeId: state.id,

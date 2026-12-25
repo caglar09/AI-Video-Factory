@@ -370,6 +370,8 @@ export interface EpisodeState {
    * sceneId: düzeltilen sahne (Senaryo durağı "Geri al"ı o satırda gösterir); eski kayıtlarda yok.
    */
   narrationEdit?: { id: string; at: string; sceneId?: string; count?: number };
+  /** Elle düzenlenen sahnede görsel tarifin yazıldığı anlatım (narration-intent.ts): anlatılan değiştiyse tarif gönderilmez. */
+  intentSources?: Record<string, { narration: string; intent: string }>;
   /** Yapımcının "notla yeniden yaz" notu: senaryo aşaması mevcut senaryoyu bu notla yeniden yazdırır, sonra siler. */
   scriptNote?: string;
   /** Doktordan önce kaydedilen senarist taslağı (girdilerin parmak iziyle); senaryo aşaması bitince silinir. */

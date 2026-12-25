@@ -246,7 +246,7 @@ describe("anlatım, senaryo, çekim ve timeline", () => {
     expect(t.visuals[1]).toMatchObject({ shotId: "m2", kind: "motion_graphic", assetUrl: "", film: { id: "m2" } });
     const at = t.visuals[1]!.fromFrame;
     expect(t.audio).toEqual([{ role: "voice", assetUrl: "v.mp3", fromFrame: at, durationInFrames: 30, volume: 1 }]);
-    expect(t.captions[0]).toMatchObject({ text: "Süre", startMs: Math.round((at / 30) * 1000 + 100) });
+    expect(t.captions[0]).toMatchObject({ text: "Süre", startMs: Math.round((at / 30) * 1000 + 100), sceneStart: true });
     expect(t.motion).toEqual({ bpm: 120, palette: f.palette, type: "clear", images: ["img.png"], sections: f.sections });
     expect(t.typography).toEqual({ pair: "clear" });
     expect(t.durationInFrames).toBe(t.visuals.at(-1)!.fromFrame + t.visuals.at(-1)!.durationInFrames);
