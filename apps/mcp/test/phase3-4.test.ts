@@ -295,6 +295,45 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
     }
   });
 
+  it("creates, lists, shows, changes and deletes a series, and opens a dialogue episode from it", async () => {
+    providers = [fakeProvider({ id: "fake:tts", capabilities: ["tts"] })];
+    const charId = "5e".repeat(16);
+    const charKey = `library/vector/character/${charId}.svg`;
+    await store.put(charKey, new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 800"><rect width="40" height="40" fill="#2e86ab"/></svg>'));
+    await putJson(store, `${charKey}.json`, {
+      check: { kind: "character", name: "Walt", recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: { name: "Walt", description: "Anchor", bank: true, pack: "office-comedy", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: [], voices: { tr: { providerId: "fake:tts", voiceId: "walt" } } },
+    });
+
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const out = await conn.client.callTool({ name, arguments: args });
+        return { out, data: out.structuredContent as Record<string, any> };
+      };
+      const made = (await call("series_save", { name: "Evening Desk", cast: [{ characterId: charId }], setting: "a small studio" })).data.series;
+      expect(made).toMatchObject({ name: "Evening Desk", version: 1, cast: [{ characterId: charId, name: "Walt", active: true }] });
+
+      const changed = (await call("series_save", { id: made.id, version: 1, name: "Night Desk" })).data.series;
+      expect(changed).toMatchObject({ name: "Night Desk", version: 2, aliases: ["Evening Desk"] });
+      expect((await call("series_save", { id: made.id, version: 1, lang: "en" })).data).toMatchObject({ code: "err.series.changed" });
+
+      expect((await call("series_list", {})).data).toMatchObject({ total: 1, series: [{ id: made.id }] });
+
+      const episode = await call("episode_create", { topic: "First night", seriesId: made.id, dialogue: { scenes: [{ lines: [{ speaker: "Walt", text: "Merhaba." }] }] }, manual: true, budgetUsd: 5 });
+      expect(episode.data).not.toHaveProperty("code");
+      const shown = (await call("series_show", { series: "Night Desk" })).data;
+      expect(shown.series.id).toBe(made.id);
+      expect(shown.episodes).toMatchObject([{ topic: "First night" }]);
+
+      expect((await call("series_delete", { id: made.id, version: 2 })).data).toEqual({ ok: true, deleted: "Night Desk" });
+      expect((await call("series_show", { series: made.id })).data).toMatchObject({ code: "err.series.missing" });
+      expect(await repo.list()).toHaveLength(1);
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("creates, lists, shows, runs (with wait/progress), approves, cancels, and exports works across all 4 kinds", async () => {
     const project = await projectRepo.create("All Works");
     const deps = createDeps("en", { maxBudgetUsd: 5 });

@@ -342,7 +342,9 @@ const DIALOGUE = z.object({
       }),
     )
     .min(1)
-    .max(4),
+    .max(4)
+    .optional()
+    .describe("Required without seriesId; with seriesId the speakers are read from the line names"),
   scenes: z.array(z.object({ location: z.string().optional(), lines: z.array(DIALOGUE_LINE) })).optional(),
   lines: z.array(DIALOGUE_LINE).optional(),
   elements: z.array(z.object({
@@ -736,6 +738,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         lineStyle: z.string().optional(),
         stylePack: z.string().optional(),
         series: z.string().optional(),
+        seriesId: z.string().optional().describe("A saved series (series_list): its cast, voices, language, aspect, setting and sound switches are copied into this episode. Needs dialogue; speakers come from its active cast"),
         videoPreset: z.string().optional(),
         providerId: z.string().optional(),
         agentModels: z.record(z.string(), z.string()).optional(),

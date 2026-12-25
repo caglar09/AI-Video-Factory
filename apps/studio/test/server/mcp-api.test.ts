@@ -111,7 +111,7 @@ describe("araç listesi ve sözlük", () => {
     [...readFileSync(join(import.meta.dirname, "../../../mcp/src", file), "utf8").matchAll(/registerTool\(\s*"([a-z_]+)"/g)].map((m) => m[1]!));
 
   it("her MCP aracının iki dilde düz adı vardır; para harcatanlar gerçek araçlardır", () => {
-    expect(names).toHaveLength(49);
+    expect(names).toHaveLength(53);
     for (const locale of ["tr", "en"] as const) {
       const t = translator(locale);
       for (const name of names) expect(t(`mcp.tool.${name}` as never), name).not.toBe(`mcp.tool.${name}`);
