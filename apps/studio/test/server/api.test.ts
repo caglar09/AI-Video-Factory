@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,7 @@ const action = await import("../../src/app/api/episodes/[id]/action/route.ts");
 const video = await import("../../src/app/api/episodes/[id]/video/route.ts");
 const timelineRoute = await import("../../src/app/api/episodes/[id]/timeline/route.ts");
 const versionsRoute = await import("../../src/app/api/episodes/[id]/versions/route.ts");
+const oldRender = await import("../../src/app/api/episodes/[id]/renders/[renderId]/route.ts");
 const renderAudit = await import("../../src/app/api/episodes/[id]/audit/route.ts");
 const sources = await import("../../src/app/api/episodes/[id]/sources/route.ts");
 const edits = await import("../../src/app/api/episodes/[id]/edits/route.ts");
@@ -1997,6 +1998,72 @@ describe("DELETE /api/episodes/[id]", () => {
     expect(res.status).toBe(500);
     expect(body.error).toBe("disk meşgul");
     expect(await ids()).toContain("e-kilitli");
+  });
+});
+
+describe("GET saved episode renders", () => {
+  const id = "old-render";
+  const dir = join(root, ".data", "episodes", id, "renders");
+  const output = join(dir, "export", "movie.mp4");
+  const outside = join(root, "outside.mp4");
+  const entries = [
+    { exportId: "main", kind: "main", path: output, at: "one" },
+    { exportId: "short", kind: "short", path: output, at: "two" },
+    { exportId: "outside", kind: "main", path: outside, at: "three" },
+    { exportId: "missing", kind: "main", path: join(dir, "missing.mp4"), at: "four" },
+    { exportId: "link", kind: "main", path: join(dir, "escape.mp4"), at: "five" },
+    { exportId: "dir", kind: "main", path: dir, at: "six" },
+  ];
+  const get = (renderId: string, headers: Record<string, string> = {}, episodeId = id, query = "") =>
+    oldRender.GET(new Request(`http://localhost/render${query}`, { headers }), params({ id: episodeId, renderId }));
+  beforeEach(async () => {
+    await saveEpisode(id);
+    mkdirSync(join(dir, "export"), { recursive: true });
+    writeFileSync(output, "0123456789");
+    writeFileSync(outside, "secret");
+    symlinkSync(outside, join(dir, "escape.mp4"));
+    await putJson(server.store(), `episodes/${id}/versions/index.json`, { schema: 1, next: 1, versions: [], renders: entries });
+  });
+  afterEach(() => { rmSync(join(root, ".data", "episodes", id), { recursive: true, force: true }); rmSync(outside, { force: true }); });
+
+  it("streams only a listed render, supports range and download, and hides paths in the list", async () => {
+    const list = await (await versionsRoute.GET(new Request("http://localhost"), params({ id }))).json();
+    expect(list.renders.find((r: { id: string }) => r.id === "main")).toMatchObject({ id: "main", kind: "main" });
+    expect(list.renders[0]).not.toHaveProperty("path");
+    const all = await get("main");
+    expect(all.status).toBe(200); expect(await all.text()).toBe("0123456789");
+    const part = await get("short", { range: "bytes=2-5" }, id, "?download");
+    expect(part.status).toBe(206); expect(part.headers.get("content-range")).toBe("bytes 2-5/10");
+    expect(part.headers.get("content-disposition")).toBe('attachment; filename="old-render.short.mp4"');
+    expect(await part.text()).toBe("2345");
+    expect(await (await get("main", { range: "bytes=-3" })).text()).toBe("789");
+    expect(await (await get("main", { range: "bytes=7-" })).text()).toBe("789");
+    expect(await (await get("main", { range: "items=1-2" })).text()).toBe("0123456789");
+    expect((await get("main", { range: "bytes=20-" })).status).toBe(416);
+    expect((await get("main", { range: "bytes=7-2" })).status).toBe(416);
+    expect((await get("main", { range: "bytes=-" })).status).toBe(416);
+  });
+
+  it("refuses unlisted paths, other episodes, missing files, directories and symlink escapes", async () => {
+    for (const value of [outside, "unknown", "outside", "missing", "link", "dir"]) expect((await get(value)).status).toBe(404);
+    expect((await get("main", {}, "../escape")).status).toBe(400);
+    await saveEpisode("other-render");
+    expect((await get("main", {}, "other-render")).status).toBe(404);
+    expect((await get("main", {}, "not-found")).status).toBe(404);
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk"));
+    expect((await get("main")).status).toBe(500);
+  });
+
+  it("refuses ambiguous IDs and a render directory replaced by a symlink", async () => {
+    await putJson(server.store(), `episodes/${id}/versions/index.json`, { schema: 1, next: 1, versions: [], renders: [entries[0], entries[0]] });
+    expect((await get("main")).status).toBe(404);
+    await putJson(server.store(), `episodes/${id}/versions/index.json`, { schema: 1, next: 1, versions: [], renders: [entries[0]] });
+    rmSync(dir, { recursive: true });
+    mkdirSync(join(root, "elsewhere", "export"), { recursive: true });
+    writeFileSync(join(root, "elsewhere", "export", "movie.mp4"), "secret");
+    symlinkSync(join(root, "elsewhere"), dir);
+    expect((await get("main")).status).toBe(404);
+    rmSync(join(root, "elsewhere"), { recursive: true, force: true });
   });
 });
 
