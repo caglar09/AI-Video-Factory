@@ -2,6 +2,9 @@
 import type { EpisodeState } from "@ys/pipeline/light";
 import { act as reactAct, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { EditStop } from "../../src/app/videos/[id]/edit-stop.tsx";
 import { tabsOf, TABS } from "../../src/app/episodes/[id]/parts.tsx";
@@ -205,7 +208,7 @@ describe("Kurgu durağı", () => {
     cleanup();
     view(state({}, { footage: imageFirst }));
     expect(screen.queryByLabelText(tr("footage.edit.narration"))).toBeNull();
-    expect(screen.queryByLabelText(tr("video-stops.voice.label"))).toBeNull();
+    expect(document.querySelector("[data-voice-change]")).toBeNull();
     expect(screen.queryByText(tr("other-stops.audit"))).toBeNull();
     openRow(0);
     fireEvent.click(screen.getByRole("button", { name: tr("footage.edit.addPart") }));
@@ -371,7 +374,7 @@ describe("Kurgu durağı", () => {
     expect(act).toHaveBeenCalledWith({ type: "approve-script" });
   });
 
-  it("kurgu yokken bilgi; iş sürerken düzenleme yok; seslendirme bittiyse ses seçimi kapalı", () => {
+  it("kurgu yokken bilgi; iş sürerken düzenleme yok; ses bölümü seslendirmeden sonra da durur", () => {
     view(state({ footagePlan: undefined }));
     expect(screen.getByText(tr("other-stops.edit.none"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: tr("other-stops.edit.approve") })).toBeNull();
@@ -381,7 +384,7 @@ describe("Kurgu durağı", () => {
     cleanup();
     view(state({ done: { voice: "t" } } as Partial<EpisodeState>), { busy: true });
     expect(screen.queryByRole("button", { name: tr("footage.edit.addBeat") })).toBeNull();
-    expect((screen.getByLabelText(tr("video-stops.voice.label")) as HTMLSelectElement).disabled).toBe(true);
+    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
     expect(approve().disabled).toBe(true);
   });
 

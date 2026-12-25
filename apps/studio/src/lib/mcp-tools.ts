@@ -11,6 +11,7 @@ export const SPENDING_TOOLS: ReadonlySet<string> = new Set([
   "episode_run",
   "episode_approve",
   "episode_replan",
+  "episode_set_voice",
   "episode_redraw",
   "episode_redraw_cast",
   "episode_add_cast",

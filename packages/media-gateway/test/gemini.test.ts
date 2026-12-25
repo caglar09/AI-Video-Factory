@@ -147,6 +147,7 @@ describe("GeminiTtsAdapter", () => {
     );
     const adapter = new GeminiTtsAdapter(cfg("gemini:tts", "tts-model"));
     const res = await adapter.generate({ capability: "tts", quality: "standard", text: "merhaba" }, { fetch });
+    expect(adapter.model).toBe("tts-model");
     expect(res.files[0]?.mimeType).toBe("audio/wav");
     expect(res.files[0]?.bytes).toEqual(pcm16ToWav(new Uint8Array(pcm), 16_000));
     expect(calls[0]?.url).toBe(`${BASE}/models/tts-model:generateContent`);

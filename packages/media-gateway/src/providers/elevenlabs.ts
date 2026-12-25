@@ -76,7 +76,7 @@ export class ElevenLabsTtsAdapter implements ProviderAdapter {
 
   constructor(
     private readonly apiKey: string,
-    private readonly model = "eleven_v3",
+    readonly model = "eleven_v3",
   ) {
     this.price = { unit: "per_1k_chars", usd: ttsPricePer1k(model) };
   }

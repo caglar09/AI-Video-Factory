@@ -1,3 +1,4 @@
+import { cacheEntryKey } from "../src/gateway.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -304,6 +305,25 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     // Gövdesiz 400 için HTTP kodu ve ses ipucu korunur.
     const empty = await noVoice.generate(req, { fetch: mockFetch(() => new Response("", { status: 400 })).fetch }).catch((e: unknown) => e);
     expect(formatText("en", (empty as { text: never }).text)).toContain("The voice is empty");
+  });
+
+  it("videoda seçilen sesi gönderir; seçim boşsa karttaki sesi değil sunucunun varsayılanını kullanır", async () => {
+    const tts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
+    const audio = () => new Response(new Uint8Array([1, 2, 3, 4]), { headers: { "content-type": "audio/wav" } });
+    const body = async (extra: { voiceId?: string; voicePinned?: true }) => {
+      const m = mockFetch(audio);
+      await tts.generate({ capability: "tts", quality: "draft", text: "hi", ...extra }, { fetch: m.fetch });
+      return JSON.parse(String(m.calls[0]!.init.body)) as { voice?: string };
+    };
+    expect((await body({ voiceId: "george" })).voice).toBe("alloy");
+    expect((await body({ voiceId: "nova", voicePinned: true })).voice).toBe("nova");
+    expect(await body({ voicePinned: true })).not.toHaveProperty("voice");
+    // Seçimde ipucu "Sesi değiştir" bölümünü gösterir.
+    const err = await tts.generate({ capability: "tts", quality: "draft", text: "hi", voicePinned: true }, { fetch: mockFetch(() => new Response("x", { status: 400 })).fetch }).catch((e: unknown) => e);
+    expect(formatText("en", (err as { text: never }).text)).toContain("Change the voice");
+    expect(cacheEntryKey(tts)).toBe(`${tts.id}#alloy`);
+    expect(cacheEntryKey(tts, true)).toBe(tts.id);
+    expect(cacheEntryKey({ id: "local:say", cacheSalt: "r=200" }, true)).toBe("local:say#r=200");
   });
 
   it("validates TTS text/voice and rejects empty, non-audio, 4xx/5xx and oversize responses", async () => {

@@ -183,8 +183,8 @@ const EXTENSIONS: Record<string, string> = {
 
 /** Önbellek girdisinin anahtarı: sağlayıcı kimliği, varsa çıktıyı etkileyen ayarla birlikte.
  * Boş dize de bir ayardır (ses boş bırakıldı); yalın kimlik yalnız ayarı olmayan sağlayıcıya aittir. */
-export function cacheEntryKey(adapter: { id: string; cacheSalt?: string }): string {
-  return adapter.cacheSalt === undefined ? adapter.id : `${adapter.id}#${adapter.cacheSalt}`;
+export function cacheEntryKey(adapter: { id: string; cacheSalt?: string; saltIsDefaultVoice?: boolean }, voicePinned?: boolean): string {
+  return adapter.cacheSalt === undefined || (voicePinned && adapter.saltIsDefaultVoice) ? adapter.id : `${adapter.id}#${adapter.cacheSalt}`;
 }
 
 /** İsteğin içerik hash'i; referans görseller kendi hash'leriyle temsil edilir. */
@@ -320,7 +320,7 @@ export class MediaGateway {
       // (ör. --provider ile başka model istendiyse veya premium bölümde ucuz model sonucu varsa kullanılmaz).
       // Sağlık durumu dikkate alınmaz: soğumadaki sağlayıcının eski sonucu hâlâ geçerlidir.
       // Ücretli yedek süzgeci de uygulanmaz: hazır sonuç para harcatmaz, atlamak yeniden ödetir.
-      const acceptable = rankProviders(this.opts.providers, req, { ...policy, paidFallback: undefined }).map((r) => cacheEntryKey(r.adapter));
+      const acceptable = rankProviders(this.opts.providers, req, { ...policy, paidFallback: undefined }).map((r) => cacheEntryKey(r.adapter, req.voicePinned));
       const cachedId = acceptable.find((id) => manifest.entries[id]);
       const cached = cachedId ? manifest.entries[cachedId] : undefined;
       if (cached) {
@@ -578,7 +578,7 @@ export class MediaGateway {
           files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
         }
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
-        manifest.entries[cacheEntryKey(adapter)] = entry;
+        manifest.entries[cacheEntryKey(adapter, req.voicePinned)] = entry;
         await putJson(store, manifestKey, manifest);
         emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId, ...unpriced });
         return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false, ...unpriced };

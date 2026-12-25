@@ -402,6 +402,16 @@ export const PIPELINE_MESSAGES = {
   },
   "err.selection.missing": { tr: "Seçim yapılmamış: {ids}", en: "Nothing selected for: {ids}" },
   "err.voice.noProvider": { tr: "Seslendirme için uygun sağlayıcı yok", en: "No suitable provider for the voice-over" },
+  "err.voice.choice": { tr: "Ses seçimi geçersiz", en: "The voice selection is not valid" },
+  "err.voice.chosenMissing": {
+    tr: "Bu video için seçilen ses servisi ({provider}) bağlı değil. Başka servise geçilmedi; \"Sesi değiştir\" bölümünden yeniden seçin.",
+    en: "The voice service chosen for this video ({provider}) is not connected. No other service was used; choose again under \"Change the voice\".",
+  },
+  "err.voice.chosenFailed": {
+    tr: "Seçilen ses servisi ({provider}) seslendiremedi: {error}. Başka servise geçilmedi; \"Sesi değiştir\" bölümünden yeniden seçin ya da tekrar deneyin.",
+    en: "The chosen voice service ({provider}) could not speak: {error}. No other service was used; choose again under \"Change the voice\" or try again.",
+  },
+  "err.voice.voiceRequired": { tr: "{provider} için bir ses kimliği gerekli", en: "{provider} needs a voice id" },
   "err.voice.quota": {
     tr: "{provider} kotası yetmiyor: {chars} karakter gerekli, {left} kaldı ({plan}{reset}). Sesi değiştir veya planı yükselt.",
     en: "{provider} quota is not enough: {chars} characters needed, {left} left ({plan}{reset}). Change the voice or upgrade the plan.",
@@ -514,6 +524,7 @@ export const PIPELINE_MESSAGES = {
     en: "Re-creating with a note works only for vector episodes; use redraw in image mode",
   },
   "err.action.voiceCopy": { tr: "Yeni sesle kopya yalnız kadrosu hazır, konudan yazılan videoda açılır", en: "A copy with a new voice needs a video written from a topic with its cast ready" },
+  "err.action.voiceNone": { tr: "Bu videoda değiştirilecek bir seslendirme yok", en: "This video has no narration to change" },
   "err.action.rendered": {
     tr: "Video render edildi; ses değiştirmek için yeni bölüm aç",
     en: "The video is rendered; open a new episode to change the voice",

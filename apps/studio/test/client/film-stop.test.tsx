@@ -3,6 +3,9 @@ import type { MotionFilm, MotionScene } from "@ys/core";
 import type { EpisodeState } from "@ys/pipeline/light";
 import { act as reactAct, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { FilmStop, sceneText } from "../../src/app/videos/[id]/film-stop.tsx";
 import { tabsOf } from "../../src/app/episodes/[id]/parts.tsx";
 import { en, json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
@@ -82,7 +85,7 @@ describe("Film durağı", () => {
     for (const l of ["kinetic", "data", "diagram", "grid", "field", "object"] as const) expect(document.body.textContent).toContain(tr(`film.lang.${l}`));
     // Anlatım kapalı: metin kutusu yalnız not kutusu; ses seçilmez.
     expect(document.querySelectorAll("li textarea")).toHaveLength(0);
-    expect(screen.queryByLabelText(tr("video-stops.voice.label"))).toBeNull();
+    expect(document.querySelector("[data-voice-change]")).toBeNull();
     expect(screen.queryByText(tr("other-stops.audit"))).toBeNull();
     expect(screen.getByText(tr("other-stops.film.stats", { n: 7, sec: 14 }))).toBeTruthy();
     expect(screen.queryByText("Logline metni")).toBeNull();
@@ -178,7 +181,7 @@ describe("Film durağı", () => {
     expect(boxes()).toHaveLength(scenes.length);
     expect(boxes()[0]!.value).toBe("Senaryodaki cümle.");
     expect(boxes()[1]!.value).toBe("");
-    expect(screen.getByLabelText(tr("video-stops.voice.label"))).toBeTruthy();
+    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
     expect(screen.getByText(tr("other-stops.audit"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("common.undo") }));
     await vi.waitFor(() => expect(act).toHaveBeenCalledWith({ type: "undo-narration-edit", editId: "e1", fingerprint: "fp" }));

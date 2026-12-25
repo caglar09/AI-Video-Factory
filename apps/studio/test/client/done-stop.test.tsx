@@ -14,6 +14,9 @@ vi.mock("../../src/app/episodes/[id]/quality-issue-board", () => ({
   ),
 }));
 
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { chaptersOf, DoneStop } from "../../src/app/videos/[id]/done-stop.tsx";
 import { grabFrame, saveFrame } from "../../src/ui/kit/frame-grab.ts";
@@ -446,40 +449,12 @@ describe("DoneStop: küçük değişiklik", () => {
     expect(actions).not.toHaveBeenCalled();
   });
 
-  it("videoyu yeni sesle kopyalar ve yeni videoya gider; hatayı gösterir", async () => {
-    await show(makeData(state({}, { voiceId: "" })), { projectId: "p1" });
-    await click(button(new RegExp(tr("done.voice"))));
-    const copy = () => button(tr("done.voiceCopy")) as HTMLButtonElement;
-    expect(copy().disabled).toBe(true);
-    const select = screen.getByRole("combobox", { name: tr("done.voice") }) as HTMLSelectElement;
-    const other = [...select.options].map((option) => option.value).find(Boolean)!;
-    fireEvent.change(select, { target: { value: other } });
-    fetchMock.mockResolvedValueOnce(json({ error: "olmaz" }, 409));
-    await click(copy());
-    expect(screen.getByRole("alert").textContent).toBe("olmaz");
-    fetchMock.mockResolvedValueOnce(new Response("x", { status: 500 }));
-    await click(copy());
-    expect(screen.getByRole("alert").textContent).toBe("HTTP 500");
-    fetchMock.mockResolvedValueOnce(json({ ok: true, ids: ["yeni"] }));
-    await click(copy());
-    expect(nav.push).toHaveBeenCalledWith("/videos/yeni");
-    const last = fetchMock.mock.calls.at(-1)!;
-    expect(last[0]).toBe(`/api/episodes/${ID}/action`);
-    expect(JSON.parse(last[1]!.body as string)).toEqual({ type: "copy-voice", voiceId: other, projectId: "p1" });
-  });
-
-  it("projesiz kopya proje alanı taşımaz; film ve footage videosunda kopya yok", async () => {
-    await show(makeData(state()));
-    await click(button(new RegExp(tr("done.voice"))));
-    const select = screen.getByRole("combobox", { name: tr("done.voice") }) as HTMLSelectElement;
-    fireEvent.change(select, { target: { value: "" } });
-    fireEvent.change(select, { target: { value: [...select.options].map((option) => option.value).find((value) => value !== "" && value !== select.value)! } });
-    fetchMock.mockResolvedValueOnce(json({ ids: ["yeni"] }));
-    await click(button(tr("done.voiceCopy")));
-    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1]!.body as string)).not.toHaveProperty("projectId");
+  it("kadrosu hazır videoda ses bölümü vardır; film videosunda yoktur", async () => {
+    await show(makeData(state({ done: { ...done, concept: "t" } } as never)));
+    expect(document.querySelector("[data-voice-change]")).toBeTruthy();
     cleanup();
-    await show(makeData(state({}, { motion: { colors: [], images: [], narration: true } } as never)));
-    expect(screen.queryByRole("button", { name: new RegExp(tr("done.voice")) })).toBeNull();
+    await show(makeData(state({ done: { ...done, concept: "t" } } as never, { motion: { colors: [], images: [], narration: true } } as never)));
+    expect(document.querySelector("[data-voice-change]")).toBeNull();
   });
 });
 

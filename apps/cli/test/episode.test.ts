@@ -587,7 +587,7 @@ describe("episode run, show, preview", () => {
 
   it("bilinmeyen alt komut kullanımı gösterir", async () => {
     const { pipeline } = fakePipeline();
-    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select");
+    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|voice");
   });
 });
 
@@ -829,4 +829,55 @@ it("--retry-unknown: run işin bütün, preview yalnız konsept kayıtlarını s
   expect(await store.list(`unknown/${id}/`)).toEqual([`unknown/${id}/clips~x.json`]);
   await episodeCommand(h.pipeline, "run", id, { retryUnknown: true }, store);
   expect(await store.list(`unknown/${id}/`)).toEqual([]);
+});
+
+describe("episode voice", () => {
+  const spoken = (done: EpisodeState["done"] = { style: "x", story: "x", script: "x", cast: "x", concept: "x" }) => base({
+    input: { ...base().input, voiceId: "eski" },
+    script: { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] },
+    done,
+  } as unknown as Partial<EpisodeState>);
+  const providers = [{ id: "local:say", capabilities: ["tts"], limits: {} }] as never;
+  const setup = async (state: EpisodeState) => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-voice-")));
+    await new EpisodeRepo(store).save(state);
+    const h = fakePipeline([state]);
+    return { store, h, load: (id = state.id) => new EpisodeRepo(store).load(id) };
+  };
+
+  it("seslendirilmemiş videoda yalnız seçimi kaydeder; auto seçimi ve eski kimliği siler", async () => {
+    const { store, h, load } = await setup(spoken());
+    await episodeCommand(h.pipeline, "voice", "e1", { value: "local:say", voice: "Yelda", providers }, store);
+    expect((await load()).input).toMatchObject({ voiceChoice: { providerId: "local:say", voiceId: "Yelda" } });
+    expect((await load()).input.voiceId).toBeUndefined();
+    await episodeCommand(h.pipeline, "voice", "e1", { value: "auto", providers }, store);
+    expect((await load()).input.voiceChoice).toBeUndefined();
+    expect(h.calls.run).toEqual([]);
+  });
+
+  it("seslendirilmiş videoda üretimi sürdürür; çıktısı hazır videoyu kopyalar", async () => {
+    const voiced = { ...spoken(), voice: {} } as EpisodeState;
+    const planned = await setup(voiced);
+    await episodeCommand(planned.h.pipeline, "voice", "e1", { value: "local:say", providers }, planned.store);
+    expect(planned.h.calls.run).toEqual([["e1", expect.anything()]]);
+
+    const done = await setup(spoken({ style: "x", story: "x", script: "x", cast: "x", concept: "x", render: "x" }));
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line) => void lines.push(String(line)));
+    // Kopya sahte üretim hattında yoktur: koşması istendiğini görmek yeter.
+    done.h.pipeline.run = (async (id: string) => done.load(id)) as never;
+    await episodeCommand(done.h.pipeline, "voice", "e1", { value: "local:say", providers }, done.store);
+    log.mockRestore();
+    const copy = lines.at(-1)!;
+    expect(copy).not.toBe("e1");
+    expect((await done.load(copy)).input.voiceChoice).toEqual({ providerId: "local:say" });
+    expect((await done.load()).input.voiceChoice).toBeUndefined();
+  });
+
+  it("servis verilmezse, depo yoksa ve bağlı olmayan serviste durur", async () => {
+    const { store, h } = await setup(spoken());
+    await expect(episodeCommand(h.pipeline, "voice", "e1", {}, store)).rejects.toThrow("episode voice <id>");
+    await expect(episodeCommand(h.pipeline, "voice", "e1", { value: "auto" })).rejects.toThrow("depo gerekli");
+    await expect(episodeCommand(h.pipeline, "voice", "e1", { value: "yok:tts", providers }, store)).rejects.toThrow("yok:tts");
+  });
 });

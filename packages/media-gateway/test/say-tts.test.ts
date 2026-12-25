@@ -162,6 +162,15 @@ describe("SayTtsAdapter", () => {
     expect(args).toContain("Daniel");
   });
 
+  it("videoda seçilen ses adı ortam ayarının önüne geçer", async () => {
+    mockSaySuccess();
+    const adapter = new SayTtsAdapter({ platform: "darwin", voice: "Daniel" });
+    await adapter.generate({ capability: "tts", quality: "standard", text: "hi", voiceId: "Samantha", voicePinned: true }, ctx);
+    await adapter.generate({ capability: "tts", quality: "standard", text: "hi", voiceId: "Samantha" }, ctx);
+    await adapter.generate({ capability: "tts", quality: "standard", text: "hi", voicePinned: true }, ctx);
+    expect(mocked.spawn.mock.calls.map((c) => (c[1] as string[])[3])).toEqual(["Samantha", "Daniel", "Daniel"]);
+  });
+
   it("darwin dışı platform, eksik metin ve iptal durumlarında yerelleştirilmiş hata verir", async () => {
     const linux = new SayTtsAdapter({ platform: "linux" });
     await expect(linux.generate({ capability: "tts", quality: "standard", text: "hi" }, ctx)).rejects.toThrow("darwin");

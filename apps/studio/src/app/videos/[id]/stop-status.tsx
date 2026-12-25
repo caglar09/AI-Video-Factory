@@ -14,7 +14,7 @@ import { HataSatiri } from "../../../ui/kit/failure-line";
 import { useI18n } from "../../locale-provider";
 import { stageKey, type Act } from "../../episodes/[id]/parts";
 
-/** Ses kotası hatası: yalnız ses aşamasında başka sese geçmek anlamlıdır (başka aşamada bütün sesi ve sonrasını siler). */
+/** Ses kotası hatası: yalnız ses aşamasında başka sese geçmek anlamlıdır (başka aşamada bütün sesi ve sonrasını siler). Videoya servis seçilmişse kısayol yoktur: seçim Önizleme'deki "Sesi değiştir"den yenilenir. */
 const voiceQuota = (error: EpisodeResponse["state"]["lastError"]) => error?.stage === "voice" && /kota|quota/i.test(error.message);
 
 /** Hata kartının cümlesi son denemeye göre kurulur; denemeler yalnız hata görününce bir kez okunur. */
@@ -86,7 +86,7 @@ export function StopStatus({ data, busy, act, detailsHref, onSeeShots }: { data:
         <Kart part="durak-durumu" tone="error">
           <HataSatiri failure={failure} busy={busy} onAction={(action) => { if (action === "other-model") router.push(MODELS_HREF); else void act({ type: "resume" }); }} />
           <div className="flex flex-wrap gap-2">
-            {voiceQuota(error) && <Dugme size={40} busy={busy} onClick={() => void act({ type: "change-voice", voiceId: "" })}>{t("video-stops.live.otherVoice")}</Dugme>}
+            {voiceQuota(error) && !state.input.voiceChoice && <Dugme size={40} busy={busy} onClick={() => void act({ type: "change-voice", voiceId: "" })}>{t("video-stops.live.otherVoice")}</Dugme>}
             <Dugme size={40} look="ghost" href={detailsHref}>{t("video-stops.live.why")}</Dugme>
           </div>
         </Kart>
