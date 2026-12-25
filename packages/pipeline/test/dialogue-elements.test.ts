@@ -115,10 +115,11 @@ describe("zaman çizelgesindeki öğeler", () => {
       { id: "e4", text: "dört", items: ["x"], scene: "s1", speaker: "yok" },
     ];
     const timeline = buildTimeline(state(elements, shots), (k) => k, assets);
-    expect(timeline.elements!.map((e) => [e.id, e.fromFrame, e.owner ?? null])).toEqual([["e1", 0, "Ada"], ["e2", 150, null], ["e3", 300, null], ["e4", 450, null]]);
+    expect(timeline.elements!.map((e) => [e.id, e.fromFrame, e.owner ?? null])).toEqual([["e1", 0, "Ada"], ["e2", 158, null], ["e3", 308, null], ["e4", 458, null]]);
     expect(timeline.elements![0]).toMatchObject({ kind: "label", lane: 0, lanes: 1, text: "bir" });
-    // Sıradaki açılırken öncekinin okuma süresi dolmuştur: üst üste durmazlar.
-    expect(timeline.elements!.map((e) => e.durationInFrames)).toEqual([150, 150, 150, 150]);
+    // Sıradaki açılırken öncekinin okuma süresi dolmuştur: üst üste durmazlar. Çekimle birlikte açılan öğe geçişin
+    // (8 kare) bitmesini bekler.
+    expect(timeline.elements!.map((e) => e.durationInFrames)).toEqual([150, 142, 142, 142]);
     expect(timeline.visuals.map((v) => [v.vector!.dialogueLayout, v.vector!.elementRoom ?? false])).toEqual([
       ["wide", true], ["card_speaker", true], ["wide", true], ["full_element", true], ["close", false], ["wide", false],
     ]);

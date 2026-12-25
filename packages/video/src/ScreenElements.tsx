@@ -18,7 +18,7 @@ function edge(lineStyle: Timeline["lineStyle"], ink: string, k: number) {
   return { border: `${width}px solid ${ink}`, boxShadow: `${8 * k}px ${8 * k}px 0 rgba(0,0,0,0.22)`, ...(lineStyle === "sketch" ? { rotate: "-0.5deg" } : {}) };
 }
 
-function Element({ element, box, size, colors, lineStyle, typography, frame, fps, k }: {
+function Element({ element, box, size, colors, lineStyle, typography, frame, end, fps, k }: {
   element: TimelineElement;
   box: DialogueBox;
   size: number;
@@ -26,12 +26,15 @@ function Element({ element, box, size, colors, lineStyle, typography, frame, fps
   lineStyle: Timeline["lineStyle"];
   typography?: Typography;
   frame: number;
+  /** Videonun kare sayısı. */
+  end: number;
   fps: number;
   k: number;
 }) {
   const local = frame - element.fromFrame;
   const enter = ease(local, 0, ELEMENT.enterSec * fps);
-  const exit = 1 - ease(local, element.durationInFrames - ELEMENT.exitSec * fps, ELEMENT.exitSec * fps);
+  // Videonun sonunda kalan öğe sönmez: son kare yarı saydam bir kart olurdu.
+  const exit = element.fromFrame + element.durationInFrames >= end ? 1 : 1 - ease(local, element.durationInFrames - ELEMENT.exitSec * fps, ELEMENT.exitSec * fps);
   const faces = typography ? typographyPair(typography) : undefined;
   const heading = faces ? fontFamily(faces.heading) : FALLBACK_FONT;
   const body = faces ? fontFamily(faces.body) : FALLBACK_FONT;
@@ -88,7 +91,7 @@ export function ScreenElements({ elements, visuals, assets, palette, lineStyle, 
   typography?: Typography;
 }) {
   const frame = useCurrentFrame();
-  const { fps, width, height } = useVideoConfig();
+  const { fps, width, height, durationInFrames: end } = useVideoConfig();
   const shown = elements.filter((e) => frame >= e.fromFrame && frame < e.fromFrame + e.durationInFrames);
   if (!shown.length) return null;
   const visual = visuals.find((v) => frame >= v.fromFrame && frame < v.fromFrame + v.durationInFrames);
@@ -100,7 +103,7 @@ export function ScreenElements({ elements, visuals, assets, palette, lineStyle, 
       {shown.map((element) => {
         const box = elementBox(area, element.lane, element.lanes, k);
         const size = elementSize(element, box, width, height, typography, visual?.vector?.dialogueLayout === "full_element");
-        return <Element key={element.id} element={element} box={box} size={size} colors={colors} lineStyle={lineStyle} typography={typography} frame={frame} fps={fps} k={k} />;
+        return <Element key={element.id} element={element} box={box} size={size} colors={colors} lineStyle={lineStyle} typography={typography} frame={frame} end={end} fps={fps} k={k} />;
       })}
     </>
   );

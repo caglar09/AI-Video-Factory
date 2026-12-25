@@ -1,10 +1,12 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import * as core from "../packages/core/src/index.ts";
-import { renderStills } from "../packages/video/src/render.ts";
+import { renderEpisode, renderStills } from "../packages/video/src/render.ts";
+import { dialogueClip } from "./preview-dialogue-clip.ts";
 
 // Yerel çizimler ve gerçek vektör sahnesi: ağ, banka ve bölüm deposu kullanılmaz.
-// Kullanım: tsx scripts/preview-dialogue-layouts.ts <çıktı> [kadro klasörü: june.svg, walt.svg]
+// Kullanım: tsx scripts/preview-dialogue-layouts.ts <çıktı> [kadro klasörü: june.svg, walt.svg] [clip]
+// clip: macOS `say` sesleriyle iki konuşanlı kısa video (deneme.mp4); yerleşim ve zaman çizelgesi üretim koduyla kurulur.
 if (!process.argv[2]) throw new Error("Output directory is required");
 const output = resolve(process.argv[2]);
 const castDir = process.argv[3] ? resolve(process.argv[3]) : undefined;
@@ -55,6 +57,11 @@ const layouts: Entry[] = [
 ];
 const names = { a: "June", b: "Walt", c: "Ada" };
 const fps = 30;
+if (process.argv[4] === "clip") {
+  const timeline = await dialogueClip({ publicDir, assets: { c1: { ...assets.a, id: "c1" }, c2: { ...assets.b, id: "c2" }, room: assets.room }, fps });
+  console.log(await renderEpisode({ timeline, publicDir, outputPath: join(output, "deneme.mp4"), concurrency: 2 }));
+  process.exit(0);
+}
 for (const vertical of [true, false]) {
   const timeline = core.Timeline.parse({ episodeId: `dialogue-layout-${vertical ? "vertical" : "horizontal"}`, lang: "en", fps,
     width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, vertical, durationInFrames: duration * layouts.length,

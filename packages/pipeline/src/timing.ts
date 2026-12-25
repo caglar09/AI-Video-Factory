@@ -6,6 +6,7 @@ import { lineStyleOf } from "./state.ts";
 import { spokenTexts } from "./text-timing.ts";
 import { speakerAssets, speakerOf } from "./dialogue.ts";
 import { elementScenes, scheduleElements } from "./dialogue-elements.ts";
+import { cutsOf } from "@ys/video/cut";
 
 /** Sahneler arasında bırakılan nefes payı. */
 export const SCENE_GAP_MS = 400;
@@ -151,6 +152,18 @@ function dialogueElements(state: EpisodeState, offsets: Record<string, number>, 
   });
 }
 
+/** Çekimle birlikte açılan öğe geçişin bitmesini bekler: yoksa giden çekimdeki yüzün üstüne binerdi. */
+function afterCuts(elements: TimelineElement[], visuals: Timeline["visuals"], seed: string): void {
+  const cuts = cutsOf(visuals, seed);
+  for (const element of elements) {
+    const i = visuals.findIndex((v, i) => element.fromFrame >= v.fromFrame && element.fromFrame < v.fromFrame + (cuts[i]?.frames ?? 0));
+    if (i < 0) continue;
+    const from = visuals[i]!.fromFrame + cuts[i]!.frames;
+    const left = element.fromFrame + element.durationInFrames - from;
+    if (left > cuts[i]!.frames) Object.assign(element, { fromFrame: from, durationInFrames: left });
+  }
+}
+
 /**
  * Öğenin göründüğü çekimlerde kişiler ona yer bırakır (@ys/video dialogue-regions.ts): bölünmüş ekran geniş olur, tek
  * kişi öğeli yerleşime geçer, yönetmenin kendi yazıları (ad etiketi dışında) ve ortayı kaplayan süsler kalkar. Öğesi
@@ -289,7 +302,10 @@ export function buildTimeline(
 
   const durationInFrames = Math.max(1, toFrame(totalMs));
   const elements = dialogueElements(state, offsets, totalMs, toFrame);
-  if (elements.length) reserveRoom(visuals, elements, vectorAssets);
+  if (elements.length) {
+    afterCuts(elements, visuals, state.id);
+    reserveRoom(visuals, elements, vectorAssets);
+  }
 
   return {
     episodeId: state.id,

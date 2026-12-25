@@ -106,6 +106,10 @@ describe("öğelerin çizimi", () => {
     cleanup();
     clock.frame = 89;
     expect(Number(show([element()]).container.querySelector<HTMLElement>("[data-element]")!.style.opacity)).toBeLessThan(0.5);
+    cleanup();
+    // Videonun sonunda kalan öğe sönmez.
+    clock.frame = 299;
+    expect(show([element({ durationInFrames: 300 })]).container.querySelector<HTMLElement>("[data-element]")!.style.opacity).toBe("1");
   });
 
   it("türler ve çizgi stilleri", () => {
