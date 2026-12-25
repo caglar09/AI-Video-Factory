@@ -26,13 +26,12 @@ vi.mock("@remotion/renderer", () => ({
   renderStill: remotion.renderStill,
 }));
 vi.mock("node:child_process", () => ({ execFile: remotion.execFile }));
-// Yarış durumlarını (kilit dosyası arada silindi, geçici klasör silinemedi) üretmek için fs/promises sarılır.
-const fsx = vi.hoisted(() => ({ readFile: undefined as undefined | ((...a: unknown[]) => Promise<unknown>), rm: undefined as undefined | ((...a: unknown[]) => Promise<unknown>) }));
+// Yarış durumlarını (geçici klasör silinemedi) üretmek için fs/promises sarılır.
+const fsx = vi.hoisted(() => ({ rm: undefined as undefined | ((...a: unknown[]) => Promise<unknown>) }));
 vi.mock("node:fs/promises", async (orig) => {
   const real = await orig<typeof import("node:fs/promises")>();
   return {
     ...real,
-    readFile: (...a: Parameters<typeof real.readFile>) => (fsx.readFile ?? real.readFile)(...a),
     rm: (...a: Parameters<typeof real.rm>) => (fsx.rm ?? real.rm)(...a),
   };
 });
@@ -97,7 +96,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.clearAllMocks();
   vi.restoreAllMocks();
-  fsx.readFile = undefined;
   fsx.rm = undefined;
 });
 
@@ -664,19 +662,9 @@ describe("render kilidi: kenar durumları", () => {
     expect(onWait).toHaveBeenCalledExactlyOnceWith(4242);
   });
 
-  it("kilit okunurken silinirse boş sayılır; iş kilidi kendisi silerse sorun çıkmaz", async () => {
-    writeFileSync(LOCK, `${process.pid}:x`);
-    const { readFile } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-    let first = true;
-    fsx.readFile = async (...a: unknown[]) => {
-      if (first) {
-        first = false;
-        rmSync(LOCK);
-        throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
-      }
-      return (readFile as (...x: unknown[]) => Promise<unknown>)(...a);
-    };
-    instantWaits();
+  it("kilit okunamazsa boş sayılır; iş kilidi kendisi silerse sorun çıkmaz", async () => {
+    mkdirSync(LOCK); // yazılamaz (EEXIST), okunamaz (EISDIR)
+    instantWaits((n) => n === 1 && rmSync(LOCK, { recursive: true }));
     const res = await withRenderLock(async () => {
       rmSync(LOCK);
       return "bitti";
