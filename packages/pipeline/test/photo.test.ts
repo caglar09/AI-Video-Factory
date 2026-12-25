@@ -10,6 +10,7 @@ import { PhotoWorkModule } from "../src/photo.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { CharacterRepository } from "../src/characters.ts";
 import { putSlotCard } from "./card-fixtures.ts";
+import { watchForeignRecord } from "./gallery-reads.ts";
 import { paperPosterRecipe } from "@ys/core";
 import { saveCustomStyle } from "../src/custom-styles.ts";
 
@@ -88,6 +89,14 @@ describe("photo work module", () => {
     expect(gateway.generate).toHaveBeenCalledTimes(1);
     expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "t2i", prompt: "A red bicycle", aspectRatio: "1:1", sizePreset: "medium" });
     expect(await listGallery(s, { kind: "photo", projectId: work.projectId })).toHaveLength(1);
+  });
+
+  it("reads only this work's gallery records while drawing and reviewing (P4)", async () => {
+    const s = store();
+    const work = await workFor(s, PhotoWorkInput.parse({ mode: "variations", prompt: "A kite", count: 3, budgetUsd: 1 }));
+    const opened = await watchForeignRecord(s, work.projectId, "photo");
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway: fakeGateway(s) }));
+    expect(opened).toEqual([]);
   });
 
   it("creates prompt variations with distinct seeds and gallery parent links", async () => {

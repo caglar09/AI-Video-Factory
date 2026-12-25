@@ -73,8 +73,8 @@ function promptsFor(input: PhotoInput): string[] {
 }
 
 async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
-  const own = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
-    .filter((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
+  const own = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId, workId: state.id }))
+    .filter((item) => item.tags.includes(`photo-index:${output.index}`));
   if (own.some((item) => item.id === output.galleryItemId)) return;
   const bytes = await deps.store.get(output.fileKey);
   if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
