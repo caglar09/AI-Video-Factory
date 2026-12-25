@@ -16,6 +16,13 @@ describe("kalite kapısı kararı", () => {
     expect(gatePasses("character", { recognizable: 9 })).toBe(true);
   });
 
+  it("zemini zemin gibi okunmayan mekân tanınsa da geçmez; bakılmamış eski kayıt geçer", () => {
+    // 25 Ara: camide dik duran seccade panelleri kusur olarak yazıldı ama 7 tanınırlıkla geçti.
+    expect(gatePasses("background", { recognizable: 9, floorReads: false })).toBe(false);
+    expect(gatePasses("background", { recognizable: 9, floorReads: true })).toBe(true);
+    expect(gatePasses("background", { recognizable: 9 })).toBe(true);
+  });
+
   it("geçen deneme her zaman geçmeyenden iyidir; ikisi de geçmiyorsa puan toplamı", () => {
     expect(betterGate("prop", { recognizable: 7 }, { recognizable: 6 })).toBe(true);
     expect(betterGate("prop", { recognizable: 6, fidelity: 9 }, { recognizable: 8, fidelity: 6 })).toBe(false);

@@ -60,6 +60,7 @@ interface Calls {
   likeness?: number;
   /** Kapının uzuv puanı (her çağrıda; yoksa null: puanlanmadı). */
   limbs?: (system: string) => number | null;
+  floor?: (system: string) => boolean | null;
   /** Görselli isteklerin metni, ajan türüyle (şemanın ilk alanı). */
   seen?: { agent: string; text: string }[];
 }
@@ -126,7 +127,7 @@ function fakeClaude(score: () => number, calls: Calls): QueryFn {
       out = { guess: "a person", confidence: 8 };
     } else if (props.includes("recognizable")) {
       calls.gate++;
-      out = { recognizable: score(), fidelity: null, limbs: calls.limbs?.(params.options?.systemPrompt ?? "") ?? null, defects: ["arms too short"] };
+      out = { recognizable: score(), fidelity: null, limbs: calls.limbs?.(params.options?.systemPrompt ?? "") ?? null, floorReads: calls.floor?.(params.options?.systemPrompt ?? "") ?? null, defects: ["arms too short"] };
     } else if (props.includes("shoes")) {
       out = calls.figureBroken ? { ...FIGURE, skin: "ten rengi" } : FIGURE;
       return (async function* () {
@@ -333,6 +334,20 @@ describe("konsept akışı (sahte Claude)", () => {
     expect(room).toMatchObject({ passed: true, attempts: 1 });
     expect(room.limbs).toBeUndefined();
     expect(state.concept!.selected.c1).toBeDefined();
+  });
+
+  it("zemini okunmayan mekân yeniden çizilir; karakterde zemin sorulmaz", async () => {
+    const { calls, pipeline, id } = await setup(() => 9);
+    // Mekânda ilk çizimin zemini dik panolar, ikincisi düz; karakterde denetçi "false" dese de sayılmaz.
+    const floors = [false, true];
+    calls.floor = (system) => (system.includes("EMPTY room shell") ? floors.shift()! : false);
+    const state = await pipeline.run(id, { until: "concept" });
+    const room = Object.values(state.assetChecks!).find((c) => c.entityId === "l1")!;
+    expect(room).toMatchObject({ passed: true, attempts: 2, floorReads: true });
+    expect(JSON.stringify(state.activity)).toContain("log.gate.lowFloor");
+    const person = Object.values(state.assetChecks!).find((c) => c.entityId === "c1")!;
+    expect(person).toMatchObject({ passed: true, attempts: 1 });
+    expect(person.floorReads).toBeUndefined();
   });
 
   it("ilk iki çizim de tanınmazsa (≤4/10) üçüncüsü çizilmez", async () => {

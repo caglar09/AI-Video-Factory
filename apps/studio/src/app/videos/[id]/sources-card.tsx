@@ -52,11 +52,17 @@ export function useResearch(id: string, version: string, busy: boolean) {
 
 const claimsOf = (view: Research, sceneId: string) => view.claims.filter((claim) => claim.sceneId === sceneId);
 
-/** Sahne satırının sağındaki küçük sayı: kaç dayanak var, biri eskidiyse sarı uyarı. */
-export function sourceBadge(view: Research | undefined, sceneId: string): { count: number; stale: boolean } {
-  if (!view) return { count: 0, stale: false };
-  const linked = claimsOf(view, sceneId).filter((claim) => claim.links.length);
-  return { count: new Set(linked.flatMap((claim) => claim.links.map((link) => link.sourceId))).size, stale: linked.some((claim) => claim.status === "stale") };
+/**
+ * Kaynağı olmayan iddia: yorum değil, cümlesi metinde duruyor, editör karar vermemiş ve destekleyen bağlantısı yok. Yalnız bildirir.
+ * anchorCurrent'a bakılmaz: sahnede başka bir cümle değişse de bu cümle kaynaksız kalır.
+ */
+const unsourced = (claim: Claim, narration: string) => claim.kind !== "interpretation" && narration.includes(claim.quote) && claim.status !== "supported" && claim.status !== "excluded" && !claim.links.some((link) => link.relation === "supports");
+
+/** Sahne satırının sağı: kaç dayanak var (biri eskidiyse sarı uyarı) ve kaç iddianın kaynağı yok. */
+export function sourceBadge(view: Research | undefined, { id, narration }: Scene): { count: number; stale: boolean; missing: number } {
+  if (!view) return { count: 0, stale: false, missing: 0 };
+  const claims = claimsOf(view, id), linked = claims.filter((claim) => claim.links.length);
+  return { count: new Set(linked.flatMap((claim) => claim.links.map((link) => link.sourceId))).size, stale: linked.some((claim) => claim.status === "stale"), missing: claims.filter((claim) => unsourced(claim, narration)).length };
 }
 
 const domain = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/^www\./, "") : url);
@@ -111,7 +117,7 @@ function SourceLine({ source, mark }: { source: ResearchSource; mark: string }) 
 }
 
 /** Bir iddia: cümlesi, kaynakları, uyarısı; "Ayrıntı" altında ifade, tür, ilişki, inceleme kararı ve kaynak alanları. */
-function ClaimBlock({ claim, view, sceneId, quote, disabled, save }: { claim: Claim; view: Research; sceneId: string; quote: string; disabled: boolean; save: Save }) {
+function ClaimBlock({ claim, view, sceneId, narration = "", quote, disabled, save }: { claim: Claim; view: Research; sceneId: string; narration?: string; quote: string; disabled: boolean; save: Save }) {
   const { t } = useI18n();
   // İddiaya başka yerden bağ eklendiyse (parmak izi değişir) taslak düşer: kaydedince o bağ silinmez.
   const [draft, setEdit] = useState<{ base: string; value: Pick<Claim, "statement" | "kind" | "links"> }>();
@@ -123,6 +129,7 @@ function ClaimBlock({ claim, view, sceneId, quote, disabled, save }: { claim: Cl
   return (
     <div className="flex flex-col gap-1.5 border-t border-kit-line pt-3">
       <blockquote className="break-words">“{claim.quote}”</blockquote>
+      {unsourced(claim, narration) && <p data-unsourced className="text-kit-small text-kit-accent">{t("video-stops.sources.unsourced")}</p>}
       {claim.links.map((link) => {
         const source = sourceOf(link.sourceId);
         return source && <SourceLine key={link.sourceId} source={source} mark={link.relation === "supports" ? "✓" : `${t(`research.relation.${link.relation}`)}:`} />;
@@ -249,7 +256,7 @@ export function DayanakKarti({ scene, index, sceneIds, selection, view, error, b
           <Dugme look="ghost" size={36} onClick={onClose}>{t("common.close")}</Dugme>
         </div>
         {claims.length === 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.sources.none")}</p>}
-        {claims.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} sceneId={scene.id} quote={quote} disabled={busy} save={save} />)}
+        {claims.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} sceneId={scene.id} narration={scene.narration} quote={quote} disabled={busy} save={save} />)}
         {quote && <AddLink key={scene.id} sceneId={scene.id} quote={quote} disabled={busy} save={save} />}
         {error && <p role="alert" className="text-kit-small break-words text-kit-red">{error}</p>}
         {(loose.length > 0 || orphans.length > 0) && (

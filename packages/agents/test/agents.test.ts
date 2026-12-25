@@ -3,6 +3,7 @@ import { AssetPlan } from "@ys/core";
 import {
   AgentError,
   ViewGateOut,
+  AssetGateOut,
   artDirector,
   assetGate,
   assetGuess,
@@ -148,6 +149,8 @@ describe("senaryo ajanları", () => {
     expect(b.system).toContain("Speakability in en");
     expect(b.system).not.toContain("Lessons from previous episodes");
     expect(b.prompt).toContain(`Draft script:\n${JSON.stringify(script, null, 2)}`);
+    // Araştırma verilmese de iddialar listelenir: kaynağı olmayanı Senaryo durağı yapımcıya işaretler (KOK-NEDEN 11).
+    for (const s of [a.system, b.system]) expect(s).toContain("in its claims array, whether or not research is supplied");
   });
 
   it("notla yeniden yazmada senarist mevcut senaryoyu ve notu, doktor notu istemin sonunda görür", async () => {
@@ -341,15 +344,17 @@ describe("görsel denetçiler", () => {
 
   it("hikâye denetimi ayrı çağrıdır: kare başına anlatılan, duyulan ve henüz anlatılmayan ayrı yazılır", async () => {
     const frames = [
-      { shotId: "s2-sh1", image: img(3), before: "Camide uyandım.", during: "Sonra yazdım.", after: "Kitap oldu.", place: "Ahi Çelebi Camii" },
+      { shotId: "s2-sh1", image: img(3), before: "Camide uyandım.", during: "Sonra yazdım.", after: "Kitap oldu.", place: "Ahi Çelebi Camii", objects: ["seyahatname: old book", "horse: brown horse"] },
       { shotId: "s3-sh1", image: img(4), before: "", during: "", after: "" },
     ];
     const a = await capture((d) => storyCritic(frames, d));
     expect(a.prompt).toBe(
-      'Image 1 = s2-sh1\n  Told before this frame: "Camide uyandım."\n  Heard during this frame: "Sonra yazdım."\n  NOT told yet: "Kitap oldu."\n  Drawn background: "Ahi Çelebi Camii"\nImage 2 = s3-sh1\n  Told before this frame: nothing, the video starts here\n  Heard during this frame: nothing\n  NOT told yet: nothing, the video ends here\nAnswer all 3 checks for each of the 2 image(s).',
+      'Image 1 = s2-sh1\n  Told before this frame: "Camide uyandım."\n  Heard during this frame: "Sonra yazdım."\n  NOT told yet: "Kitap oldu."\n  Drawn background: "Ahi Çelebi Camii"\n  Drawn objects: "seyahatname: old book"; "horse: brown horse"\nImage 2 = s3-sh1\n  Told before this frame: nothing, the video starts here\n  Heard during this frame: nothing\n  NOT told yet: nothing, the video ends here\nAnswer all 3 checks for each of the 2 image(s).',
     );
     expect(a.system).toContain("- off_story: Does the frame show what the narration is telling");
     expect(a.system).toContain("only in the 'not told yet' part");
+    // Kitap anlatılmadan önce çizildiğinde denetçi onu "sıradan bir eşya" sayıyordu: nesnenin ne olduğu adıyla verilir.
+    expect(a.system).toContain("a drawn object is what its name says, even when it looks generic");
     // Yalnız anılan kişi (kutsal kişi hiç çizilmez) eksik sayılmaz: yoksa düzeltme turu onu çizdirmeye çalışırdı.
     expect(a.system).toContain("A person the story only speaks of need not be drawn, and sacred figures never are");
     // Geride kalan mekân ayrı bir maddedir: tek "off_story" sorusunda denetçi öndeki nesneye bakıp arka planı geçiyordu.
@@ -528,6 +533,8 @@ describe("görsel denetçiler", () => {
     // 5 Kas, Amazon: ufka uzanan çöl yolunda yandan çizilmiş araba yolu enlemesine kesip park etmiş gibi duruyordu.
     expect(b.system).toContain("one receding toward the horizon or a vanishing point is a defect");
     expect(b.system).toContain("rain, snow or dots scattered over the walls and floor instead of only inside the windows is a defect");
+    expect(b.system).toContain("floorReads false");
+    expect(AssetGateOut.safeParse({ recognizable: 8, fidelity: null, limbs: null, defects: [] }).success).toBe(false);
   });
 
   it("photo kapısı referans kartıyla gerçekçi karakter benzerliğini değerlendirir", async () => {
@@ -549,7 +556,7 @@ describe("görsel denetçiler", () => {
     expect(withoutRefs.prompt).not.toContain("Intended view");
     const vector = await capture((d) => assetGate({ kind: "character", name: "Billy", description: "rider", guess, drawing: img(2), view: "rear view" }, d));
     expect(vector.prompt).not.toContain("Intended view");
-    expect(ViewGateOut.parse({ recognizable: 8, fidelity: null, limbs: null, defects: [] }).issues).toEqual([]);
+    expect(ViewGateOut.parse({ recognizable: 8, fidelity: null, limbs: null, floorReads: null, defects: [] }).issues).toEqual([]);
   });
 
   it("prop fiziği ajanı adı ve tarifi gönderir", async () => {
@@ -575,6 +582,7 @@ describe("vektör ajanları", () => {
     expect(a.system).toContain("The 1 attached image(s) are real references");
     expect(a.system).toContain("runs straight across the frame from left to right on the ground, never toward the horizon");
     expect(a.system).toContain("Weather seen from an interior (rain, snow) stays inside the window panes");
+    expect(a.system).toContain("A rug, carpet or mat lies flat on the ground");
     expect(a.prompt).toBe("Location: Station\nwooden");
     expect(a.images).toEqual(["Bw=="]);
     const b = await capture((d) => assetPlanner({ kind: "prop", name: "Saddle", description: "leather" }, style, d));

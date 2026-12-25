@@ -230,7 +230,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 const impact = voiced ? (shots ? t("video-stops.script.impact", { n: shots }) : t("video-stops.script.impactVoice")) : shots ? t("video-stops.script.impactShots", { n: shots }) : undefined;
                 const text = draftOf(scene);
                 const edit = state.narrationEdit?.sceneId === scene.id ? state.narrationEdit.id : undefined;
-                const badge = sourceBadge(research.view, scene.id);
+                const badge = sourceBadge(research.view, scene);
                 const selection = selectionOf(scene.id);
                 return (
                   <li key={scene.id} id={`scene-${state.id}-${scene.id}`} onClick={() => setActive(scene.id)} onFocus={() => setActive(scene.id)} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
@@ -259,6 +259,11 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                       {(badge.count > 0 || badge.stale) && (
                         <button type="button" className={`kit-focus min-h-9 cursor-pointer rounded text-kit-small underline underline-offset-4 ${badge.stale ? "text-kit-accent" : ""}`} onClick={() => openSources(scene.id, "show")}>
                           {badge.stale ? t("video-stops.sources.check") : badge.count === 1 ? t("video-stops.sources.one") : t("video-stops.sources.count", { n: badge.count })}
+                        </button>
+                      )}
+                      {badge.missing > 0 && (
+                        <button type="button" className="kit-focus min-h-9 cursor-pointer rounded text-kit-small text-kit-accent underline underline-offset-4" onClick={() => openSources(scene.id, "show")}>
+                          {badge.missing === 1 ? t("video-stops.sources.unsourcedOne") : t("video-stops.sources.unsourcedMany", { n: badge.missing })}
                         </button>
                       )}
                     </span>

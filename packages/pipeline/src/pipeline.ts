@@ -176,6 +176,7 @@ import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
 import { boardAccent, cleanMath, renderBoard } from "./manim.ts";
 import { lintShot } from "@ys/video/lint";
+import { isFurniture } from "@ys/video/callout";
 import { stillMoment } from "@ys/video/moment";
 import { withSets } from "./set-dressing.ts";
 import { restoreWords, sayPlan } from "./pronounce.ts";
@@ -396,7 +397,7 @@ export const joinTexts = (items: Text[], key: "log.join.line" | "log.join.indent
 /** Kapı puanının okunur hali (tanınırlık, varsa gerçeğe sadakat). */
 /** Puanlar ve eşiğin altında kalanların adı: "✗" tek başına hangisinin düşük olduğunu söylemiyordu. */
 const scoreText = (kind: GatedKind, r: { scores: GateScores; guess: string }): Msg => {
-  const { recognizable, fidelity, limbs } = r.scores;
+  const { recognizable, fidelity, limbs, floorReads } = r.scores;
   let score: Msg =
     fidelity !== undefined
       ? msg("log.gate.scoreFidelity", { recognizable, guess: r.guess, fidelity })
@@ -406,6 +407,7 @@ const scoreText = (kind: GatedKind, r: { scores: GateScores; guess: string }): M
   if (recognizable < min) score = msg("log.gate.lowRecognizable", { score, min });
   if (fidelity !== undefined && fidelity < QUALITY_GATE.fidelityMin) score = msg("log.gate.lowFidelity", { score, min: QUALITY_GATE.fidelityMin });
   if (limbsFailed(limbs)) score = msg("log.gate.lowLimbs", { score, min: QUALITY_GATE.limbsMin });
+  if (floorReads === false) score = msg("log.gate.lowFloor", { score });
   return score;
 };
 
@@ -1317,6 +1319,8 @@ export class EpisodePipeline {
         fidelity: references && gate.fidelity !== null && state.input.realism !== false ? gate.fidelity : undefined,
         // Uzuvlar yalnız karakterde puanlanır (iskelette her jestte döner).
         ...(brief.kind === "character" && gate.limbs !== null ? { limbs: gate.limbs } : {}),
+        // Zemin yalnız mekânda sorulur.
+        ...(brief.kind === "background" && typeof gate.floorReads === "boolean" ? { floorReads: gate.floorReads } : {}),
       },
       guess: guess.guess,
       defects: gate.defects,
@@ -1432,6 +1436,7 @@ export class EpisodePipeline {
       recognizable: r.scores.recognizable,
       fidelity: r.scores.fidelity,
       limbs: r.scores.limbs,
+      floorReads: r.scores.floorReads,
       passed: gatePasses(brief.kind, r.scores),
       defects: r.defects,
       attempts,
@@ -1472,7 +1477,7 @@ export class EpisodePipeline {
     // harcamadan kullanılır.
     const previous = state.assetChecks?.[key];
     if (previous?.rejectedKey) {
-      const scores = { recognizable: previous.recognizable, fidelity: state.input.realism === false ? undefined : previous.fidelity, limbs: previous.limbs };
+      const scores = { recognizable: previous.recognizable, fidelity: state.input.realism === false ? undefined : previous.fidelity, limbs: previous.limbs, floorReads: previous.floorReads };
       const svg = await this.deps.store.get(previous.rejectedKey);
       const rejectedMeta = await getJson<VectorAssetMeta>(this.deps.store, `${previous.rejectedKey}.json`);
       if (svg && rejectedMeta && gatePasses(brief.kind, scores)) {
@@ -2168,11 +2173,22 @@ export class EpisodePipeline {
       const id = baseBackgroundId(s.vector.background);
       return state.cast?.locations.find((l) => l.id === id)?.name ?? state.vectorProps?.[id]?.description;
     };
+    // Karede çizili eşyalar adıyla: denetçi anlatılmadan önce gösterilen kitabı "sıradan bir eşya" sayıyordu (25 Ara,
+    // Evliya s2-sh3, Seyahatname). Yönetmenin uydurduğu eşyanın adı kimliğidir ("p-seyahatname"). Set eşyası ve mobilya
+    // hikâyenin söylediği şey değildir.
+    const drawnObjects = (s: PlannedShotState) =>
+      [...new Set(s.vector?.layers.map((l) => l.asset))].flatMap((id) => {
+        const prop = state.vectorProps?.[id];
+        const asset = timeline.vectorAssets[id];
+        if (!prop || !asset || prop.set || isFurniture(asset)) return [];
+        return [`${prop.name ?? id.replace(/^p(rop)?[-_]/, "").replace(/[-_]+/g, " ")}: ${prop.description}`];
+      });
     // Karenin anlatımdaki yeri kelime zamanlarından: öncesi, karede duyulan, henüz anlatılmayan.
     const narrationAt = (shotId: string) => {
       const s = shots.find((x) => x.id === shotId)!;
       const place = drawnPlace(s);
-      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}) };
+      const objects = drawnObjects(s);
+      return { before: spoken(0, s.startMs), during: spoken(s.startMs, s.endMs), after: spoken(s.endMs, Infinity), ...(place ? { place } : {}), ...(objects.length ? { objects } : {}) };
     };
     const critique = async (batch: typeof shots) => {
       const items = await Promise.all(
@@ -3109,6 +3125,7 @@ export class EpisodePipeline {
       recognizable: best.res.scores.recognizable,
       fidelity: best.res.scores.fidelity,
       limbs: best.res.scores.limbs,
+      floorReads: best.res.scores.floorReads,
       passed: gatePasses(kind, best.res.scores),
       defects: best.res.defects,
       attempts: draws,

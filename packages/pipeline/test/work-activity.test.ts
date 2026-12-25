@@ -201,7 +201,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
           ? { prompt: "Improved portrait prompt" }
           : agentIndex === 2
             ? { guess: "Mira", confidence: 9 }
-            : { recognizable: 9, fidelity: 8, limbs: 8, defects: [] };
+            : { recognizable: 9, fidelity: 8, limbs: 8, floorReads: null, defects: [] };
         yield {
           type: "result",
           subtype: "success",
@@ -453,7 +453,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
         call++;
         const output = call % 2 === 1
           ? { guess: "Ali", confidence: 8 }
-          : { recognizable: 4, fidelity: 4, limbs: 4, defects: ["bad"] };
+          : { recognizable: 4, fidelity: 4, limbs: 4, floorReads: null, defects: ["bad"] };
         yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.002, duration_ms: 80, structured_output: output };
       })()) as unknown as QueryFn,
     };
