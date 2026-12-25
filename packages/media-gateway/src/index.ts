@@ -24,6 +24,7 @@ export {
   OpenAiCompatI2IAdapter,
   OpenAiCompatImageAdapter,
   OpenAiCompatTtsAdapter,
+  clearOpenAiTtsFormatCache,
   probeOpenAiModels,
   type OpenAiCompatOptions,
   type OpenAiImagesResponse,

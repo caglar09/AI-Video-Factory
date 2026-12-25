@@ -115,12 +115,12 @@ export const GATEWAY_MESSAGES = {
   },
   "gw.omniroute.noImage": { tr: "OmniRoute görsel döndürmedi ({reason})", en: "OmniRoute returned no image ({reason})" },
   "gw.openai.chosenVoiceHint": {
-    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa \"Sesi değiştir\" bölümünde bir ses adı yazın.",
-    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name under \"Change the voice\".",
+    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa \"Sesi değiştir\" bölümünde bir ses adı yazın",
+    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name under \"Change the voice\"",
   },
   "gw.openai.ttsVoiceHint": {
-    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa sağlayıcı kartındaki Ses kimliği alanına bir ses adı yazın.",
-    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name in the Voice field of the provider card.",
+    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa sağlayıcı kartındaki Ses kimliği alanına bir ses adı yazın",
+    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name in the Voice field of the provider card",
   },
   "gw.openai.httpError": { tr: "HTTP {status} ({host}): {reason}", en: "HTTP {status} ({host}): {reason}" },
   "gw.openai.badJson": { tr: "Sağlayıcı geçersiz JSON yanıtı döndürdü ({host})", en: "Provider returned invalid JSON ({host})" },

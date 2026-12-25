@@ -14,6 +14,7 @@ import {
 } from "@ys/core";
 import {
   buildOpenAiCompatProviders,
+  clearOpenAiTtsFormatCache,
   ContentRejectedError,
   createProvidersFromEnv,
   OPENAI_IMAGE_TIMEOUT_MS,
@@ -35,6 +36,7 @@ const emptyComfy = () => {
 };
 
 afterEach(() => {
+  clearOpenAiTtsFormatCache();
   resetRuntimeEnv();
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -598,5 +600,159 @@ describe("OpenAiCompatI2IAdapter (i2i_multiref)", () => {
     const partial = createProvidersFromEnv(env, emptyComfy(), new Date(), "linux", { providers: [t2iOnly] });
     expect(partial.providers.map((p) => p.id)).toEqual(expect.arrayContaining(["openai:omniroute:seedream", "omniroute-i2i:seedream"]));
     expect(partial.providers.map((p) => p.id)).not.toContain("omniroute:seedream");
+  });
+});
+
+describe("OpenAiCompatTtsAdapter ses biçimi (wav reddedilirse mp3)", () => {
+  const req = { capability: "tts", quality: "draft", text: "hi" } as const;
+  const REASON = 'response_format "wav" is not supported by this provider. Supported: mp3, pcm.';
+  const reject = (message = REASON, status = 400) => jsonRes({ error: { message } }, status);
+  const mp3 = () => new Response(new Uint8Array([0x49, 0x44, 0x33, 4]), { headers: { "content-type": "audio/mpeg" } });
+  const wav = () => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { "content-type": "audio/wav" } });
+  const format = (init: RequestInit) => (JSON.parse(String(init.body)) as { response_format: string }).response_format;
+  const picky = () => mockFetch((_url, init) => (format(init) === "wav" ? reject() : mp3()));
+  const tts = (overrides: Partial<OpenAiProviderConfig> = {}, model = "kokoro") => new OpenAiCompatTtsAdapter(localInstance(overrides), model);
+  const failure = async (adapter: OpenAiCompatTtsAdapter, fetchFn: typeof fetch, extra: { voicePinned?: true } = {}) => {
+    const err = await adapter.generate({ ...req, ...extra }, { fetch: fetchFn }).catch((e: unknown) => e);
+    return formatText("en", (err as { text: never }).text);
+  };
+
+  it("wav kabul edilince tek istek gider", async () => {
+    const m = mockFetch(wav);
+    expect((await tts().generate(req, { fetch: m.fetch })).files[0]!.mimeType).toBe("audio/wav");
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav"]);
+  });
+
+  it("biçim reddedilirse mp3 ile bir kez yineler, sonraki çağrı doğrudan mp3 ister", async () => {
+    const m = picky();
+    expect((await tts().generate(req, { fetch: m.fetch })).files[0]!.mimeType).toBe("audio/mpeg");
+    await tts().generate(req, { fetch: m.fetch });
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav", "mp3", "mp3"]);
+    const [first, second] = m.calls.map((c) => JSON.parse(String(c.init.body)) as Record<string, unknown>);
+    expect({ ...second, response_format: "wav" }).toEqual(first);
+    // Başka model ve başka sunucu kendi biçimini ayrıca öğrenir.
+    await tts({}, "other").generate(req, { fetch: m.fetch });
+    await tts({ baseUrl: "http://localhost:9999/v1" }).generate(req, { fetch: m.fetch });
+    expect(m.calls.slice(3).map((c) => format(c.init))).toEqual(["wav", "mp3", "wav", "mp3"]);
+  });
+
+  it("eşzamanlı sahnelerin her biri gönderdiği biçime göre yineler", async () => {
+    const m = picky();
+    const files = await Promise.all([1, 2, 3].map(() => tts().generate(req, { fetch: m.fetch })));
+    expect(files.map((f) => f.files[0]!.mimeType)).toEqual(["audio/mpeg", "audio/mpeg", "audio/mpeg"]);
+    expect(m.calls.map((c) => format(c.init)).sort()).toEqual(["mp3", "mp3", "mp3", "wav", "wav", "wav"]);
+  });
+
+  it("422 ve farklı yazılan biçim redlerini tanır", async () => {
+    for (const message of ["Unsupported audio format", "wav is not supported for this model", "Invalid response format"]) {
+      clearOpenAiTtsFormatCache();
+      const m = mockFetch((_url, init) => (format(init) === "wav" ? reject(message, 422) : mp3()));
+      await tts().generate(req, { fetch: m.fetch });
+      expect(m.calls).toHaveLength(2);
+    }
+  });
+
+  it("iki biçim de reddedilirse ilk neden görünür; ses ipucu ve çift nokta yoktur", async () => {
+    for (const adapter of [tts(), tts({ models: { tts: "kokoro" } })]) {
+      const m = mockFetch((_url, init) => reject(format(init) === "wav" ? REASON : 'response_format "mp3" is not supported.'));
+      const text = await failure(adapter, m.fetch, { voicePinned: true });
+      expect(m.calls).toHaveLength(2);
+      expect(text).toContain("Supported: mp3, pcm");
+      expect(text).not.toContain("The voice is empty");
+      expect(text).not.toContain("..");
+    }
+  });
+
+  it("mp3 isteği başka nedenle düşerse o hata görünür ve biçim saklanmaz", async () => {
+    const m = mockFetch((_url, init) => (format(init) === "wav" ? reject() : reject("voice is required.")));
+    const text = await failure(tts({ models: { tts: "kokoro" } }), m.fetch);
+    expect(text).toContain("voice is required. The voice is empty");
+    expect(text).not.toContain("..");
+    await failure(tts({ models: { tts: "kokoro" } }), m.fetch);
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav", "mp3", "wav", "mp3"]);
+  });
+
+  it("saklanan mp3 sonradan reddedilirse unutulur, aynı çağrıda yinelenmez", async () => {
+    let refuse = false;
+    const m = mockFetch((_url, init) => (format(init) === "wav" || refuse ? reject() : mp3()));
+    await tts().generate(req, { fetch: m.fetch });
+    refuse = true;
+    await failure(tts(), m.fetch);
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav", "mp3", "mp3"]);
+    refuse = false;
+    await tts().generate(req, { fetch: m.fetch });
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav", "mp3", "mp3", "wav", "mp3"]);
+  });
+
+  it("saklı mp3 isteği biçim dışı bir hatayla düşerse biçim korunur", async () => {
+    let down = false;
+    const m = mockFetch((_url, init) => (format(init) === "wav" ? reject() : down ? reject("boom", 500) : mp3()));
+    await tts().generate(req, { fetch: m.fetch });
+    down = true;
+    await failure(tts(), m.fetch);
+    down = false;
+    await tts().generate(req, { fetch: m.fetch });
+    expect(m.calls.map((c) => format(c.init))).toEqual(["wav", "mp3", "mp3", "mp3"]);
+  });
+
+  it("biçimle ilgisiz 400, 5xx, zaman aşımı ve ağ hatasında yinelemez", async () => {
+    for (const handler of [
+      () => reject("voice is required"),
+      () => reject("Unsupported language"),
+      () => reject(REASON, 500),
+      () => reject(REASON, 429),
+      () => Promise.reject(new TypeError("fetch failed: response_format")),
+      () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+    ]) {
+      const m = mockFetch(handler);
+      await expect(tts().generate(req, { fetch: m.fetch })).rejects.toBeDefined();
+      expect(m.calls).toHaveLength(1);
+    }
+  });
+
+  it("iptal edilmişse mp3 isteğini göndermez; iptal sinyali iki isteğe de geçer", async () => {
+    const stop = new AbortController();
+    const m = mockFetch(() => {
+      stop.abort();
+      return reject();
+    });
+    await expect(tts().generate(req, { fetch: m.fetch, signal: stop.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(m.calls).toHaveLength(1);
+    const live = new AbortController();
+    const ok = picky();
+    await tts().generate(req, { fetch: ok.fetch, signal: live.signal });
+    live.abort();
+    expect(ok.calls.map((c) => c.init.signal?.aborted)).toEqual([true, true]);
+  });
+
+  it("gerçek yerel sunucudan 64 KB üstü mp3 yanıtını eksiksiz alır", async () => {
+    const audio = Buffer.alloc(300_000, 7);
+    audio.set([0x49, 0x44, 0x33]);
+    const formats: string[] = [];
+    const srv = createServer((request, res) => {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk));
+      request.on("end", () => {
+        const asked = (JSON.parse(body) as { response_format: string }).response_format;
+        formats.push(asked);
+        if (asked === "wav") {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: { message: REASON } }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "audio/mpeg" });
+        res.end(audio);
+      });
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      const out = await tts({ baseUrl: `http://127.0.0.1:${port}/v1` }).generate(req, {} as never);
+      expect(out.files[0]!.mimeType).toBe("audio/mpeg");
+      expect(Buffer.from(out.files[0]!.bytes).equals(audio)).toBe(true);
+      expect(formats).toEqual(["wav", "mp3"]);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
   });
 });
