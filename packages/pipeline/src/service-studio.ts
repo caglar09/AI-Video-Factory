@@ -61,7 +61,7 @@ import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from 
 import { characterWorkRunning } from "./character-jobs.ts";
 import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction, type CharacterWorkActionResult } from "./character-work.ts";
 import { reopenGameAssetItems } from "./game-asset.ts";
-import { approvalFor } from "./cost-approval.ts";
+import { approvalFor, seenCost, type SeenCost } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { Model3dWorkModule } from "./model3d.ts";
@@ -1010,7 +1010,7 @@ export async function handleProjectWorkAction(
     if (deps.getJob(workId)?.status === "running") {
       throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
     }
-    const work = await approveWorkCost(deps.store, projectId, workId, typeof body.usd === "number" ? body.usd : undefined);
+    const work = await approveWorkCost(deps.store, projectId, workId, seenCost(body));
     try {
       const job = await deps.startJob(work.id, WORK_JOB_LABELS[current.kind], [work.kind, "run", projectId, work.id]);
       return { work, job };
@@ -1222,13 +1222,13 @@ async function lockOr409(store: AssetStore, owner: string, key: string): Promise
 }
 
 /** Bir üretim işinin bekleyen harcama sorusunu onaylar (iş kilidi altında); işi başlatmaz. */
-export async function approveWorkCost(store: AssetStore, projectId: string, workId: string, seenUsd?: number): Promise<WorkState> {
+export async function approveWorkCost(store: AssetStore, projectId: string, workId: string, seen?: SeenCost): Promise<WorkState> {
   const repo = new ProjectRepo(store);
   const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
   try {
     const work = await repo.getWork(projectId, workId);
     if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
-    const approval = approvalFor(work.waitingFor, work.costRequest, seenUsd, work.input.costApproval as CostApproval | undefined);
+    const approval = approvalFor(work.waitingFor, work.costRequest, seen, work.input.costApproval as CostApproval | undefined);
     work.input = { ...work.input, costApproval: approval };
     delete work.costRequest;
     delete work.waitingFor;

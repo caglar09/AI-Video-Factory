@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Karakter kurma (06) ve görünüm onayı (07) ekranları (F15).
+import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BuildView } from "../../src/app/characters/[id]/build/build-view.tsx";
@@ -252,7 +253,7 @@ describe("06: ana resmi seç", () => {
     renderIn(<BuildView build={fresh({ work: work({ gate: "cost", cost }) })} step="main" />);
     expect(screen.queryByRole("button", { name: tr("character-build.main.draw") })).toBeNull();
     await click(tr("cost.approve.action"));
-    expect(calls).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4 } }]);
+    expect(calls).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4, question: costQuestion(cost) } }]);
     expect(router.refresh).toHaveBeenCalled();
   });
 
@@ -736,11 +737,23 @@ describe("07: görünüm onayı", () => {
     expect(screen.getAllByRole("alert").map((node) => node.textContent)).toEqual(["Kota doldu", tr("character-build.page.actionFailed", { reason: "Başlatılamadı" })]);
   });
 
+  it("soru değiştiği için reddedilen onayda sayfa yenilenir ve sunucunun cümlesi kartta kalır", async () => {
+    server(() => json({ error: "Harcama sorusu değişti" }, 409));
+    for (const view of [() => renderIn(<BuildView build={fresh({ work: work({ gate: "cost", cost }) })} step="main" />), () => looks({ work: work({ gate: "cost", cost }) })]) {
+      router.refresh.mockClear();
+      view();
+      await click(tr("cost.approve.action"));
+      expect(screen.getByRole("alert").textContent).toBe("Harcama sorusu değişti");
+      expect(router.refresh).toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
   it("harcama onayı bandın üstünde durur", async () => {
     const calls = server();
     looks({ work: work({ gate: "cost", cost }) });
     await click(tr("cost.approve.action"));
-    expect(posts(calls)).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4 } }]);
+    expect(posts(calls)).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4, question: costQuestion(cost) } }]);
   });
 
   it("ana resmi olmayan karakter ana resim adımına yönlendirilir; adaylar çizilirken onay sorulmaz", () => {

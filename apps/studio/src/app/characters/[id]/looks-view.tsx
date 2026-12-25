@@ -300,7 +300,7 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   const stopped = work && (work.state === "error" || (work.state === "stopped" && build.boxes.some((box) => box.requested)));
   const notices = (
     <>
-      {work?.cost && <CostApprovalCard request={work.cost} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.cost!); router.refresh(); }} />}
+      {work?.cost && <CostApprovalCard request={work.cost} onApprove={async () => { try { await approveWorkCostRequest(work.projectId, work.id, work.cost!); } finally { router.refresh(); } }} />}
       {stopped && (
         <div className="flex flex-col gap-3 rounded-[18px] border border-kit-red bg-kit-card p-5">
           <p role="alert">{work.error ?? t(work.state === "error" ? "character-build.page.failed" : "character-build.page.stopped")}</p>

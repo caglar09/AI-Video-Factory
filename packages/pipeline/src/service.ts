@@ -647,6 +647,7 @@ export async function makeYoutubeShorts(
 }
 // actions.ts'deki newEpisodeState'i doğrudan dışa aktarmak yerine dahili alias kullanıyoruz (barrel çakışmasını önler).
 import { newEpisodeState as createNewEpisodeState } from "./actions.ts";
+import { seenCost } from "./cost-approval.ts";
 import { discardChange } from "./draft.ts";
 import { checkVoiceSwitch, restoreVersion, setVersionPinned } from "./version-read.ts";
 
@@ -1154,7 +1155,7 @@ export type EpisodeAction =
   | { type: "approve-preview" }
   | { type: "accept-weak"; id: string }
   | { type: "revoice"; sceneId: string }
-  | { type: "approve-cost"; usd?: unknown }
+  | { type: "approve-cost"; usd?: unknown; question?: unknown }
   | { type: "change-voice"; voiceId: string }
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown }
   | { type: "discard-change" }
@@ -1457,7 +1458,7 @@ export async function dispatchEpisodeAction(
     case "approve-cost": {
       let retry: string[] = [];
       await episodes.update(id, (s) => {
-        retry = approveCost(s, typeof action.usd === "number" ? action.usd : undefined);
+        retry = approveCost(s, seenCost(action));
       });
       await deps.startJob(id, "job.resume", retry);
       break;

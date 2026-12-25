@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Stüdyo (F10): ilk açılış (01), akış ve beş durumlu iş kartı (02), kart eylemleri, süzgeç ve proje seçimi.
+import { costQuestion } from "@ys/core/cost";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CostRequest } from "@ys/core";
 import { renderToString } from "react-dom/server";
@@ -334,7 +335,7 @@ describe("Feed", () => {
     const approve = within(cardEl("Onaylı")).getByRole("button", { name: tr("cost.approve.action") });
     fireEvent.click(approve);
     await waitFor(() => expect(screen.getByText("Tavan aşıldı")).toBeTruthy());
-    expect(bodyOf("/api/projects/p1/works/w1")).toEqual({ action: "approve-cost", usd: 0.4 });
+    expect(bodyOf("/api/projects/p1/works/w1")).toEqual({ action: "approve-cost", usd: 0.4, question: costQuestion(request) });
     answer = json({ ok: true });
     fireEvent.click(within(cardEl("Onaylı")).getByRole("button", { name: tr("cost.approve.action") }));
     await waitFor(() => expect(calls("/api/projects/p1/works/w1")).toHaveLength(2));

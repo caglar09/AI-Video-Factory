@@ -37,7 +37,7 @@ export function WorkLivePanel({
   const [job, setJob] = useState<JobView | null>(initialJob);
   const [status, setStatus] = useState<WorkStatusInfo>(() => initialJob?.status === "running" ? { status: "running", stage: initialWork.activeStage ?? initialStatus.stage } : initialStatus);
 
-  const { polling, loadFailed, startPolling } = useWorkPoll<JobView>({
+  const { polling, loadFailed, startPolling, refresh } = useWorkPoll<JobView>({
     projectId: work.projectId,
     workId: work.id,
     initialStatus,
@@ -76,7 +76,11 @@ export function WorkLivePanel({
 
       {work.waitingFor === "cost" && work.costRequest ? (
         job?.status !== "running" && (
-          <CostApprovalCard request={work.costRequest} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.costRequest!); handleRetryStarted(); }} />
+          <CostApprovalCard request={work.costRequest} onApprove={async () => {
+            // Reddedilirse kayıt yeniden okunur: kart güncel soruyu gösterir.
+            await approveWorkCostRequest(work.projectId, work.id, work.costRequest!).catch(async (e: unknown) => { await refresh(); throw e; });
+            handleRetryStarted();
+          }} />
         )
       ) : work.waitingFor && (
         <p className="card border-accent/40 text-sm text-accent">

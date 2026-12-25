@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { costQuestion } from "@ys/core/cost";
 import type { EpisodeState } from "@ys/pipeline/light";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -72,7 +73,7 @@ describe("StopStatus", () => {
     await click(screen.getByRole("button", { name: tr("cost.approve.seeShots") }));
     expect(onSeeShots).toHaveBeenCalled();
     await click(screen.getByRole("button", { name: tr("cost.approve.action") }));
-    expect(send).toHaveBeenCalledWith({ type: "approve-cost", usd: 0.4 });
+    expect(send).toHaveBeenCalledWith({ type: "approve-cost", usd: 0.4, question: costQuestion(costRequest) });
   });
 
   it("offers to resume a stopped or a stalled run", async () => {

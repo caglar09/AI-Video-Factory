@@ -85,7 +85,7 @@ export const PIPELINE_MESSAGES = {
   // ---- çalışma ve ajanlar ----
   "log.run.models": { tr: "  model seçimi: {list}", en: "  model choice: {list}" },
   "err.cost.notWaiting": { tr: "Onay bekleyen bir tutar yok", en: "No amount is waiting for approval" },
-  "err.cost.changed": { tr: "Tutar değişti; güncel tutarı görüp yeniden onayla", en: "The amount changed; review the new amount and approve again" },
+  "err.cost.changed": { tr: "Harcama sorusu değişti; güncel soruyu okuyup yeniden onaylayın", en: "The spending question changed; read the new one and approve again" },
   "log.cost.waiting": { tr: "⏸ harcama onayı bekleniyor: ~{usd} ({provider})", en: "⏸ waiting for spending approval: ~{usd} ({provider})" },
   "log.cost.approved": { tr: "  harcama onaylandı: {usd} (en çok {ceiling})", en: "  spending approved: {usd} (at most {ceiling})" },
   "log.agent.failed": { tr: "  ajan {agent} başarısız · ${cost}", en: "  agent {agent} failed · ${cost}" },

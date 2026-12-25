@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_ROLES, approvalCapUsd, PhotoWorkInput, usd, type Capability, approveCard, CharacterWorkInput } from "@ys/core";
+import { AGENT_ROLES, approvalCapUsd, costQuestion, msg, PhotoWorkInput, usd, type Capability, approveCard, CharacterWorkInput } from "@ys/core";
 import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, type PriceRule, type ProviderAdapter, type RouteChoice } from "@ys/media-gateway";
-import { approveCost } from "../src/actions.ts";
+import { approveCost, EpisodeRepo } from "../src/actions.ts";
 import { estimateEpisode, quoteRequest, remainingPaid } from "../src/estimate.ts";
 import { characterWorkRunning } from "../src/character-jobs.ts";
 import { CharacterRepository } from "../src/characters.ts";
@@ -9,6 +9,7 @@ import { CharacterWorkModule } from "../src/character-work.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { enforceMaxBudget } from "../src/service-paths.ts";
 import { approvalFor, costRequestOf, spendLimits } from "../src/cost-approval.ts";
+import { dispatchEpisodeAction } from "../src/service.ts";
 import { getInboxProject, ProjectRepo, runWork } from "../src/works.ts";
 import { PhotoWorkModule } from "../src/photo.ts";
 import { putSlotCard } from "./card-fixtures.ts";
@@ -74,6 +75,8 @@ function episode(providers: ProviderAdapter[], o: { budgetUsd?: number; routing?
   );
   return { h, ledger, store, state, voice: async (id: string) => h.pipeline.run(id, { only: "voice" }) };
 }
+
+const actionDeps = (store: MemStore) => ({ store, repo: new EpisodeRepo(store), isBusy: async () => false, startJob: vi.fn(async () => ({})), cancelJob: () => {} });
 
 const approve = async (h: Harness, id: string) => {
   const state = await h.load(id);
@@ -149,6 +152,46 @@ describe("bölüm: sınır yazılmamış", () => {
     const now = await h.load(id);
     expect(() => approveCost(now, now.costRequest!.usd + 0.01)).toThrow();
     expect(now.costApproval).toBeUndefined();
+  });
+
+  it("tutarı aynı, servisi başka olan soru görülen sorunun onayıyla geçmez; hiçbir şey yazılmaz", async () => {
+    const { h, store, state, voice } = episode([unknown()]);
+    const id = await h.seed(state);
+    await voice(id);
+    const seen = costQuestion((await h.load(id)).costRequest!);
+    // Ekrandaki soru A iken kayıttaki soru B oldu (ikisi de 0 $).
+    await new EpisodeRepo(store).update(id, (s) => {
+      s.costRequest = { ...s.costRequest!, providerId: "p:other", unknownProviders: ["p:other"] };
+    });
+    const before = await store.get(`episodes/${id}/state.json`);
+    const deps = actionDeps(store);
+    await expect(dispatchEpisodeAction(deps, id, { type: "approve-cost", usd: 0, question: seen })).rejects.toMatchObject({ text: msg("err.cost.changed"), ysHttpStatus: 409 });
+    expect(await store.get(`episodes/${id}/state.json`)).toEqual(before);
+    expect(deps.startJob).not.toHaveBeenCalled();
+    // Güncel soru okununca onaylanır.
+    await dispatchEpisodeAction(deps, id, { type: "approve-cost", usd: 0, question: costQuestion((await h.load(id)).costRequest!) });
+    expect((await h.load(id)).costApproval!.unpriced).toEqual(["p:other"]);
+  });
+
+  it("kapsamı (aşama, çekimler) ya da harcanmışı değişen soru başka sorudur; sorulma anı kimliği değiştirmez", () => {
+    const request = { usd: 1, at: "x", spentUsd: 0, providerId: "a", ceilingUsd: 1.25, unknownProviders: ["b", "c"], stage: "clips", clips: { shots: 2, moving: 1 }, shots: ["s1-sh1"] };
+    const seen = costQuestion(request);
+    for (const other of [{ stage: "voice" }, { shots: ["s1-sh2"] }, { spentUsd: 0.5 }, { clips: { shots: 3, moving: 1 } }, { trial: true }, { clipUpperUsd: 2 }, { providerId: "z" }, { unknownProviders: ["b"] }, { usd: 2 }]) {
+      expect(costQuestion({ ...request, ...other })).not.toBe(seen);
+    }
+    expect(costQuestion({ ...request, at: "y", unknownProviders: ["c", "b"] })).toBe(seen);
+    expect(() => approvalFor("cost", { ...request, usd: 1 }, { usd: 1, question: seen })).not.toThrow();
+    expect(() => approvalFor("cost", request, { question: "eski" })).toThrow();
+  });
+
+  it("kimlik göndermeyen istemci ve aşaması yazılmamış eski soru onaylanabilir", async () => {
+    const { h, store, state, voice } = episode([paid()]);
+    const id = await h.seed(state);
+    await voice(id);
+    await new EpisodeRepo(store).update(id, (s) => { delete s.costRequest!.stage; });
+    const request = (await h.load(id)).costRequest!;
+    await dispatchEpisodeAction(actionDeps(store), id, { type: "approve-cost", question: costQuestion(request) });
+    expect((await h.load(id)).costApproval).toMatchObject({ usd: request.usd });
   });
 
   it("ücretsiz iş hiç sormaz", async () => {
@@ -289,6 +332,23 @@ describe("medya işi (fotoğraf): sınır yazılmamış", () => {
     await approveWorkCost(store, inbox.id, work.id, 0.2);
     await run();
     expect(calls).toEqual(["p:paid"]);
+  });
+
+  it("işte de görülen soru değiştiyse onay yazılmaz", async () => {
+    const p = await photo();
+    await p.run();
+    const seen = costQuestion((await p.load()).costRequest!);
+    expect((await p.load()).costRequest!.stage).toBe("generate");
+    const changed = await p.load();
+    changed.costRequest = { ...changed.costRequest!, providerId: "p:other" };
+    await p.repo.saveWork(changed);
+    const before = await p.load();
+    const deps = { store: p.store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    await expect(handleProjectWorkAction(deps, p.project.id, p.work.id, { action: "approve-cost", usd: 0.2, question: seen })).rejects.toMatchObject({ text: msg("err.cost.changed"), ysHttpStatus: 409 });
+    expect(await p.load()).toEqual(before);
+    expect(deps.startJob).not.toHaveBeenCalled();
+    await handleProjectWorkAction(deps, p.project.id, p.work.id, { action: "approve-cost", usd: 0.2, question: costQuestion(before.costRequest!) });
+    expect((await p.load()).input.costApproval).toMatchObject({ usd: 0.2 });
   });
 
   it("bekleyen soru yokken onay reddedilir; olmayan iş bulunamaz", async () => {

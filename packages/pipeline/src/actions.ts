@@ -4,7 +4,7 @@ import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
 import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
-import { approvalFor } from "./cost-approval.ts";
+import { approvalFor, type SeenCost } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { saveEpisodeState } from "./draft.ts";
 import { readEpisodeSummary, type SummaryList } from "./summaries.ts";
@@ -207,17 +207,18 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
 }
 
 /** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
-export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
+export function approveCost(state: EpisodeState, seen?: SeenCost): string[] {
   // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
   const { clips, clipShots, clipUnpriced } = state.costApproval ?? {};
   // "Hareketi dene" sorusunun onayı yalnız o denemeye aittir; bölümün onayı ona karışmaz.
-  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd, state.costRequest?.trial ? undefined : state.costApproval);
+  const approval = approvalFor(state.waitingFor, state.costRequest, seen, state.costRequest?.trial ? undefined : state.costApproval);
   if (state.costRequest!.trial) state.trialApproval = approval;
   else {
     // Kapsam: bu soruda görülen çekimler; fiyatsız servisler öncekilerle birikir (yoksa iki servis sırayla sordurur).
     const scope = approval.clips
       ? {
-          clipShots: state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id),
+          // Soruda görülen çekimler; eski sorularda liste yoktur.
+          clipShots: state.costRequest!.shots ?? state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id),
           clipUnpriced: [...new Set([...((clips && clipUnpriced) || []), ...state.costRequest!.unknownProviders])],
         }
       : {};

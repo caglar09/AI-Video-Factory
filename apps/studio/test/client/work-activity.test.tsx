@@ -34,6 +34,25 @@ const baseWork = (over: Partial<WorkState> = {}): WorkState => ({
   ...over,
 });
 
+describe("WorkLivePanel harcama onayı", () => {
+  const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+  const waiting = () => baseWork({ waitingFor: "cost", costRequest });
+
+  it("soru değiştiği için reddedilince kayıt yeniden okunur; onaylanınca iş yoklanır", async () => {
+    let answer = () => json({ error: "Harcama sorusu değişti" }, 409);
+    const api = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "POST" ? answer() : json({ work: baseWork({ waitingFor: "cost", costRequest: { ...costRequest, usd: 0.9, ceilingUsd: 1.13 } }), job: null }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<WorkLivePanel initialWork={waiting()} initialJob={null} initialStatus={{ status: "waiting", gate: "cost" }} title="İş" subtitle="alt" />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
+    expect(screen.getByText("Harcama sorusu değişti")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: tr("cost.approve.title", { amount: "$0,90" }) })).toBeTruthy();
+    answer = () => json({});
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
+    expect(screen.queryByText("Harcama sorusu değişti")).toBeNull();
+  });
+});
+
 describe("ActivityLog", () => {
   it("renders localized msg() entries in EN without leaking Turkish strings and shows provider/model/duration/cost", () => {
     const entries: NonNullable<WorkState["activity"]> = [

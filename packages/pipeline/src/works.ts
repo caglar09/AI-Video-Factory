@@ -1397,7 +1397,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         }
         if (error instanceof CostApprovalRequiredError) {
           const calls = Math.max(1, module.paidCalls?.(state) ?? 1);
-          state.costRequest = costRequestOf(error, { usd: (error.estimateMicros * calls) / 1_000_000, unknownProviders: [] });
+          state.costRequest = costRequestOf(error, { usd: (error.estimateMicros * calls) / 1_000_000, unknownProviders: [], stage });
           state.waitingFor = "cost";
           appendWorkActivity(state, {
             at: failedAt,

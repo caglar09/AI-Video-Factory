@@ -608,7 +608,7 @@ export async function remainingPaid(
   state: EpisodeState,
   gateway: Pick<MediaGateway, "providers" | "routeOf">,
   stage?: Stage,
-): Promise<{ usd: number; unknownProviders: string[] } & Pick<CostRequest, "clips" | "clipUpperUsd">> {
+): Promise<{ usd: number; unknownProviders: string[] } & Pick<CostRequest, "clips" | "clipUpperUsd" | "shots">> {
   const capabilities = ["t2i", "i2i_multiref", "i2v", "tts_timestamps", "tts", "stt"] as const;
   const routes = new Map(await Promise.all(capabilities.map(async (c) => [c, await gateway.routeOf(c)] as const)));
   const ctx: EstimateContext = { providers: gateway.providers, latency: {}, routing: (c) => routes.get(c as (typeof capabilities)[number]) };
@@ -618,7 +618,10 @@ export async function remainingPaid(
     const { unknownProviders } = estimate;
     if (!input.motionBrief) return { usd: estimate.remainingMediaUsd, unknownProviders };
     const clips = state.done.clips ? 0 : estimate.rows.find((r) => r.stage === "clips")!.mediaUsd!;
-    if (stage === "clips") return { usd: clips, unknownProviders, clips: { shots: state.shots!.length, moving: state.shots!.filter((s) => s.kind === "ai_clip").length } };
+    if (stage === "clips") {
+      const moving = state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id);
+      return { usd: clips, unknownProviders, clips: { shots: state.shots!.length, moving: moving.length }, shots: moving };
+    }
     if (!clipsNeedOwnApproval(state)) return { usd: estimate.remainingMediaUsd, unknownProviders };
     return { usd: estimate.remainingMediaUsd - clips, unknownProviders, clipUpperUsd: clips };
   }

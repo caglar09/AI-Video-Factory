@@ -16,6 +16,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     );
     return Response.json(result);
   } catch (e) {
-    return errorResponse(req, e);
+    // Eskimiş ekrandan gelen onay 409 döner.
+    const status = (e as { ysHttpStatus?: unknown }).ysHttpStatus;
+    return errorResponse(req, e, typeof status === "number" ? status : 400);
   }
 }

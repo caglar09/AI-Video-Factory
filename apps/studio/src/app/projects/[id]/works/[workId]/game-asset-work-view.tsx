@@ -75,6 +75,15 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
     return result.work;
   }
 
+  /** Onay reddedilince kayıt yeniden okunur: kart güncel soruyu gösterir. Okunamazsa eldeki kalır. */
+  async function reload(currentWork: Work) {
+    try {
+      const response = await fetch(`/api/projects/${currentWork.projectId}/works/${currentWork.id}`);
+      const result = await response.json() as WorkResponse;
+      if (result.work) { setWork(result.work); setServerStatus(result.status); }
+    } catch { /* kart reddi zaten gösteriyor */ }
+  }
+
   async function approve(currentWork: Work) {
     setBusy(true); setError(""); setNotice("");
     try {
@@ -132,7 +141,7 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
       </section>}
       {error && <p role="alert" className="break-words rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{error}</p>}
       {work.lastError && job?.status !== "running" && effectiveStatus.status !== "running" && <p role="alert" className="break-words rounded-lg bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{t("gameAsset.error")}: {work.lastError.message}</p>}
-      {work.waitingFor === "cost" && work.costRequest && !busy && <CostApprovalCard request={work.costRequest} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.costRequest!); setError(""); setBusy(true); }} />}
+      {work.waitingFor === "cost" && work.costRequest && !busy && <CostApprovalCard request={work.costRequest} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.costRequest!).catch(async (e: unknown) => { await reload(work); throw e; }); setError(""); setBusy(true); }} />}
       {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
       {notice && <p role="status" className="break-words rounded-lg border border-ok/40 bg-ok/10 p-3 text-sm text-ok [overflow-wrap:anywhere]">{notice}</p>}
       {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
