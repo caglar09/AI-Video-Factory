@@ -325,7 +325,7 @@ const VectorPlannedShot = z.object({
   startWord: z.number().int().nonnegative().describe("Index of the narration word where this shot starts"),
   description: z.string().describe("One short English sentence: what the viewer sees"),
   ambience: z.enum(["none", "rain", "snow", "fog", "dust", "embers", "flicker", "rays", "confetti"]),
-  spec: VectorShot,
+  spec: VectorShot.omit({ dialogueLayout: true }),
   sceneImage: SceneImageNumber,
 });
 
