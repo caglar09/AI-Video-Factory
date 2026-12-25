@@ -105,6 +105,18 @@ describe("ProjectRepo", () => {
     expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
   });
 
+  it("kimliği verilen iş yalnız yoksa yazılır; karşılaştırmalı yazamayan depo reddeder", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s as unknown as AssetStore);
+    const project = await repo.create("Kimlik");
+    const first = await repo.createWork(project.id, "photo", { prompt: "ilk" }, "ayni-is");
+    await expect(repo.createWork(project.id, "photo", { prompt: "ikinci" }, "ayni-is")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    expect(await repo.getWork(project.id, first.id)).toMatchObject({ input: { prompt: "ilk" } });
+    (s as { compareAndSwap?: unknown }).compareAndSwap = undefined;
+    await expect(repo.createWork(project.id, "photo", {}, "baska-is")).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
+    expect(await repo.getWork(project.id, "baska-is")).toBeNull();
+  });
+
   it("does not create work for a missing project", async () => {
     const s = store();
     await expect(new ProjectRepo(s).createWork("missing", "photo")).rejects.toThrow("Proje bulunamadı");
@@ -479,6 +491,52 @@ describe("gallery helpers", () => {
     s.itemLists = 0;
     expect((await queryGallery(s)).total).toBe(3);
     expect(s.itemLists).toBe(1);
+  });
+
+  it("geçici okuma hatası indeks kurulumunu durdurur: eksik liste kaydedilmez", async () => {
+    const s = new GalleryTrackingStore(mkdtempSync(join(tmpdir(), "ys-gallery-read-")));
+    const first = await addGalleryItem(s, new Uint8Array([1]), meta("p1"));
+    await addGalleryItem(s, new Uint8Array([2]), meta("p1"));
+    await s.delete("gallery/index.json");
+    s.failItemRead = `gallery/items/${first.id}.json`;
+    await expect(queryGallery(s)).rejects.toMatchObject({ text: { key: "err.gallery.indexRead" } });
+    // Yeni çıktı da eksik bir liste kurup kaydetmez; yazdığı kayıt geri alınır.
+    await expect(addGalleryItem(s, new Uint8Array([3]), meta("p1"))).rejects.toMatchObject({ text: { key: "err.gallery.indexRead" } });
+    expect(await s.get("gallery/index.json")).toBeNull();
+    expect(await s.list("gallery/items/")).toHaveLength(2);
+    // Eski sürümlü indeks de eksik yenisiyle değiştirilmez.
+    const stale = JSON.stringify({ version: 1, items: [] });
+    await s.put("gallery/index.json", new TextEncoder().encode(stale));
+    await expect(queryGallery(s)).rejects.toMatchObject({ text: { key: "err.gallery.indexRead" } });
+    expect(new TextDecoder().decode((await s.get("gallery/index.json"))!)).toBe(stale);
+    s.failItemRead = undefined;
+    expect((await queryGallery(s)).total).toBe(2);
+  });
+
+  it("bozuk kayıt atlanıp bildirilir, arada silinen kayıt hata sayılmaz; okumalar sınırlı koşar", async () => {
+    let active = 0;
+    let peak = 0;
+    class RacingStore extends GalleryTrackingStore {
+      override async list(prefix: string): Promise<string[]> {
+        const keys = await super.list(prefix);
+        return prefix === "gallery/items/" ? [...keys, "gallery/items/silinen.json"] : keys;
+      }
+      override async get(key: string): Promise<Uint8Array | null> {
+        peak = Math.max(peak, ++active);
+        try { return await super.get(key); } finally { active -= 1; }
+      }
+    }
+    const s = new RacingStore(mkdtempSync(join(tmpdir(), "ys-gallery-bad-")));
+    const item = await addGalleryItem(s, new Uint8Array([1]), meta("p1"));
+    for (let i = 0; i < 70; i += 1) await s.put(`gallery/items/bozuk-${i}.json`, new TextEncoder().encode(i % 2 ? "{" : "null"));
+    await s.delete("gallery/index.json");
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    peak = 0;
+    expect((await queryGallery(s)).items.map((entry) => entry.id)).toEqual([item.id]);
+    expect(peak).toBeLessThanOrEqual(32);
+    expect(warned).toHaveBeenCalledTimes(70);
+    expect(warned).toHaveBeenCalledWith("[gallery] invalid record skipped: gallery/items/bozuk-0.json");
+    warned.mockRestore();
   });
 
   it("keeps concurrent gallery additions in the CAS index", async () => {

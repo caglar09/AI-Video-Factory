@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { updateModelSettingsForService } from "@ys/pipeline/service";
 import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline, withCardSlots } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
@@ -1689,12 +1690,38 @@ describe("POST /api/estimate", () => {
   });
 });
 
+/** Modeller formunun göndereceği istek: okuduğu sürümle. */
+const modelsPut = async (body: string, revision?: string) =>
+  new Request("http://x", { method: "PUT", body, headers: { "x-settings-revision": revision ?? (await models.GET()).headers.get("x-settings-revision")! } });
+
 describe("/api/settings/models", () => {
   it("GET boş ayar; PUT yalnız geçerli seçimleri yazar ve geri okur", async () => {
     expect(await (await models.GET()).json()).toEqual({});
-    const put = await models.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ screenwriter: "claude-haiku-5-5", "yok-rol": "claude-haiku-5-5", "story-architect": "gpt" }) }));
+    const put = await models.PUT(await modelsPut(JSON.stringify({ screenwriter: "claude-haiku-5-5", "yok-rol": "claude-haiku-5-5", "story-architect": "gpt" })));
     expect(await put.json()).toEqual({ screenwriter: "claude-haiku-5-5" });
-    expect(await (await models.GET()).json()).toEqual({ screenwriter: "claude-haiku-5-5" });
+    const read = await models.GET();
+    expect(await read.json()).toEqual({ screenwriter: "claude-haiku-5-5" });
+    // Yazımın döndürdüğü sürüm sonraki okumayla aynıdır: form yeniden yüklemeden bir daha yazabilir.
+    expect(put.headers.get("x-settings-revision")).toBe(read.headers.get("x-settings-revision"));
+  });
+
+  it("form okuduktan sonra değişen seçimin (MCP, başka sekme) üstüne yazmaz", async () => {
+    const stale = (await models.GET()).headers.get("x-settings-revision")!;
+    // MCP `settings_models_set` sürüm istemez ve eskisi gibi yazar.
+    await updateModelSettingsForService(server.store(), { "scene-critic": "claude-haiku-5-5" });
+    for (const revision of [stale, ""]) {
+      const refused = await models.PUT(await modelsPut(JSON.stringify({ "story-architect": "claude-haiku-5-5" }), revision));
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toHaveProperty("error");
+    }
+    expect(await (await models.GET()).json()).toEqual({ "scene-critic": "claude-haiku-5-5" });
+  });
+
+  it("sürüm başlığı olmayan yazım reddedilir ve hiçbir şey yazılmaz", async () => {
+    const before = await (await models.GET()).json();
+    const refused = await models.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ screenwriter: "claude-haiku-5-5" }) }));
+    expect(refused.status).toBe(409);
+    expect(await (await models.GET()).json()).toEqual(before);
   });
 });
 
@@ -2527,7 +2554,7 @@ describe("bozuk istek gövdesi", () => {
 
   it("JSON nesnesi olmayan gövde her yazma uç noktasında 400'dür; iş başlamaz, kayıt değişmez", async () => {
     await saveEpisode("g1");
-    await models.PUT(raw(JSON.stringify({ screenwriter: "claude-haiku-5-5" })));
+    await models.PUT(await modelsPut(JSON.stringify({ screenwriter: "claude-haiku-5-5" })));
     const before = (await server.repo().list()).length;
     for (const [name, call] of Object.entries(routes)) {
       for (const body of BAD) {

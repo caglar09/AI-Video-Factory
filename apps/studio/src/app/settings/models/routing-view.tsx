@@ -16,6 +16,7 @@ import {
   paidState,
   setAllPaid,
   setOrder,
+  SETTINGS_REVISION_HEADER,
   taskId,
   TASKS,
   withMain,
@@ -37,15 +38,31 @@ import { ModelRefresh } from "../../models/model-refresh";
 interface Change {
   routing?: RoutingSettings;
   roleModels?: ModelSettings;
+  /** Değişikliğin dayandığı sürümler; verilmezse ekrandakiler. Geri alma, geri aldığı yazımın sürümünü taşır. */
+  at?: Revisions;
 }
+
+interface Revisions {
+  routing: string;
+  roles: string;
+}
+
+/** `stale`: ayar başka yerde değişmiş, hiçbir şey yazılmadı; `stalePartial`: yalnız sıra yazıldıktan sonra. */
+type SaveResult = "saved" | "partial" | "failed" | "stale" | "stalePartial";
 
 const NO_PICK = "?";
 
-async function send<T>(url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, body === undefined ? undefined : { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+class SendError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
+async function send<T>(url: string, write?: { body: unknown; revision: string }): Promise<{ json: T; res: Response }> {
+  const res = await fetch(url, write && { method: "PUT", headers: { "content-type": "application/json", [SETTINGS_REVISION_HEADER]: write.revision }, body: JSON.stringify(write.body) });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) throw new Error(json.error ?? String(res.status));
-  return json;
+  if (!res.ok) throw new SendError(json.error ?? String(res.status), res.status);
+  return { json, res };
 }
 
 /** Ad, not ve seçenek metinleri: tablo, satır ayrıntısı ve toplu atama aynısını kullanır. */
@@ -347,9 +364,11 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      setData(await send<RoutingSummary>("/api/settings/routing"));
+      setData((await send<RoutingSummary>("/api/settings/routing")).json);
+      return true;
     } catch {
       setFailed(true);
+      return false;
     }
   }, []);
   useEffect(() => {
@@ -358,47 +377,63 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
 
   const say = (text: string, undo?: Change) => setToast((old) => ({ id: (old?.id ?? 0) + 1, text, undo }));
 
-  /** Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. `partial`: yalnız sıra yazıldı. */
-  const save = async (change: Change): Promise<"saved" | "partial" | "failed"> => {
+  /**
+   * Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. Her yazım dayandığı sürümü
+   * taşır: başka yerde değişen ayarın üstüne yazılmaz, güncel ayar yüklenir ve kullanıcıya söylenir.
+   * `at` sonuçta yazımların ulaştığı sürümlerdir (geri alma bunlarla yapılır).
+   */
+  const save = async (change: Change): Promise<{ result: SaveResult; at: Revisions }> => {
     setRemembered(remember(data!.routing));
     setBusy(true);
     setError("");
     setToast(undefined);
+    const at = { ...(change.at ?? { routing: data!.revision, roles: data!.roleRevision }) };
     let wrote = false;
     try {
       if (change.routing) {
-        setData(await send<RoutingSummary>("/api/settings/routing", change.routing));
+        const { json } = await send<RoutingSummary>("/api/settings/routing", { body: change.routing, revision: at.routing });
+        setData(json);
+        at.routing = json.revision;
         wrote = true;
       }
       if (change.roleModels) {
-        const roleModels = await send<ModelSettings>("/api/settings/models", change.roleModels);
-        setData((cur) => ({ ...cur!, roleModels }));
+        const { json: roleModels, res } = await send<ModelSettings>("/api/settings/models", { body: change.roleModels, revision: at.roles });
+        at.roles = res.headers.get(SETTINGS_REVISION_HEADER)!;
+        setData((cur) => ({ ...cur!, roleModels, roleRevision: at.roles }));
       }
-      return "saved";
+      return { result: "saved", at };
     } catch (e) {
+      if ((e as SendError).status === 409) {
+        const loaded = await load();
+        setError(t(!loaded ? "routing.stale.unloaded" : wrote ? "routing.stale.partial" : "routing.stale"));
+        return { result: wrote ? "stalePartial" : "stale", at };
+      }
       setError(t("routing.saveFailed", { error: (e as Error).message }));
-      return wrote ? "partial" : "failed";
+      return { result: wrote ? "partial" : "failed", at };
     } finally {
       setBusy(false);
     }
   };
 
   const one = async (change: Change) => {
-    if ((await save(change)) === "saved") say(t("routing.saved"));
+    if ((await save(change)).result === "saved") say(t("routing.saved"));
   };
 
   /** Toplu yazma elle verilmiş ayrıntıyı ezebilir: eskisi saklanır ve geri alınabilir. */
   const bulk = async (change: Change, text: string) => {
     const before: Change = { routing: data!.routing, ...(change.roleModels ? { roleModels: data!.roleModels } : {}) };
-    const result = await save(change);
-    if (result === "saved") say(text, before);
-    else if (result === "partial") say(t("routing.partial"), before);
+    const { result, at } = await save(change);
+    if (result === "saved") say(text, { ...before, at });
+    else if (result === "partial") say(t("routing.partial"), { ...before, at });
+    // Alt iş seçimlerini başkası değiştirmiş: yalnız bizim yazdığımız sıra geri alınabilir.
+    else if (result === "stalePartial") say(t("routing.partial"), { routing: before.routing, at });
   };
 
-  /** Geri alma yazılamazsa eski hâl elde kalır ve yeniden denenebilir. */
+  /** Geri alma yazılamazsa eski hâl elde kalır ve yeniden denenebilir; ayar başka yerde değiştiyse geri alınmaz. */
   const undo = async (before: Change) => {
-    if ((await save(before)) === "saved") say(t("routing.undone"));
-    else say(t("routing.undoFailed"), before);
+    const { result, at } = await save(before);
+    if (result === "saved") say(t("routing.undone"));
+    else if (result === "partial" || result === "failed") say(t("routing.undoFailed"), { ...before, at });
   };
 
   const toggle = (id: string) =>

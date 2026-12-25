@@ -84,7 +84,7 @@ describe("Karakter paneli", () => {
     await submit();
     expect(posts()).toEqual([
       ["/api/characters/studio", { name: "Mira", description: "Kısa saç", distinctive: [] }],
-      ["/api/projects/p1/works", { kind: "character", input: { characterId: "mira", slots: FULL_SLOTS } }],
+      ["/api/projects/p1/works", { kind: "character", input: { characterId: "mira", slots: FULL_SLOTS }, request: expect.any(String) }],
     ]);
     expect(onStarted).toHaveBeenCalledWith({ id: "w1", projectId: "p1", title: "Mira" });
     expect(router.push).not.toHaveBeenCalled();
@@ -104,7 +104,11 @@ describe("Karakter paneli", () => {
     expect(screen.getByText("Olmadı")).toBeTruthy();
     await submit();
     expect(posts().filter(([url]) => url === "/api/characters/studio")).toHaveLength(1);
-    expect(posts().filter(([url]) => url === "/api/projects/p1/works")).toHaveLength(2);
+    const sent = posts().filter(([url]) => url === "/api/projects/p1/works");
+    expect(sent).toHaveLength(2);
+    // Yanıtı alınamayan iş isteği aynı kimlikle yinelenir.
+    expect(sent[0]![1].request).toEqual(expect.any(String));
+    expect(sent[1]![1].request).toBe(sent[0]![1].request);
   });
 
   it("çizim olmazsa başka alan değişse de ikinci kayıt ve iş açılmaz", async () => {

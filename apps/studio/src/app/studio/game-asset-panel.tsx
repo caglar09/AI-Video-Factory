@@ -16,7 +16,7 @@ import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { StilPenceresi, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { characterStyleOf, Alan, FIELD, postJson, SinirAlani, useEstimate, refsSentence } from "./panel-common";
+import { characterStyleOf, Alan, FIELD, SinirAlani, useEstimate, refsSentence, useWorkRequest } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
 import type { GameAssetPrefill, GameAssetValues, StudioCharacter, StudioProject } from "./types";
 
@@ -150,12 +150,13 @@ export function GameAssetPanel({ project, projects, characters, customs = [], pr
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
+  const createWork = useWorkRequest();
   async function submit() {
     if (sending.current || blocked) return;
     sending.current = true;
     setFailure(undefined);
     try {
-      const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "game-asset", input: gameAssetInput({ ...styled, characterIds: selected }, project) });
+      const sent = await createWork(project, { kind: "game-asset", input: gameAssetInput({ ...styled, characterIds: selected }, project) });
       if (!sent.ok || !sent.body.work) {
         setFailure({ sentence: sent.body.error || t("panels.game.failed"), action: sent.status >= 500 ? "retry" : "wait" });
         return;

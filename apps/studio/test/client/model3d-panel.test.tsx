@@ -74,7 +74,7 @@ describe("3D model paneli", () => {
     expect(screen.getByText(/Önce/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Hangi nesne?"), { target: { value: "Tabure" } });
     await submit();
-    expect(posts()).toEqual([["/api/projects/projesiz/works", { kind: "model3d", input: { prompt: "Tabure" } }]]);
+    expect(posts()).toEqual([["/api/projects/projesiz/works", { kind: "model3d", input: { prompt: "Tabure" }, request: expect.any(String) }]]);
     expect(onStarted).toHaveBeenCalledWith({ id: "w1", projectId: "p1" });
   });
 
@@ -87,5 +87,8 @@ describe("3D model paneli", () => {
     reply = () => json({ work: { id: "w2", projectId: "p1" } }, 201);
     await submit();
     expect(posts()).toHaveLength(2);
+    const ids = api.mock.calls.filter(([url, init]) => String(url).endsWith("/works") && init?.method === "POST").map(([, init]) => JSON.parse(String(init.body)).request);
+    expect(ids[0]).toEqual(expect.any(String));
+    expect(ids[1]).toBe(ids[0]);
   });
 });

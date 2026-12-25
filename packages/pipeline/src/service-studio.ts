@@ -647,6 +647,8 @@ export interface CreateOrResumeWorkBody {
   /** Yalnız sürdürürken: başka servis ve rol → model ("Başka modelle dene"). */
   providerId?: unknown;
   agentModels?: unknown;
+  /** Yalnız yeni işte: tek kullanıcı gönderiminin kimliği; yinelenen istek aynı işi alır. */
+  request?: unknown;
 }
 
 const WORK_JOB_LABELS: Record<SupportedMediaWorkKind | "video", string> = {
@@ -798,6 +800,46 @@ async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: st
   return characterWorkRunning(deps.store, characterId, { ...(exceptWorkId ? { exceptWorkId } : {}), ...(deps.isBusy ? { isBusy: deps.isBusy } : {}) });
 }
 
+type StartedProjectWork = { work: WorkState; job: unknown; status: 200 | 201 };
+
+/** Süren gönderimler (depo başına): aynı kimlikli ikinci istek ilkinin sonucunu bekler. */
+const pendingRequests = new WeakMap<AssetStore, Map<string, Promise<StartedProjectWork>>>();
+
+/** İş kimliği gönderim kimliğinden türetilir: iş kaydının kendisi "bu gönderim açıldı" bilgisidir. */
+async function requestWorkId(projectId: string, request: string): Promise<string> {
+  const hash = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${projectId}/${request}`));
+  const hex = Array.from(new Uint8Array(hash, 0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Aynı gönderim kimliğiyle gelen yeni iş isteği tek iş açar: yanıtı kaybolan istek yinelenince ilk iş döner ve ikinci
+ * kez başlatılmaz. Başlatılamayan işin kaydı silindiği için aynı kimlik yeniden denenebilir.
+ */
+async function onceForRequest(
+  deps: CreateOrResumeWorkDeps,
+  projectId: string,
+  request: unknown,
+  autoProject: boolean,
+  create: (workId: string) => Promise<StartedProjectWork>,
+): Promise<StartedProjectWork> {
+  if (typeof request !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(request)) throw new LocalizedError(msg("api.badJson"));
+  const pending = pendingRequests.get(deps.store) ?? new Map<string, Promise<StartedProjectWork>>();
+  pendingRequests.set(deps.store, pending);
+  const key = JSON.stringify([projectId, request]);
+  let running = pending.get(key);
+  if (!running) {
+    running = (async () => {
+      const resolved = autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId;
+      const workId = await requestWorkId(resolved, request);
+      const existing = await new ProjectRepo(deps.store).getWork(resolved, workId);
+      return existing ? { work: existing, job: null, status: 200 as const } : create(workId);
+    })().finally(() => pending.delete(key));
+    pending.set(key, running);
+  }
+  return running;
+}
+
 /**
  * Stüdyo `/api/projects/[id]/works` POST ve MCP `work_create` / `work_run` için ortak iş oluşturma ve sürdürme servisi.
  * Varsayılan olarak `startRun: true` (Stüdyo davranışı); MCP oluştururken `startRun: false` geçebilir.
@@ -807,7 +849,20 @@ export async function createOrResumeProjectWork(
   projectId: string,
   body: CreateOrResumeWorkBody,
   options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean } = {},
-): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
+): Promise<StartedProjectWork> {
+  if (body.request !== undefined && typeof body.workId !== "string") {
+    return onceForRequest(deps, projectId, body.request, options.autoProject === true, (workId) => startProjectWork(deps, projectId, body, options, workId));
+  }
+  return startProjectWork(deps, projectId, body, options);
+}
+
+async function startProjectWork(
+  deps: CreateOrResumeWorkDeps,
+  projectId: string,
+  body: CreateOrResumeWorkBody,
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean },
+  newId?: string,
+): Promise<StartedProjectWork> {
   // Karakter işlerinde "başka iş var mı" denetimi ile iş kaydı/başlatma tek adımda olmalı: aynı anda gelen iki istek ikisi de
   // denetimi geçip iki iş açmasın (denemede 11 yerine 22 görsel çizildi). Karakter başına kısa bir kilit tutulur; Stüdyo,
   // MCP `work_create` ve `work_run` hep bu yoldan geçer.
@@ -821,7 +876,7 @@ export async function createOrResumeProjectWork(
       if (typeof requested.characterId === "string") characterId = requested.characterId;
     }
   }
-  if (!characterId) return createOrResumeProjectWorkUnlocked(deps, projectId, body, options);
+  if (!characterId) return createOrResumeProjectWorkUnlocked(deps, projectId, body, options, newId);
   let release: (() => Promise<void>) | undefined;
   try {
     release = await acquireLockForKey(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
@@ -831,7 +886,7 @@ export async function createOrResumeProjectWork(
     throw error;
   }
   try {
-    return await createOrResumeProjectWorkUnlocked(deps, projectId, body, options);
+    return await createOrResumeProjectWorkUnlocked(deps, projectId, body, options, newId);
   } finally {
     await release().catch(() => undefined);
   }
@@ -841,8 +896,9 @@ async function createOrResumeProjectWorkUnlocked(
   deps: CreateOrResumeWorkDeps,
   projectId: string,
   body: CreateOrResumeWorkBody,
-  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean } = {},
-): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean },
+  newId?: string,
+): Promise<StartedProjectWork> {
   const repo = new ProjectRepo(deps.store);
   const resolvedProjectId = options.autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId;
   const resumeId = typeof body.workId === "string" ? body.workId : undefined;
@@ -863,7 +919,7 @@ async function createOrResumeProjectWorkUnlocked(
     if (kind === "character" && options.startRun !== false && await characterJobRunning(deps, String(input.characterId))) {
       throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
     }
-    work = await repo.createWork(resolvedProjectId, kind, input);
+    work = await repo.createWork(resolvedProjectId, kind, input, newId);
   }
 
   if (!work || !isSupportedMediaWorkKind(work.kind)) {
@@ -1433,7 +1489,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
 export async function updateModelSettingsForService(
   store: AssetStore,
   raw: unknown,
-  options: { merge?: boolean; keepUnavailable?: boolean } = {},
+  options: { merge?: boolean; keepUnavailable?: boolean; revision?: string } = {},
 ): Promise<{ models: ModelSettings; ignoredKeys: string[] }> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
@@ -1442,7 +1498,7 @@ export async function updateModelSettingsForService(
   const settings = await loadAgentSettings(store);
   const accepted = options.keepUnavailable ? cleanModelSettings(incoming) : cleanModelSettings(incoming, settings.acp, settings.openaiProviders);
   const current = options.merge ? await loadSavedModelSettings(store) : {};
-  const saved = await saveModelSettings(store, { ...current, ...accepted }, { keepUnavailable: true });
+  const saved = await saveModelSettings(store, { ...current, ...accepted }, { keepUnavailable: true, ...(options.revision === undefined ? {} : { revision: options.revision }) });
   const ignoredKeys = Object.keys(incoming).filter((k) => accepted[k as keyof ModelSettings] !== incoming[k]);
   return { models: saved, ignoredKeys };
 }
