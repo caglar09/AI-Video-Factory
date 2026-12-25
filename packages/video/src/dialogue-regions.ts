@@ -52,7 +52,7 @@ export function captionBand(spec: Pick<VectorShot, "dialogueLayout" | "layers"> 
   const people = spec.layers.filter((layer) => assets[layer.asset]?.kind === "character").length;
   const k = height / 1920;
   if (spec.dialogueLayout === "split" && people === 2) return { x: 0, y: 875 * k, w: width, h: 170 * k };
-  if (spec.dialogueLayout === "card_speaker" && people <= 1) return { x: 0, y: 840 * k, w: width, h: 165 * k };
+  if (spec.dialogueLayout === "card_speaker" && people <= 1) return { x: 0, y: 780 * k, w: width, h: 165 * k };
   return undefined;
 }
 
@@ -81,13 +81,24 @@ const LANDSCAPE: Slots = {
   wide: (count) => (count <= 1 ? [960] : count === 2 ? [614, 1306] : [422, 960, 1498]).map((x) => ({ x, top: 200, hip: 1019, maxHead: 420 })),
 };
 
+/**
+ * Ekran öğeli geniş çekim: öğenin boş alanı ve kişilerin yeri. Dikeyde öğe başların üstündedir (ad etiketine pay
+ * kalır); yatayda iki kişi sağa çekilir, üç kişide öğe üstte şerit olur, tek kişide öğeli (card_speaker) yerleşim kullanılır.
+ */
+function wideRoom(vertical: boolean, count: number): { free: readonly [number, number, number, number]; slots: DialogueSlot[] } {
+  if (vertical) return { free: [60, 260, 870, count <= 1 ? 300 : count === 2 ? 370 : 410], slots: PORTRAIT.wide(count) };
+  if (count <= 1) return { free: [96, 65, 844, 815], slots: LANDSCAPE.card_speaker(1) };
+  if (count === 2) return { free: [80, 70, 820, 800], slots: [1180, 1640].map((x) => ({ x, top: 240, hip: 1060, maxHead: 330 })) };
+  return { free: [96, 50, 1728, 230], slots: [422, 960, 1498].map((x) => ({ x, top: 380, hip: 1170, maxHead: 340 })) };
+}
+
 const ZOOM: Record<DialogueLayout, number> = { wide: 1, close: 1.25, split: 1.2, card_speaker: 1.15, full_element: 1 };
 
 /**
  * Bir çizimin (tam kare ya da bölünmüş panel) yerleşim bilgisi. panel: bölünmüş ekranın kaçıncı yarısı; width/height o
- * yarının boyudur.
+ * yarının boyudur. room: karede ekran öğesi var ve bu kadar kişi ona yer bırakır.
  */
-export function dialogueFrame(layout: DialogueLayout, width: number, height: number, panel?: 0 | 1): DialogueFrame {
+export function dialogueFrame(layout: DialogueLayout, width: number, height: number, panel?: 0 | 1, room?: number): DialogueFrame {
   const base = { layout, zoom: ZOOM[layout], soften: layout === "card_speaker" || layout === "full_element" };
   if (panel !== undefined) {
     // Panel boyundan tam kare: dikeyde paneller üst üste (panel yatık durur), yatayda yan yana.
@@ -110,16 +121,18 @@ export function dialogueFrame(layout: DialogueLayout, width: number, height: num
   const vertical = isVertical(width, height);
   const [sx, sy] = [width / (vertical ? 1080 : 1920), height / (vertical ? 1920 : 1080)];
   const box = ([x, y, w, h]: readonly [number, number, number, number]): DialogueBox => ({ x: x * sx, y: y * sy, w: w * sx, h: h * sy });
-  const free =
-    layout === "full_element"
+  const wide = layout === "wide" && room !== undefined ? wideRoom(vertical, room) : undefined;
+  const free = wide
+    ? box(wide.free)
+    : layout === "full_element"
       ? box(vertical ? [60, 260, 870, 1020] : [96, 80, 1728, 780])
       : layout === "card_speaker"
-        ? box(vertical ? [60, 260, 870, 555] : [96, 65, 844, 815])
+        ? box(vertical ? [60, 260, 870, 515] : [96, 65, 844, 815])
         : undefined;
   // Bölünmüş yerleşim iki kişi bulunamazsa, yakın ve öğeli yerleşim birden çok kişiyle geniş gibi yerleşir.
   const table = vertical ? PORTRAIT : LANDSCAPE;
   const people = (count: number) =>
-    layout === "full_element" ? [] : table[layout === "split" || count > 1 ? "wide" : layout](count);
+    layout === "full_element" ? [] : wide && count === room ? wide.slots : table[layout === "split" || count > 1 ? "wide" : layout](count);
   return { ...base, safe: safeArea(width, height), ...(free ? { free } : {}), textScale: 1, panel: false, slots: (count) => people(count).map((slot) => scaled(slot, sx, sy)) };
 }
 

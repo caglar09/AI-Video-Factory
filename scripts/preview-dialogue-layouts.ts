@@ -28,7 +28,12 @@ const assets = {
   room: core.VectorAsset.parse({ id: "room", kind: "background", svg: await svg(join(fixture, "office.svg")), width: 1920, height: 1080, meta: { floorY: 710 } }),
 };
 const duration = 90;
-interface Entry { name: string; kind: core.DialogueLayout; members: ("a" | "b" | "c")[]; bubble?: boolean; label?: boolean }
+type Shown = Pick<core.TimelineElement, "kind" | "text" | "items" | "owner">;
+interface Entry { name: string; kind: core.DialogueLayout; members: ("a" | "b" | "c")[]; bubble?: boolean; label?: boolean; elements?: Shown[] }
+const card: Shown = { kind: "card", text: "Small steps every day beat one big plan that never starts.", owner: "June" };
+const strip: Shown = { kind: "strip", text: "The deadline moved to Friday" };
+const list: Shown = { kind: "list", text: "Before Friday", items: ["Finish the draft", "Ask Walt for numbers", "Book the room", "Send the invite"] };
+const label: Shown = { kind: "label", text: "Monday, 09:00" };
 const layouts: Entry[] = [
   { name: "wide-1", kind: "wide", members: ["a"], label: true },
   { name: "wide-2", kind: "wide", members: ["a", "b"], label: true },
@@ -38,6 +43,15 @@ const layouts: Entry[] = [
   { name: "split", kind: "split", members: ["a", "b"], label: true },
   { name: "card-speaker", kind: "card_speaker", members: ["a"] },
   { name: "full-element", kind: "full_element", members: [] },
+  // Ekran öğeli kareler (zaman çizelgesinin verdiği yerleşimlerle).
+  { name: "el-wide-1-strip", kind: "wide", members: ["a"], label: true, elements: [strip] },
+  { name: "el-wide-2-card", kind: "wide", members: ["a", "b"], label: true, elements: [card] },
+  { name: "el-wide-2-list", kind: "wide", members: ["a", "b"], elements: [list] },
+  { name: "el-wide-3-label", kind: "wide", members: ["a", "c", "b"], elements: [label] },
+  { name: "el-card-list", kind: "card_speaker", members: ["a"], label: true, elements: [list] },
+  { name: "el-card-two", kind: "card_speaker", members: ["b"], bubble: true, elements: [strip, card] },
+  { name: "el-full-card", kind: "full_element", members: [], elements: [card] },
+  { name: "el-full-list", kind: "full_element", members: [], elements: [list] },
 ];
 const names = { a: "June", b: "Walt", c: "Ada" };
 const fps = 30;
@@ -46,9 +60,10 @@ for (const vertical of [true, false]) {
     width: vertical ? 1080 : 1920, height: vertical ? 1920 : 1080, vertical, durationInFrames: duration * layouts.length,
     palette: ["#20243f", "#513b68", "#238c87", "#df8557", "#f4c76a", "#f4e7ce"], lineStyle: "outline", texture: "none", vectorAssets: assets,
     visuals: layouts.map((entry, i) => ({ shotId: `s${i + 1}-sh1`, kind: "motion_graphic", assetUrl: "", fromFrame: i * duration, durationInFrames: duration,
-      vector: core.VectorShot.parse({ dialogueLayout: entry.kind, background: "room",
+      vector: core.VectorShot.parse({ dialogueLayout: entry.kind, background: "room", ...(entry.elements ? { elementRoom: true } : {}),
         layers: entry.members.map((asset, j) => ({ asset, x: 760 + j * 220, depth: 0.3, anims: [{ type: "talk" }], ...(entry.bubble && j === 0 ? { say: { text: "Good morning!", start: 0, end: 1 } } : {}) })),
         texts: entry.label ? entry.members.map((asset, j) => ({ text: names[asset], style: "label", x: 760 + j * 220, y: 300 })) : [] }) })),
+    elements: layouts.flatMap((entry, i) => (entry.elements ?? []).map((element, lane) => ({ ...element, id: `e${i + 1}-${lane}`, fromFrame: i * duration, durationInFrames: duration, lane, lanes: entry.elements!.length }))),
     audio: [], captions: layouts.map((_, i) => ({ text: "We can fix this together, I promise.", startMs: i * 3000, endMs: i * 3000 + 2900 })),
     speech: layouts.flatMap((_, i) => [{ text: "We", startMs: i * 3000, endMs: i * 3000 + 1400, speaker: "a" }, { text: "can", startMs: i * 3000 + 1500, endMs: i * 3000 + 2900, speaker: "b" }]),
   });

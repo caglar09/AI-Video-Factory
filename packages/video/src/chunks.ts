@@ -97,6 +97,8 @@ export async function chunkKeys(timeline: Timeline, ranges: ChunkRange[], public
     const shown = pages.filter((p) => p.startMs < ms(to) && p.startMs + p.durationMs > ms(from));
     // Ekran yazıları (footage modu): yalnız varsa anahtara girer, eski bölümlerin önbelleği geçerli kalır.
     const overlays = (timeline.overlays ?? []).filter((o) => o.fromFrame < to && o.fromFrame + o.durationInFrames > from);
+    // Diyaloğun ekran öğeleri de yalnız varsa anahtara girer.
+    const elements = (timeline.elements ?? []).filter((e) => e.fromFrame < to && e.fromFrame + e.durationInFrames > from);
     keys.push(
       sha(
         JSON.stringify({
@@ -113,6 +115,7 @@ export async function chunkKeys(timeline: Timeline, ranges: ChunkRange[], public
           pages: shown,
           ...(speakers.length ? { speakers } : {}),
           ...(overlays.length ? { overlays } : {}),
+          ...(elements.length ? { elements } : {}),
           // Film sahnesi parçada sözü olmasa da bunlara göre yerleşir: altyazı payı (safeBox) ve sayı biçimi (dil).
           ...(motion ? { motion, captioned: timeline.captions.length > 0, lang: timeline.lang } : {}),
           // 3D sahne: anahtara yalnız açıkken girer (eski önbellekler geçerli kalır).

@@ -18,6 +18,7 @@ import { captionPages, cutLook, cutsOf, type Cut } from "./cut.ts";
 import { captionBand } from "./dialogue-regions.ts";
 import { stageFit, VectorScene } from "./Vector.tsx";
 import { Overlays } from "./Overlays.tsx";
+import { ScreenElements } from "./ScreenElements.tsx";
 import { FilmScene } from "./motion-film/Film.tsx";
 
 export type EpisodeProps = { timeline: Timeline };
@@ -255,6 +256,8 @@ export function Episode({ timeline }: EpisodeProps) {
       <EpisodeAudio timeline={timeline} />
 
       {timeline.overlays?.length ? <Overlays overlays={timeline.overlays} typography={typography} /> : null}
+
+      {timeline.elements?.length ? <ScreenElements elements={timeline.elements} visuals={timeline.visuals} assets={timeline.vectorAssets} palette={timeline.palette} lineStyle={timeline.lineStyle} typography={typography} /> : null}
 
       {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} visuals={timeline.visuals} assets={timeline.vectorAssets} />}
     </AbsoluteFill>

@@ -63,7 +63,7 @@ import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure }
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
 import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
-import { dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
+import { captionBand, dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -3491,7 +3491,8 @@ export function shotModel(
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
   const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
-  const dialogue = unique.dialogueLayout ? dialogueFrame(unique.dialogueLayout, width, height, panel) : undefined;
+  const room = unique.elementRoom ? unique.layers.filter((l) => assets[l.asset]?.kind === "character").length : undefined;
+  const dialogue = unique.dialogueLayout ? dialogueFrame(unique.dialogueLayout, width, height, panel, room) : undefined;
   const stage = dialogue ? dialogueStage(unique, (id) => assets[id]?.kind === "character") : unique;
   // Varlıklar üretimde temizlenir; gömmeden önce bir kez daha (savunma derinliği).
   const safe: Assets = Object.fromEntries(
@@ -3925,14 +3926,23 @@ function textsAt(model: ShotModel, shotId: string, heads: Head[], k: number, dur
 
 /** Diyalog güvenli alanının tuvaldeki karşılığı (yazı ve balon katmanı kameranın dışında, sahne ölçeğiyle çizilir). */
 function dialogueBounds(model: ShotModel, width: number, height: number): Required<TextBounds> {
-  const { safe, textScale } = model.dialogue!;
+  const { safe, textScale, free, layout } = model.dialogue!;
+  let { x, y } = safe;
+  const [right, bottom] = [safe.x + safe.w, safe.y + safe.h];
+  // Yazı, balon ve büyütme balonu öğe alanına (ve öğeli dikey karede altyazı bandına) girmez.
+  if (free && (model.spec.elementRoom || layout === "card_speaker")) {
+    if (free.w >= safe.w * 0.6) {
+      const band = layout === "card_speaker" ? captionBand(model.spec, model.safe, width, height) : undefined;
+      y = Math.max(y, free.y + free.h, band ? band.y + band.h : 0);
+    } else x = Math.max(x, free.x + free.w);
+  }
   const left = (width - W * model.fit) / 2;
   const top = (height - H * model.fit) / 2;
   return {
-    left: (safe.x - left) / model.fit,
-    right: (safe.x + safe.w - left) / model.fit,
-    top: (safe.y - top) / model.fit,
-    bottom: (safe.y + safe.h - top) / model.fit,
+    left: (x - left) / model.fit,
+    right: (right - left) / model.fit,
+    top: (y - top) / model.fit,
+    bottom: (bottom - top) / model.fit,
     scale: textScale,
   };
 }

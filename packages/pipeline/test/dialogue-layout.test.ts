@@ -1,6 +1,6 @@
 import { VectorShot, type DialogueElement, type DialogueLayout } from "@ys/core";
 import { describe, expect, it } from "vitest";
-import { elementMoments, layoutDialoguePlan, layoutShots, type LayoutLine } from "../src/dialogue-layout.ts";
+import { layoutDialoguePlan, sceneElements, layoutShots, type LayoutLine } from "../src/dialogue-layout.ts";
 import type { EpisodeState } from "../src/state.ts";
 
 const people = ["c1", "c2", "c3", "c4"];
@@ -102,10 +102,10 @@ describe("diyalog çekim yerleşimleri", () => {
 
   it("anlatıcı görünmez; öğe düzenleri yalnız doğru çekimde ve geçerli kişi sayısıyla seçilir", () => {
     const narration = [{ id: "l1", from: 0, to: 1 }, { id: "l2", from: 2, to: 3, asset: "c1" }];
-    const moments = elementMoments([{ id: "e1", text: "x", scene: "s1", line: "l2" }, { id: "e2", text: "y", scene: "s2" }, { id: "e3", text: "z", line: "unknown" }] as DialogueElement[], "s1", narration);
-    expect(moments).toEqual([{ from: 2, to: 3 }]);
-    expect(elementMoments([{ id: "e1", text: "x" }], "s1", narration)).toEqual([{ from: 0, to: 3 }]);
-    expect(elementMoments([{ id: "e1", text: "x" }], "s1", [])).toEqual([{ from: 0, to: 0 }]);
+    const moments = sceneElements([{ id: "e1", text: "x", scene: "s1", line: "l2" }, { id: "e2", text: "y", scene: "s2" }, { id: "e3", text: "z", line: "unknown" }] as DialogueElement[], "s1", narration);
+    expect(moments).toEqual([{ id: "e1", text: "x", from: 2, to: 3 }]);
+    expect(sceneElements([{ id: "e1", text: "x", kind: "list", items: ["a"], note: "gizli" }], "s1", narration)).toEqual([{ id: "e1", text: "x", kind: "list", items: ["a"], from: 0, to: 3 }]);
+    expect(sceneElements([{ id: "e1", text: "x" }], "s1", [])).toEqual([{ id: "e1", text: "x", from: 0, to: 0 }]);
     const out = layoutShots([shot(0, ["c2"], "card_speaker"), shot(2, ["c1", "c2"], "card_speaker")], people, narration, moments, true);
     expect(out.map((s) => s.vector.dialogueLayout)).toEqual(["wide", "card_speaker"]);
     expect(out[1]!.characterIds).toEqual(["c1"]);

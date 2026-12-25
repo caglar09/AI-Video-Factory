@@ -216,10 +216,11 @@ describe("yönetmen", () => {
     expect(await run()).not.toContain("dialogue");
     const base = { scene, durationSec: 4, cast, props: {}, lang: "tr" };
     const plain = await capture((d) => vectorDirector(base, style, d));
-    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elementMoments: [{ from: 0, to: 2 }] }, style, d));
+    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elements: [{ id: "e1", text: "Ada", from: 0, to: 2 }] }, style, d));
     expect(JSON.stringify(plain.options.outputFormat)).not.toContain("dialogueLayout");
     expect(JSON.stringify(dialogue.options.outputFormat)).toContain("dialogueLayout");
-    expect(dialogue.prompt).toContain("Element availability: words 0-2");
+    expect(dialogue.prompt).toContain('- e1 (kind: open: card, strip, list or label), words 0-2: {"text":"Ada"}');
+    expect(dialogue.prompt).toContain("Never copy, rephrase, translate");
     expect(dialogue.prompt).toContain("card_speaker");
   });
 

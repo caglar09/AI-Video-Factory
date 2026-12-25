@@ -19,6 +19,8 @@ import { splitPanels, splitPanelSpecs } from "./dialogue-regions.ts";
 type Visual = Timeline["visuals"][number];
 type Assets = Timeline["vectorAssets"];
 
+export { smallElements } from "./element-layout.ts";
+
 export type LintCode = StagingCode | "face_cut" | "face_covered" | "text_on_face" | "pose_snap" | "anatomy" | "walk_through" | "empty_frame" | "missing_asset" | "no_screen";
 
 export interface LintIssue {
@@ -136,7 +138,9 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
   const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, o.panel);
   const { spec, safe, placed } = model;
   const safeArea = model.dialogue?.safe;
-  const screen = safeArea ? { x: (safeArea.x - (width - 1920 * model.fit) / 2) / model.fit, y: (safeArea.y - (height - 1080 * model.fit) / 2) / model.fit, w: safeArea.w / model.fit, h: safeArea.h / model.fit } : SCREEN;
+  const onCanvas = (b: Box) => ({ x: (b.x - (width - 1920 * model.fit) / 2) / model.fit, y: (b.y - (height - 1080 * model.fit) / 2) / model.fit, w: b.w / model.fit, h: b.h / model.fit });
+  const screen = safeArea ? onCanvas(safeArea) : SCREEN;
+  const element = spec.elementRoom && model.dialogue?.free ? onCanvas(model.dialogue.free) : undefined;
   const shotId = visual.shotId;
   const issues = new Map<string, LintIssue>();
   const add = (code: LintCode, detail: string, replan: boolean, layer?: number, frame?: number) => {
@@ -174,6 +178,11 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
   for (const frame of frames) {
     const f = at(frame);
     const p = f.p;
+    // Ekran öğesi karenin üstüne çizilir: arkasında yüz kalmaz.
+    if (element)
+      for (const pl of people)
+        if (f.motions.get(pl.index)!.tr.opacity >= 0.5 && overlap(faceBox(model, f.motions, f.k, pl, true), element) > 0)
+          add("face_covered", "the face is behind the on-screen element", true, pl.index, frame);
     frameIssues(
       {
         layers: placed.map((pl) => {
