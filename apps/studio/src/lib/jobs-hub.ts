@@ -262,7 +262,10 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
     }
     try {
       // Karakter bankası çizimi bir bölüm ya da iş kaydı değil, yalnız Studio işidir: silmek listeden düşürmektir.
-      if (!target.projectId && target.id === CHARACTER_BANK_ID) forgetJob(CHARACTER_BANK_ID);
+      if (!target.projectId && target.id === CHARACTER_BANK_ID) {
+        if (getJob(CHARACTER_BANK_ID)?.status === "running") throw new LocalizedError(msg("api.busy"));
+        forgetJob(CHARACTER_BANK_ID);
+      }
       else if (!target.projectId && target.id.startsWith(DRAWING_ITEM)) {
         const id = target.id.slice(DRAWING_ITEM.length);
         if (drawingBusy(id)) throw new LocalizedError(msg("api.busy"));

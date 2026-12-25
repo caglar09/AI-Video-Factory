@@ -411,6 +411,23 @@ describe("jobs hub", () => {
     expect(await projects.getWork(project.id, second.id)).not.toBeNull();
   });
 
+  it("bulk deletion preserves a bank job restarted after the list was read", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().emit("close", 1);
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Yarış");
+    const first = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    const original = ProjectRepo.prototype.deleteWork;
+    vi.spyOn(ProjectRepo.prototype, "deleteWork").mockImplementation(async function (this: ProjectRepo, projectId, workId) {
+      server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+      return original.call(this, projectId, workId);
+    });
+    const results = await hubLib.deleteHubItems("tr", [{ id: first.id, projectId: project.id }, { id: CHARACTER_BANK_ID }]);
+    expect(results.map((item) => item.ok)).toEqual([true, false]);
+    expect(results[1]?.error).toBeTruthy();
+    expect(server.getJob(CHARACTER_BANK_ID)?.status).toBe("running");
+  });
+
   it("deletes a waiting job only with `waiting`, never a running one", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Bekleyen");
