@@ -374,9 +374,9 @@ export async function episodeCommand(
     }
     case "approve": {
       if (!id || (args.gate !== "script" && args.gate !== "concept" && args.gate !== "preview")) throw new Error("Kullanım: episode approve <id> script|concept|preview");
-      const state = await pipeline.load(id);
-      approve(state, args.gate);
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      const gate = args.gate;
+      const state = await new EpisodeRepo(store).update(id, (current) => approve(current, gate));
       printSummary(state);
       return;
     }
@@ -388,19 +388,18 @@ export async function episodeCommand(
     }
     case "approve-cost": {
       if (!id) throw new Error("Kullanım: episode approve-cost <id>");
-      const state = await pipeline.load(id);
-      const asked = state.costRequest;
-      const retry = approveCost(state);
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      let asked: EpisodeState["costRequest"];
+      let retry: string[] = [];
+      await new EpisodeRepo(store).update(id, (state) => { asked = state.costRequest; retry = approveCost(state); });
       console.log(`Harcama onaylandı: ${askedText(asked!)}  →  pnpm ys ${retry.join(" ")}`);
       return;
     }
     case "select": {
       const [entityId, index] = (args.pick ?? "").split("=");
       if (!id || !entityId || index === undefined) throw new Error("Kullanım: episode select <id> <varlık>=<sıra>  (örn. c1=2)");
-      const state = await pipeline.load(id);
-      selectCandidate(state, entityId, Number(index));
-      await pipeline.save(state);
+      if (!store) throw new Error("depo gerekli");
+      const state = await new EpisodeRepo(store).update(id, (current) => selectCandidate(current, entityId, Number(index)));
       printSummary(state);
       return;
     }
