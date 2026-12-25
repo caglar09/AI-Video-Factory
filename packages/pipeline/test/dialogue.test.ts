@@ -1,13 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DIALOGUE_LIMITS, msg } from "@ys/core";
+import { DIALOGUE_LIMITS, formatText, isLocalizedError, msg } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError, UnknownResultError, type ProviderAdapter } from "@ys/media-gateway";
 import { wavFile } from "@ys/video/sfx";
 import { approve, EpisodeRepo, editLine, editNarration, setLang, setScriptNote, setSpeakerVoice, setVoice, changeVoice, voiceCopy, episodePrefixes, revoiceScene } from "../src/actions.ts";
 import { briefedLines, dialogueScript, dialogueSeconds, dialogueStory, lineSpans, readDialogue, speakerAssets } from "../src/dialogue.ts";
 import { decodePcm, JOIN, joinLines, levelLine, msOfSamples, pcmOfWav } from "../src/dialogue-audio.ts";
 import { createNormalEpisode, dispatchEpisodeAction } from "../src/service.ts";
-import { listLibraryCharacters, listVersions, readyVoices, setCharacterVoice, useVoice, voiceIdOf, type EpisodeState } from "../src/index.ts";
+import { listLibraryCharacters, listVersions, loadVersion, readyVoices, setCharacterVoice, useVoice, voiceIdOf, type EpisodeState } from "../src/index.ts";
 import { agentCalls, callsOf, media, onAgent, resetFakes } from "./pipeline-fakes.ts";
 import { harness, makeState, ROOM_SVG, vshot, type Harness } from "./pipeline-harness.ts";
 
@@ -104,10 +104,10 @@ async function open(h: Harness, dialogue: unknown, body: Record<string, unknown>
   return made.id;
 }
 
-async function produced(h: Harness, lines: unknown[] = LINES, speakers?: unknown[]) {
+async function produced(h: Harness, lines: unknown[] = LINES, speakers?: unknown[], elements?: unknown[]) {
   const { adaId, boId } = await bank(h);
   speak(h);
-  const id = await open(h, { speakers: speakers ?? [{ character: adaId }, { character: boId }], lines });
+  const id = await open(h, { speakers: speakers ?? [{ character: adaId }, { character: boId }], lines, ...(elements ? { elements } : {}) });
   const state = await h.pipeline.run(id, { until: "timeline" });
   return { id, state, adaId, boId };
 }
@@ -116,6 +116,40 @@ const texts = (h: Harness) => h.gateway.requests.map((r) => r.req.text);
 
 describe("diyalog girdisi", () => {
   const read = (h: Harness, raw: unknown, lang = "tr") => readDialogue(raw, { store: h.store, lang, providers: PROVIDERS });
+
+  it("ekran öğelerini aynen ve kararlı kimliklerle alır; sahne ve replik bağlarını doğrular", async () => {
+    const h = harness();
+    const raw = { speakers: [{ name: "A", voice: voice("a") }], scenes: [{ lines: [{ text: "bir" }] }, { lines: [{ text: "iki" }] }] };
+    expect(await read(h, raw)).not.toHaveProperty("elements");
+    expect((await read(h, { ...raw, elements: [] })).elements).toEqual([]);
+    const elements = [
+      { id: "ignored", text: "  Başlık\n ", kind: "card", speaker: "sp1", scene: "s2", line: "l2", note: " gizli " },
+      { text: "Liste", kind: "list", items: [" bir ", "iki"] },
+      { text: "Şerit", kind: "strip", line: "l1" },
+      { text: "Etiket", kind: "label" },
+      { text: "Serbest" },
+    ];
+    const result = await read(h, { ...raw, elements });
+    expect(result.elements).toEqual(elements.map((e, i) => ({ ...e, id: `e${i + 1}` })));
+    expect(dialogueScript(result).scenes.map((s) => s.narration)).toEqual(["bir", "iki"]);
+    const atLimit = { text: "x".repeat(DIALOGUE_LIMITS.elementTextMax), items: Array(DIALOGUE_LIMITS.elementItems).fill("a") };
+    expect((await read(h, { ...raw, elements: Array(DIALOGUE_LIMITS.elements).fill(atLimit) })).elements).toHaveLength(DIALOGUE_LIMITS.elements);
+  });
+
+  it("bozuk ekran öğelerini ve bilinmeyen bağları yerelleştirilmiş hatayla reddeder", async () => {
+    const h = harness();
+    const raw = { speakers: [{ name: "A", voice: voice("a") }], scenes: [{ lines: [{ text: "bir" }] }, { lines: [{ text: "iki" }] }] };
+    const valid = { text: "x" };
+    for (const elements of [null, {}, Array(DIALOGUE_LIMITS.elements + 1).fill(valid), [null], [[]], [{}], [{ text: "  " }], [{ text: 1 }], [{ text: "x".repeat(DIALOGUE_LIMITS.elementTextMax + 1) }], [{ ...valid, kind: "bad" }], [{ ...valid, items: "x" }], [{ ...valid, items: [] }], [{ ...valid, items: [" "] }], [{ ...valid, items: ["x".repeat(DIALOGUE_LIMITS.elementTextMax + 1)] }], [{ ...valid, items: Array(DIALOGUE_LIMITS.elementItems + 1).fill("x") }], [{ ...valid, note: null }], [{ ...valid, note: "x".repeat(DIALOGUE_LIMITS.noteMax + 1) }], [{ ...valid, speaker: "sp9" }], [{ ...valid, scene: "s9" }], [{ ...valid, line: "l9" }], [{ ...valid, scene: "s1", line: "l2" }]]) {
+      const error = await read(h, { ...raw, elements }).then(() => undefined, (e: unknown) => e);
+      expect(isLocalizedError(error)).toBe(true);
+      expect(formatText("tr", (error as { text: ReturnType<typeof msg> }).text)).toContain("Ekran öğeleri geçersiz");
+      expect(formatText("en", (error as { text: ReturnType<typeof msg> }).text)).toContain("on-screen elements are invalid");
+    }
+    const error = msg("err.dialogue.elements", { what: "element" });
+    expect(formatText("tr", error)).toContain("Ekran öğeleri");
+    expect(formatText("en", error)).toContain("on-screen elements");
+  });
 
   it("konuşanın sesi istekten, yoksa karakterin videonun dilindeki varsayılanından gelir; kimlik başı yeter", async () => {
     const h = harness();
@@ -411,6 +445,36 @@ describe("diyaloglu bölüm üretimi", () => {
     // Metni sonradan değişen replik eski sesleri eskitir.
     await repo.update(id, (s) => { s.approvals = {}; editLine(s, "s1", "l3", { text: "Hadi." }); });
     expect((await readyVoices(h.store, await h.load(id))).every((v) => v.stale === "text")).toBe(true);
+  });
+
+  it("ekran öğeleri bölümde, düzenlemede, ses kopyasında ve sürümde kalır; ses girdisine girmez", async () => {
+    const h = harness();
+    const { id, state } = await produced(h, LINES, undefined, [{ text: " Görsel metin ", kind: "card", speaker: "sp1", scene: "s1", line: "l1", note: "gizli not" }]);
+    const elements = state.input.dialogue!.elements;
+    expect(elements).toEqual([{ id: "e1", text: " Görsel metin ", kind: "card", speaker: "sp1", scene: "s1", line: "l1", note: "gizli not" }]);
+    expect(state.script!.scenes[0]!.narration).not.toContain("Görsel metin");
+    expect(JSON.stringify(h.gateway.requests)).not.toContain("Görsel metin");
+    expect(JSON.stringify(h.gateway.requests)).not.toContain("gizli not");
+    const identity = voiceIdOf(state);
+    const without = structuredClone(state);
+    delete without.input.dialogue!.elements;
+    expect(voiceIdOf(without)).toBe(identity);
+    state.approvals = {};
+    editLine(state, "s1", "l1", { note: "değişti" });
+    expect(state.input.dialogue!.elements).toEqual(elements);
+    expect(voiceCopy(state, voice("copy"), "sp2").input.dialogue!.elements).toEqual(elements);
+    editLine(state, "s1", "l1", { text: "Yeni söz" });
+    expect(state.input.dialogue!.elements).toEqual(elements);
+    const repo = new EpisodeRepo(h.store);
+    await repo.update(id, (s) => setSpeakerVoice(s, "sp2", voice("başka")));
+    const second = await h.pipeline.run(id, { until: "timeline" });
+    expect(second.input.dialogue!.elements).toEqual(elements);
+    const versions = await listVersions(h.store, second);
+    const old = versions.versions.find((v) => !v.current)!;
+    expect((await loadVersion(h.store, second, old.n)).input.dialogue!.elements).toEqual(elements);
+    const ready = await readyVoices(h.store, second);
+    const back = await useVoice({ store: h.store }, id, ready[1]!.version);
+    expect(back.input.dialogue!.elements).toEqual(elements);
   });
 
   it("aynı ses yeniden verilirse ya da konuşan yoksa değişiklik olmaz", async () => {

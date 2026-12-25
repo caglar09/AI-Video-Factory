@@ -6,7 +6,20 @@ import { z } from "zod";
  * (narrationOf): anlatımı okuyan bütün aşamalar olduğu gibi çalışır.
  */
 
-export const DIALOGUE_LIMITS = { speakers: 4, scenes: 40, lines: 200, textMax: 1000, noteMax: 600, nameMax: 60, locationMax: 120 } as const;
+export const DIALOGUE_LIMITS = { speakers: 4, scenes: 40, lines: 200, textMax: 1000, noteMax: 600, nameMax: 60, locationMax: 120, elements: 100, elementTextMax: 1000, elementItems: 20 } as const;
+
+const elementText = z.string().min(1).max(DIALOGUE_LIMITS.elementTextMax).refine((s) => s.trim().length > 0);
+export const DialogueElement = z.object({
+  id: z.string().regex(/^e[1-9]\d*$/),
+  text: elementText,
+  kind: z.enum(["card", "strip", "list", "label"]).optional(),
+  items: z.array(elementText).min(1).max(DIALOGUE_LIMITS.elementItems).optional(),
+  speaker: z.string().min(1).max(20).optional(),
+  scene: z.string().min(1).max(20).optional(),
+  line: z.string().min(1).max(20).optional(),
+  note: z.string().max(DIALOGUE_LIMITS.noteMax).optional(),
+});
+export type DialogueElement = z.infer<typeof DialogueElement>;
 
 /** Bir ses: servis (model kimliğin içindedir) ve o servisin ses adı. */
 export const VoicePick = z.object({ providerId: z.string().min(1).max(128), voiceId: z.string().max(128).optional() });

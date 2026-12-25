@@ -131,6 +131,7 @@ Komutlar:
   episode new --dialogue diyalog.json [--topic ".."] [--lang tr] [--vertical] [--budget 10] [--manual]
                                     hazır diyalog: {"speakers":[{"name":"..","character":"<banka kimliği>",
                                     "voice":{"providerId":"..","voiceId":".."}}],"lines":[{"speaker":"..","text":"..","note":".."}]}
+                                    isteğe bağlı "elements": [{"text":"..","kind":"card","scene":"s1","line":"l1"}] (henüz çizilmez)
                                     (1-4 konuşan; replikler aynen kullanılır; voice yoksa karakterin o dildeki varsayılan sesi)
   episode new --film --topic "brif" [--sec 30] [--vertical] [--color "#ff4f1f"]... [--asset logo.png]... [--narration]
               [--voice id] [--lang tr] [--no-qa: kare denetimi kapalı]

@@ -406,6 +406,7 @@ export const PIPELINE_MESSAGES = {
   },
   "err.selection.missing": { tr: "Seçim yapılmamış: {ids}", en: "Nothing selected for: {ids}" },
   "err.dialogue.invalid": { tr: "Diyalog geçersiz: {what}", en: "The dialogue is not valid: {what}" },
+  "err.dialogue.elements": { tr: "Ekran öğeleri geçersiz: {what}", en: "The on-screen elements are invalid: {what}" },
   "err.dialogue.speakers": { tr: "Diyalogda 1–4 konuşan olmalı.", en: "A dialogue needs 1 to 4 speakers." },
   "err.dialogue.duplicate": { tr: "Aynı konuşan iki kez yazılmış: {name}", en: "A speaker is listed twice: {name}" },
   "err.dialogue.sameCharacter": { tr: "Aynı karakter iki konuşana verilemez: {name}", en: "One character cannot be two speakers: {name}" },

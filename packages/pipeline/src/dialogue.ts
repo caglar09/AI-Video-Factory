@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type VoicePick } from "@ys/core";
+import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type VoicePick } from "@ys/core";
 import type { StoryOut } from "@ys/agents";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -93,7 +93,25 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     });
     return { ...(location ? { location } : {}), lines };
   });
-  return { speakers, scenes };
+  if (body.elements === undefined) return { speakers, scenes };
+  const badElement = (what: string): never => { throw new LocalizedError(msg("err.dialogue.elements", { what })); };
+  if (!Array.isArray(body.elements) || body.elements.length > DIALOGUE_LIMITS.elements) return badElement("elements");
+  const linesByScene = scenes.map((scene, index) => {
+    const before = scenes.slice(0, index).reduce((n, s) => n + s.lines.length, 0);
+    return scene.lines.map((_, i) => `l${before + i + 1}`);
+  });
+  const elements = body.elements.map((entry, i) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return badElement("element");
+    const parsed = DialogueElement.safeParse({ ...entry, id: `e${i + 1}` });
+    if (!parsed.success) return badElement("element");
+    const element = parsed.data;
+    if (element.speaker !== undefined && !speakers.some((s) => s.id === element.speaker)) return badElement("element.speaker");
+    const sceneIndex = element.scene === undefined ? undefined : scenes.findIndex((_, index) => `s${index + 1}` === element.scene);
+    if (sceneIndex === -1) return badElement("element.scene");
+    if (element.line !== undefined && !(sceneIndex === undefined ? linesByScene.flat() : linesByScene[sceneIndex]!).includes(element.line)) return badElement("element.line");
+    return element;
+  });
+  return { speakers, scenes, elements };
 }
 
 /** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */

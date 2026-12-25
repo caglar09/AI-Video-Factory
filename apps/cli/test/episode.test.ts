@@ -972,6 +972,7 @@ describe("episode new --dialogue", () => {
     lang: "tr",
     speakers: [{ name: "Anlatıcı", voice: { providerId: "local:say", voiceId: "Yelda" } }],
     lines: [{ text: "Merhaba." }],
+    elements: [{ text: " Başlık ", kind: "strip", line: "l1" }],
   };
 
   it("dosyadaki replikleri aynen alıp bölüm açar; --speaker ile yalnız o konuşanın sesi değişir", async () => {
@@ -985,6 +986,7 @@ describe("episode new --dialogue", () => {
     const made = await new EpisodeRepo(store).load(id);
     expect(made.input).toMatchObject({ topic: "Sohbet", lang: "tr", autoApprove: false, captions: true });
     expect(made.input.dialogue!.scenes[0]!.lines).toEqual([{ speaker: "sp1", text: "Merhaba." }]);
+    expect(made.input.dialogue!.elements).toEqual([{ id: "e1", text: " Başlık ", kind: "strip", line: "l1" }]);
 
     await episodeCommand(h.pipeline, "voice", id, { value: "local:say", voice: "Cem", speaker: "sp1", providers }, store);
     expect((await new EpisodeRepo(store).load(id)).input.dialogue!.speakers[0]!.voice).toEqual({ providerId: "local:say", voiceId: "Cem" });
