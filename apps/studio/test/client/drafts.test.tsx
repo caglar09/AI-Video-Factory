@@ -104,6 +104,15 @@ describe("dönüşte gelen karakter (§7.8 durum tablosu)", () => {
 });
 
 describe("useDraft", () => {
+  it("panel kapandıktan sonraki yazım, resim adı vermiyorsa depodaki resimleri korur", () => {
+    const hook = renderHook(() => useDraft("photo", "p1", defaults));
+    const { set } = hook.result.current;
+    act(() => set({ prompt: "ilk" }, ["11111111-1111-4111-8111-111111111111"]));
+    hook.unmount();
+    set({ count: 2 });
+    expect(JSON.parse(localStorage.getItem("ys.draft.photo.p1")!)).toMatchObject({ values: { prompt: "ilk", count: 2 }, refs: ["11111111-1111-4111-8111-111111111111"] });
+  });
+
   it("panele yaz, sayfayı kapat, aç: değerler duruyor", async () => {
     const first = renderHook(() => useDraft("photo", "p1", defaults));
     expect(first.result.current.ready).toBe(true);

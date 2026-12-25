@@ -107,8 +107,8 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const groups = [...new Set(recipe.data.parts.map((part) => part.group).filter((group): group is string => Boolean(group)))];
         // Yalnız aynı içerikli kayıt yeniden kullanılır; yeniden kurulan model ayrı kayıt olur, eski sürüm durur.
         const key = await galleryBlobKey(glb, "model/gltf-binary");
-        const existingGallery = (await listGallery(deps.store, { kind: "model3d", sourceProjectId: state.projectId }))
-          .find((item) => item.source.workId === state.id && item.key === key);
+        const existingGallery = (await listGallery(deps.store, { kind: "model3d", sourceProjectId: state.projectId, workId: state.id }))
+          .find((item) => item.key === key);
         const item = existingGallery ?? await addGalleryItem(deps.store, glb, {
           media: "model3d",
           mimeType: "model/gltf-binary",

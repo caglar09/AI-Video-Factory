@@ -457,10 +457,10 @@ describe("photo work API", () => {
     return { repository, id: character.id, key: `library/characters/${character.id}/identity-card.json` };
   };
 
-  it("names a card without a character record by its id and reports a failed approval write", async () => {
+  it("refuses a card without a character record and reports a failed approval write", async () => {
     await putJson(server.store(), "library/characters/orphan/identity-card.json", cardFor("orphan"));
     const refused = await identityCard.POST(post({ status: "ready" }), params({ id: "orphan" }));
-    expect(refused.status).toBe(400);
+    expect(refused.status).toBe(404);
     expect((await refused.json()).error).toContain("orphan");
 
     const { id } = await frontOnly();

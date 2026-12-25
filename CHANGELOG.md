@@ -4,6 +4,7 @@ Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot w
 
 ## Unreleased
 
+- **Photo, game asset and character guards.** A tool panel waits for a picture that is still uploading before it sends the job. A photo resumed while a candidate waits for its likeness score picks the same result as an uninterrupted run, with no extra draw. Game asset approval counts only for the pictures the screen showed (else 409; CLI and MCP approve the current list). Production reads only the gallery records of its own work. Deleting a character and writing its identity card wait for each other; the card goes with the character and a leftover card is not served or approved.
 - Seeking in the Studio player reads only the requested bytes from the store (local and S3) instead of the whole clip.
 - A failed local write (full disk, too many open files) no longer leaves a temporary file behind, and the original error is reported.
 - **The media cache keeps both results of a concurrent generation.** The cache index is merged with the current record when it is written, so two providers finishing the same request no longer drop each other's entry. If the index cannot be written, the paid result is still returned (and logged) instead of failing the item.

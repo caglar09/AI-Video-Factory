@@ -42,7 +42,7 @@ import {
   writeAllowedOutputFile,
 } from "@ys/pipeline/service";
 import { FsAssetStore, putJson } from "@ys/storage";
-import { CharacterIdentityCard } from "@ys/core";
+import { CharacterIdentityCard, gameReviewSeen } from "@ys/core";
 
 function validPngBytes(): Uint8Array {
   return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
@@ -1210,8 +1210,31 @@ describe("oyun varlığı: seçmeli onay ve tek tek yeniden çizim (F13)", () =>
     delete empty.approved.review;
     empty.waitingFor = "review";
     await repo.saveWork(empty);
+    // Öğesiz işte de görülen liste karşılaştırılır.
+    await expect(handleProjectWorkAction({ store, getJob: () => undefined, startJob: vi.fn(async () => ({})) }, project.id, work.id, { approve: "review", seen: "eski" })).rejects.toMatchObject({ ysHttpStatus: 409 });
     await approve();
     expect((await repo.getWork(project.id, work.id))!.approved.review).toBeTruthy();
+  });
+
+  it("görülmeyen yeni çizim onaylanmaz: eskimiş ekranın onayı 409 döner ve hiçbir şey yazılmaz (P3)", async () => {
+    const { repo, project, work, store } = await waiting();
+    const deps = { store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    const seen = gameReviewSeen(work.items!);
+    // Başka sekme 0 numarayı yeniden çizdirdi: aynı sıra, yeni görsel.
+    const redrawn = (await repo.getWork(project.id, work.id))!;
+    redrawn.items![0]!.transparencyKey = "gallery/blobs/new.png";
+    await repo.saveWork(redrawn);
+    for (const body of [{ action: "approve-items", indices: [0] }, { approve: "review" }]) {
+      await expect(handleProjectWorkAction(deps, project.id, work.id, { ...body, seen })).rejects.toMatchObject({ ysHttpStatus: 409, text: { key: "err.gameAsset.reviewChanged" } });
+    }
+    expect(await repo.getWork(project.id, work.id)).toEqual(redrawn);
+    const current = gameReviewSeen(redrawn.items!);
+    await handleProjectWorkAction(deps, project.id, work.id, { action: "approve-items", indices: [0], seen: current });
+    expect((await repo.getWork(project.id, work.id))!.approved.review).toBeTruthy();
+    // Toptan onay da güncel listeyle geçer.
+    const again = await waiting();
+    await handleProjectWorkAction({ ...deps, store: again.store }, again.project.id, again.work.id, { approve: "review", seen: gameReviewSeen(again.work.items!) });
+    expect((await again.repo.getWork(again.project.id, again.work.id))!.approved.review).toBeTruthy();
   });
 
   it("seçmeli onay: çalışan iş, arada silinen iş ve öğesiz kayıt reddedilir", async () => {

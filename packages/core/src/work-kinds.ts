@@ -119,6 +119,10 @@ export const WORK_KINDS_BY_ID = Object.fromEntries(WORK_KINDS_REGISTRY.map((kind
 /** Fotoğraf işinde kullanıcının sonradan açtığı ek çizim hakkı (kare sırasına göre). */
 const extraPhotoDraws = (input: Record<string, unknown>): Record<string, number> => (input.photoExtraDraws ?? {}) as Record<string, number>;
 
+/** Oyun varlığı incelemesinde ekranda görülen görsellerin listesi: onay bununla karşılaştırılır (ekran ve sunucu aynısını kurar). */
+export const gameReviewSeen = (items: readonly { index: number; outputKey?: string; transparencyKey?: string }[]): string =>
+  JSON.stringify(items.map((item) => [item.index, item.outputKey ?? null, item.transparencyKey ?? null]));
+
 /** Bu karenin toplam çizim hakkı. */
 export const photoDrawLimit = (input: Record<string, unknown>, index: number): number => QUALITY_GATE.maxDraws + (extraPhotoDraws(input)[index] ?? 0);
 

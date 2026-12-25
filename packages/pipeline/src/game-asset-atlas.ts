@@ -72,7 +72,7 @@ async function spriteSources(store: AssetStore, state: WorkState): Promise<Sprit
   const invalidNames = [...new Set([...missing, ...invalid, ...duplicates])];
   if (invalidNames.length) throw new LocalizedError(msg("err.gameAsset.atlasItems", { names: invalidNames.join(", ") }));
   if (!items.length) throw new LocalizedError(msg("err.gameAsset.noneSelected"));
-  const gallery = await listGallery(store, { kind: "game-asset", sourceProjectId: state.projectId });
+  const gallery = await listGallery(store, { kind: "game-asset", sourceProjectId: state.projectId, workId: state.id });
   const sources: SpriteSource[] = [];
   for (const item of items) {
     const preview = gallery.find((candidate) => candidate.key === item.transparencyKey && candidate.source.workId === state.id && candidate.source.stage === "transparency" && candidate.tags.includes(`index:${item.index}`));
@@ -146,7 +146,7 @@ export async function createGameAssetAtlas(store: AssetStore, state: WorkState):
   state.input.atlasManifestKey = manifestKey;
   state.input.atlasSheetKey = sheetKey;
   state.input.atlasPreviewKey = previewKey;
-  const gallery = await listGallery(store, { kind: "game-asset", sourceProjectId: state.projectId });
+  const gallery = await listGallery(store, { kind: "game-asset", sourceProjectId: state.projectId, workId: state.id });
   const tag = `atlas:${atlasId}`;
   if (!gallery.some((item) => item.source.workId === state.id && item.source.stage === "atlas" && item.tags.includes(tag) && item.tags.includes("atlas:sheet"))) {
     await addGalleryItem(store, sheet, { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "atlas" }, title: `${atlasId} atlas`, characterIds: [], tags: ["game-asset", tag, "atlas:sheet"] });

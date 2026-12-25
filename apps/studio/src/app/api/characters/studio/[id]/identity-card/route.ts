@@ -33,7 +33,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
       }
       // Set eksik olabilir; önden görünüm şarttır. Eksik listesi cevapta döner.
-      if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await repository.get(id))?.name ?? id }));
+      if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await repository.get(id))!.name }));
       // Onay görüleni kapsar: ekran gönderdiği resimleri adıyla yazar (ad vermeyen istemci eskisi gibi onaylar).
       if (items && !cardSlotsOf(card).every((slot) => (items as string[]).includes(slot.itemId))) {
         throw Object.assign(new LocalizedError(msg("err.character.cardMoved")), { ysHttpStatus: 409 });

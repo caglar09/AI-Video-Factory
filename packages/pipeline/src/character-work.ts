@@ -541,8 +541,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               const bytes = await deps.store.get(pending.fileKey);
               if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
               const tag = `candidate:${index}`;
-              const gallery = await listGallery(deps.store, { kind: "character", sourceProjectId: state.projectId });
-              const item = gallery.find((entry) => entry.source.workId === state.id && entry.tags.includes("identity:main") && entry.tags.includes(tag)) ?? await addGalleryItem(deps.store, bytes, {
+              const gallery = await listGallery(deps.store, { kind: "character", sourceProjectId: state.projectId, workId: state.id });
+              const item = gallery.find((entry) => entry.tags.includes("identity:main") && entry.tags.includes(tag)) ?? await addGalleryItem(deps.store, bytes, {
                 media: "image", mimeType: pending.mimeType,
                 source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },
                 title: `${character.name} · main`, prompt: pending.prompt, characterIds: [character.id],
@@ -661,8 +661,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             const isBest = !bestScores || passed || checked.issues.length < bestIssues.length || (checked.issues.length === bestIssues.length && betterGate("character", checked.scores, bestScores));
             if (isBest) {
               const identityAttempt = round ? `attempt:${round}.${pending.attempt}` : `attempt:${pending.attempt}`;
-              const gallery = await listGallery(deps.store, { kind: "character", sourceProjectId: state.projectId });
-              const existing = gallery.find((item) => item.source.workId === state.id && item.tags.includes(`identity:${key}`) && item.tags.includes(identityAttempt));
+              const gallery = await listGallery(deps.store, { kind: "character", sourceProjectId: state.projectId, workId: state.id });
+              const existing = gallery.find((item) => item.tags.includes(`identity:${key}`) && item.tags.includes(identityAttempt));
               const item = existing ?? await addGalleryItem(deps.store, bytes, {
                 media: "image", mimeType: pending.mimeType,
                 source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },

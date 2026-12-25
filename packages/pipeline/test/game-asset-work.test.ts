@@ -8,6 +8,8 @@ import { FsAssetStore } from "@ys/storage";
 import { addGalleryItem, ProjectRepo, listGallery, runWork } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { putSlotCard } from "./card-fixtures.ts";
+import { watchForeignRecord } from "./gallery-reads.ts";
+import { createGameAssetAtlas } from "../src/game-asset-atlas.ts";
 import { paperPosterRecipe } from "@ys/core";
 import { saveCustomStyle } from "../src/custom-styles.ts";
 
@@ -263,6 +265,26 @@ it("keys opaque output, records QC, and holds the cleaned preview for review", a
   const preview = await store.get(state.items![0]!.transparencyKey!);
   expect(preview).toBeTruthy();
   expect((await sharp(preview!).ensureAlpha().raw().toBuffer())[3]).toBe(0);
+});
+
+it("üretim, zemin silme ve sayfa yalnız bu işin galeri kayıtlarını açar (P4)", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 2, size: 2, styleDescription: "pixel art", maxCostMicroUsd: 100 });
+  await store.put("generated/image.png", await sharp({ create: { width: 2, height: 2, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 0.5 } } }).png().toBuffer());
+  const generate = vi.fn(async () => ({ files: [{ key: "generated/image.png", uri: "generated/image.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  const opened = await watchForeignRecord(store, project.id, "game-asset");
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  await module.stages.transparency!(state, {});
+  state.approved.review = "t";
+  for (const item of state.items!) item.userAccepted = true;
+  await module.stages.review!(state, {});
+  await createGameAssetAtlas(store, state);
+  expect(opened).toEqual([]);
 });
 
 it("skips missing or already-clean outputs and completes only review items after approval", async () => {

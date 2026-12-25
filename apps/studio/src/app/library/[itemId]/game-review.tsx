@@ -32,7 +32,7 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
   const { t, locale } = useI18n();
   const router = useRouter();
   const [ground, setGround] = useState<Ground>("checker");
-  const [chosen, setChosen] = useState<Record<number, boolean>>({});
+  const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const sending = useRef(false);
@@ -45,7 +45,9 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
 
   const base = `/api/projects/${encodeURIComponent(work.projectId)}/works`;
   const selectable = (item: GameReviewItem) => review.approvable && !item.unfinished;
-  const checked = (item: GameReviewItem) => selectable(item) && (chosen[item.index] ?? usual(item));
+  // İşaret görselin kendisine bağlıdır: yeni gelen resim yeniden kendi denetimine göre işaretlenir.
+  const choiceOf = (item: GameReviewItem) => `${item.index}:${item.key ?? ""}`;
+  const checked = (item: GameReviewItem) => selectable(item) && (chosen[choiceOf(item)] ?? usual(item));
   const picked = review.items.filter(checked).map((item) => item.index);
   const locked = busy || running;
 
@@ -71,11 +73,9 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
 
   const redraw = (index: number) => void run(async () => {
     await post(base, { workId: work.id, retryItems: [index] });
-    // Yeni resim yeniden kendi denetimine göre işaretlenir.
-    setChosen(({ [index]: _, ...rest }) => rest);
   });
   const approve = () => void run(async () => {
-    await post(`${base}/${encodeURIComponent(work.id)}`, { action: "approve-items", indices: picked });
+    await post(`${base}/${encodeURIComponent(work.id)}`, { action: "approve-items", indices: picked, seen: review.seen });
     await post(base, { workId: work.id });
   });
 
@@ -91,7 +91,7 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
                 {shown && <img src={asset(shown)} alt={item.name} className="max-h-full max-w-full object-contain" />}
               </span>
               <label className="flex min-h-9 cursor-pointer items-center gap-2 font-medium">
-                <input type="checkbox" checked={checked(item)} disabled={!selectable(item) || locked} aria-label={t("result.game.pick", { name: item.name })} onChange={(event) => setChosen((old) => ({ ...old, [item.index]: event.target.checked }))} className="kit-focus size-4 flex-none" />
+                <input type="checkbox" checked={checked(item)} disabled={!selectable(item) || locked} aria-label={t("result.game.pick", { name: item.name })} onChange={(event) => setChosen((old) => ({ ...old, [choiceOf(item)]: event.target.checked }))} className="kit-focus size-4 flex-none" />
                 <span className="truncate" title={item.name}>{item.name}</span>
               </label>
               {item.unfinished && <span className="text-kit-small text-kit-red">{t("result.game.unfinished")}</span>}

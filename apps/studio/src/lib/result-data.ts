@@ -1,5 +1,5 @@
 import "server-only";
-import { GalleryItem, GALLERY_ITEM_ID, isUploadItem } from "@ys/core";
+import { GalleryItem, GALLERY_ITEM_ID, gameReviewSeen, isUploadItem } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { CharacterRepository, itemHomes, listGallery, liveLockForKey, ProjectRepo, projectsOf, type WorkState } from "@ys/pipeline/light";
 import { getJson } from "@ys/storage";
@@ -96,6 +96,7 @@ export function gameReview(work: WorkState): GameReview | undefined {
       ...(item.transparencyKey ? { key: item.transparencyKey } : {}),
       ...(item.outputKey ? { original: item.outputKey } : {}),
     })),
+    seen: gameReviewSeen(work.items),
     waiting: work.waitingFor === "review",
     // Yeniden çizim yarıda kaldıysa hazır öğeler yine de onaylanabilir.
     approvable: work.waitingFor === "review" || work.items.some((item) => Boolean(item.transparencyKey) && (item.status === "review" || item.status === "done")),

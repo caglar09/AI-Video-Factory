@@ -498,3 +498,65 @@ it("passes a selected custom style id to photo work", async () => {
   await act(async () => fireEvent.click(button(/Fotoğrafı üret/)));
   expect(posted()[0]!.input.customStyleId).toBe(id);
 });
+
+describe("süren yükleme (S4)", () => {
+  const REASON = "Resim yükleniyor; bitince gönderebilirsin.";
+  /** Yüklemeler elle bitirilir: sıra testte. */
+  const held = () => {
+    const uploads: ((response: Response) => void)[] = [];
+    const rest = api.getMockImplementation() as (url: string, init?: RequestInit) => Promise<Response>;
+    api.mockImplementation(async (url: string, init?: RequestInit) => (url.startsWith("/api/gallery/upload") ? new Promise<Response>((resolve) => uploads.push(resolve)) : rest(url, init)));
+    return uploads;
+  };
+  const pick = (container: HTMLElement, name: string) => act(async () => fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["x"], name, { type: "image/png" })] } }));
+  const uploaded = (n: number) => json({ item: { id: ID(n), key: `gallery/blobs/${String(n).repeat(64)}.png`, title: `r${n}` } });
+  const submit = () => button(/Fotoğrafı üret/);
+
+  it("iki örtüşen yükleme bitene kadar düğme kapalı ve neden yazılı; ikisi de isteğe girer", async () => {
+    const uploads = held();
+    const { container } = panel();
+    fireEvent.change(prompt(), { target: { value: "Demlik" } });
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    await pick(container, "a.png");
+    await pick(container, "b.png");
+    expect(submit().disabled).toBe(true);
+    expect(screen.getByText(REASON)).toBeTruthy();
+    await act(async () => uploads[1]!(uploaded(2)));
+    expect(submit().disabled).toBe(true);
+    await act(async () => uploads[0]!(uploaded(1)));
+    expect(submit().disabled).toBe(false);
+    expect(screen.queryByText(REASON)).toBeNull();
+    await act(async () => fireEvent.click(submit()));
+    expect(posted()[0]!.input.referenceItemIds).toEqual([ID(2), ID(1)]);
+  });
+
+  it("hata satırındaki 'Tekrar dene' de yüklemeyi bekler; başarısız yükleme kilidi bırakır", async () => {
+    const uploads = held();
+    works = [{ status: 500, body: { error: "Sunucu hatası" } }];
+    const { container } = panel();
+    fireEvent.change(prompt(), { target: { value: "Demlik" } });
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    await act(async () => fireEvent.click(submit()));
+    await pick(container, "a.png");
+    expect(button("Tekrar dene").disabled).toBe(true);
+    await act(async () => fireEvent.click(button("Tekrar dene")));
+    expect(posted()).toHaveLength(1);
+    await act(async () => uploads[0]!(json({ error: "bozuk" }, 400)));
+    expect(submit().disabled).toBe(false);
+    expect(button("Tekrar dene").disabled).toBe(false);
+  });
+
+  it("panel yüklerken kapanırsa yeni panel kilitli açılmaz ve geç yanıt yeni yazılanı ezmez", async () => {
+    const uploads = held();
+    const first = panel();
+    fireEvent.change(prompt(), { target: { value: "Eski" } });
+    await pick(first.container, "a.png");
+    first.unmount();
+    panel();
+    fireEvent.change(prompt(), { target: { value: "Yeni" } });
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    await act(async () => uploads[0]!(uploaded(1)));
+    expect(prompt().value).toBe("Yeni");
+    expect(JSON.parse(localStorage.getItem("ys.draft.photo.p1")!).values.prompts).toEqual(["Yeni"]);
+  });
+});

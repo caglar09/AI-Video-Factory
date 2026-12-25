@@ -77,12 +77,12 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           await runGameAssetItems(state, { ...deps, gateway, requests, signal });
         } finally {
           const repo = new ProjectRepo(deps.store);
-          const existing = await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId });
+          const existing = await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId, workId: state.id });
           for (const item of state.items ?? []) {
             const outputKey = item.outputKey;
             if (item.status !== "done" || !outputKey) continue;
             const keyTag = outputKeyTag(outputKey);
-            if (existing.some((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag))) continue;
+            if (existing.some((candidate) => candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag))) continue;
             const bytes = await deps.store.get(outputKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
             const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
@@ -94,6 +94,9 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       transparency: async (state, { log }) => {
         const input = inputOf(state);
         const repo = new ProjectRepo(deps.store);
+        // Üretilen kayıtlar bu aşamada değişmez: bir kez okunur.
+        const generated = (await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId, workId: state.id }))
+          .filter((candidate) => candidate.source.stage === "generate");
         for (const item of state.items ?? []) {
           const outputKey = item.outputKey;
           if (!outputKey || item.transparencyKey) continue;
@@ -106,8 +109,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           } catch {
             throw new LocalizedError(msg("err.gameAsset.transparency"));
           }
-          const original = (await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId }))
-            .find((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
+          const original = generated.find((candidate) => candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
           const preview = await addGalleryItem(deps.store, result.png, {
             media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
             title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])],

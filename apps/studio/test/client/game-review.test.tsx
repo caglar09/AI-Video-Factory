@@ -13,6 +13,7 @@ const KEY = `gallery/blobs/${"a".repeat(64)}.png`;
 const review: GameReview = {
   waiting: true,
   approvable: true,
+  seen: "gorulen",
   items: [
     { index: 0, name: "Altın", issues: [], unfinished: false, key: KEY, original: KEY },
     { index: 1, name: "Anahtar", issues: ["background"], unfinished: false, key: KEY },
@@ -48,9 +49,21 @@ describe("GameReviewGrid", () => {
     fireEvent.click(box("Anahtar"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Seçtiklerimi onayla, 2" })); });
     expect(posts()).toEqual([
-      ["/api/projects/p1/works/w1", { action: "approve-items", indices: [0, 1] }],
+      ["/api/projects/p1/works/w1", { action: "approve-items", indices: [0, 1], seen: "gorulen" }],
       ["/api/projects/p1/works", { workId: "w1" }],
     ]);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("yeni gelen resim eski işareti taşımaz; reddedilen onay işi başlatmaz ve sayfayı yeniler", async () => {
+    const view = renderIn(<GameReviewGrid work={work} review={review} running={false} />);
+    fireEvent.click(box("Anahtar"));
+    const redrawn = { ...review, seen: "yeni", items: review.items.map((item) => (item.index === 1 ? { ...item, key: `gallery/blobs/${"b".repeat(64)}.png` } : item)) };
+    view.rerender(<GameReviewGrid work={work} review={redrawn} running={false} />);
+    expect(box("Anahtar").checked).toBe(false);
+    fail = true;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Seçtiklerimi onayla, 1" })); });
+    expect(posts()).toEqual([["/api/projects/p1/works/w1", { action: "approve-items", indices: [0], seen: "yeni" }]]);
     expect(router.refresh).toHaveBeenCalled();
   });
 
