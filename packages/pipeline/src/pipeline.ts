@@ -2,6 +2,7 @@ import { attemptsKey, openAttempts } from "./attempts.ts";
 import { observeAttempts } from "./attempt-events.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
+import { recordRender } from "./versions.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
 import {
@@ -310,6 +311,9 @@ interface DerivedView {
   validate?: (svg: string) => void;
   meta: (source: VectorAssetMeta) => VectorAssetMeta;
 }
+/** Bölümün parça önbelleği: çıktılar ayrı klasörlerde olsa da aynı yerde kalır (değişmeyen parça yeniden render edilmez). */
+const renderCacheDir = (dir: string, name: string) => join(dir, ".render-cache", name);
+
 /** Videoda görünen timeline: altyazı kapalıysa (`input.captions === false`) gömülmez; `.srt` yine tam timeline'dan. */
 /** Bölüme bağlı olmayan çizim için sanal bölüm (karakter bankası, stil örnekleri): durumu kaydedilmez. */
 function virtualState(id: string, packId: string, topic: string, lineStyle?: LineStyle): EpisodeState {
@@ -4053,12 +4057,17 @@ export class EpisodePipeline {
         await rm(raw, { force: true });
       }
 
-      const outputPath = join(dir, `${state.id}.mp4`);
+      // Her render kendi klasörüne: önceki video, altyazı ve küçük resim olduğu gibi kalır (sürümler onları gösterir).
+      const exportId = randomUUID();
+      const outDir = join(dir, "renders", exportId);
+      const outputPath = join(outDir, `${state.id}.mp4`);
+      await mkdir(outDir, { recursive: true });
       let lastPct = -1;
       await renderEpisode({
         timeline: onScreen(state, timeline),
         publicDir,
         outputPath,
+        cacheDir: renderCacheDir(dir, state.id),
         onProgress: (p) => {
           const pct = Math.floor(p * 10) * 10;
           if (pct === lastPct) return;
@@ -4072,17 +4081,23 @@ export class EpisodePipeline {
           lastPct = -1;
           this.log(msg("log.render.retry", { reason }));
         },
+      }).catch(async (e: unknown) => {
+        // Yarım video klasörü yer kaplamasın; önceki video başka klasörde, dokunulmaz.
+        await rm(outDir, { recursive: true, force: true });
+        throw e;
       });
       // Altyazı her durumda ayrı dosya olarak yazılır; videoya gömülmesi bölüm ayarına bağlı (eski bölümlerde açık).
       // Render'dan sonra: düşen render son videonun altyazı dosyasını da değiştirmez.
       const srt = toSrt(withFilmCaptions(timeline).captions);
       if (srt) {
-        await writeFile(join(dir, `${state.id}.srt`), srt, "utf8");
-        this.log(msg("log.render.srt", { path: join(dir, `${state.id}.srt`) }));
+        await writeFile(join(outDir, `${state.id}.srt`), srt, "utf8");
+        this.log(msg("log.render.srt", { path: join(outDir, `${state.id}.srt`) }));
       }
       // Yeniden render (altyazı/ses anahtarı) küçük resmi değiştirmez: paket aşaması yeniden açılmadıysa kaydı kalsın.
       const thumbnail = state.render?.thumbnail;
-      state.render = { path: outputPath, at: new Date().toISOString(), exportId: randomUUID(), ...(thumbnail ? { thumbnail } : {}), ...(timeline.typography ? { typography: timeline.typography } : {}) };
+      // Eski yoldaki (sürümlerden önceki) video da listede kalsın.
+      if (state.render) await recordRender(this.deps.store, state, "main", state.render);
+      state.render = { path: outputPath, at: new Date().toISOString(), exportId, ...(thumbnail ? { thumbnail } : {}), ...(timeline.typography ? { typography: timeline.typography } : {}) };
       state.render.auditRanges = timeline.visuals.map((v) => ({ id: v.shotId, startSec: v.fromFrame / timeline.fps, endSec: (v.fromFrame + v.durationInFrames) / timeline.fps }));
       state.render.archiveSources = timeline.visuals.flatMap((v) => {
         const selected = state.archives?.[v.shotId];
@@ -4093,13 +4108,14 @@ export class EpisodePipeline {
         state.render.research = researchSnapshot;
         const evidence = await this.deps.store.get(researchSnapshot.reportKey);
         if (!evidence) throw new LocalizedError(msg("err.research.missing"));
-        await writeFile(join(dir, `${state.id}.research.json`), evidence);
+        await writeFile(join(outDir, `${state.id}.research.json`), evidence);
       }
       if (state.styleReference) {
         state.render.styleReference = structuredClone(state.styleReference);
         state.render.styleSampling = styleSamples(timeline, new Set(Object.keys(state.shotImages ?? {})));
       }
-      await writeFile(join(dir, `${state.id}.sources.json`), JSON.stringify({ renderedAt: state.render.at, images: state.render.archiveSources }, null, 2) + "\n", "utf8");
+      await writeFile(join(outDir, `${state.id}.sources.json`), JSON.stringify({ renderedAt: state.render.at, images: state.render.archiveSources }, null, 2) + "\n", "utf8");
+      await recordRender(this.deps.store, state, "main", state.render, { sec: Math.round(timeline.durationInFrames / timeline.fps) });
       this.log(msg("log.render.done", { path: outputPath }));
       await this.auditExport(state);
       if (state.render.styleReference) await this.compareStyleExport(state);
@@ -4108,7 +4124,14 @@ export class EpisodePipeline {
     package: async (state) => {
       const { timeline, render, script, voice } = state;
       if (!timeline || !render || !script || !voice) throw new LocalizedError(msg("err.missing", { what: "timeline/render/script/voice" }));
-      const dir = resolve(this.deps.workDir, state.id);
+      // Metinler ve küçük resim videonun yanına (eski bölümlerde bölüm klasörüne) yazılır.
+      // Proje taşınmışsa videonun klasörü yoktur: bölüm klasörüne yazılır.
+      const dir = existsSync(dirname(render.path)) ? dirname(render.path) : resolve(this.deps.workDir, state.id);
+      // Var olan küçük resmin üstüne yazılmaz: eski bir sürüm onu gösteriyor olabilir.
+      const thumbnailPath = () => {
+        const first = join(dir, `${state.id}.jpg`);
+        return existsSync(first) ? join(dir, `${state.id}-${randomUUID().slice(0, 8)}.jpg`) : first;
+      };
       // Metinler: hikâyesi olmayan (eski) bölümde konu başlık sayılır; ajan düşerse paket yine yazılır, küçük resim çıkar.
       const story = state.story ?? { title: state.input.topic, logline: state.input.topic, premise: "", hook: "", beats: [] };
       const durationSec = timeline.durationInFrames / timeline.fps;
@@ -4133,7 +4156,7 @@ export class EpisodePipeline {
       // kapağı da kendi karesidir: küçük resim kompozisyonu film sahnesini çizemez.
       if (state.input.footage || state.input.motion) {
         try {
-          const output = join(dir, `${state.id}.jpg`);
+          const output = thumbnailPath();
           await writeFile(output, await posterFrame(render.path, state.input.motion ? filmPosterMs(timeline) : posterMs(timeline)));
           render.thumbnail = output;
           this.log(msg("log.thumbnail.done", { path: output }));
@@ -4146,8 +4169,8 @@ export class EpisodePipeline {
       const pick = thumbnailShot(timeline);
       if (!pick) return;
       try {
-        const output = join(dir, `${state.id}.jpg`);
-        await renderThumbnail({ timeline, publicDir: join(dir, "public"), ...pick, title: thumbnailText, output, onWait: (pid) => this.log(msg("log.render.wait", { pid })) });
+        const output = thumbnailPath();
+        await renderThumbnail({ timeline, publicDir: join(resolve(this.deps.workDir, state.id), "public"), ...pick, title: thumbnailText, output, onWait: (pid) => this.log(msg("log.render.wait", { pid })) });
         render.thumbnail = output;
         this.log(msg("log.thumbnail.done", { path: output }));
       } catch (e) {
@@ -4158,9 +4181,14 @@ export class EpisodePipeline {
     short: async (state) => {
       const { timeline, render, script, voice } = state;
       if (!timeline || !render || !script || !voice) throw new LocalizedError(msg("err.missing", { what: "timeline/render/script/voice" }));
-      delete state.short;
       // Dikey bölüm zaten Short biçiminde.
-      if (state.input.short === false || timeline.height > timeline.width) return;
+      if (state.input.short === false || timeline.height > timeline.width) {
+        delete state.short;
+        return;
+      }
+      // Yenisi çıkana dek önceki Short bağlı kalır (düşen yeni Short eskisini kaybettirmesin); videodan eskiyse Stüdyo
+      // "önceki videoya ait" der.
+      if (state.short) await recordRender(this.deps.store, state, "short", state.short);
       const dir = resolve(this.deps.workDir, state.id);
       const publicDir = join(dir, "public");
       const ids = script.scenes.map((s) => s.id);
@@ -4177,12 +4205,16 @@ export class EpisodePipeline {
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, await this.bytes(a.assetUrl));
         }
-        const output = join(dir, `${state.id}.short.mp4`);
+        const exportId = randomUUID();
+        const outDir = join(dir, "renders", exportId);
+        const output = join(outDir, `${state.id}.short.mp4`);
+        await mkdir(outDir, { recursive: true });
         let lastPct = -1;
         await renderEpisode({
           timeline: onScreen(state, short),
           publicDir,
           outputPath: output,
+          cacheDir: renderCacheDir(dir, `${state.id}.short`),
           // İlerleme günlüğe yazılır: Stüdyo işin sürdüğünü görsün (kayıtsız uzun render "takıldı" sayılır).
           onProgress: (p) => {
             const pct = Math.floor(p * 10) * 10;
@@ -4190,11 +4222,15 @@ export class EpisodePipeline {
           },
           onWait: (pid) => this.log(msg("log.render.wait", { pid })),
           onRetry: (reason) => this.log(msg("log.render.retry", { reason })),
+        }).catch(async (e: unknown) => {
+          await rm(outDir, { recursive: true, force: true });
+          throw e;
         });
         const sec = Math.round(short.durationInFrames / short.fps);
         const title = state.package?.short?.title || state.package?.title || state.input.topic;
-        state.short = { path: output, title, scenes: range.scenes, sec, at: new Date().toISOString(), exportId: randomUUID(),
+        state.short = { path: output, title, scenes: range.scenes, sec, at: new Date().toISOString(), exportId,
           auditRanges: short.visuals.map((v) => ({ id: v.shotId, startSec: v.fromFrame / short.fps, endSec: (v.fromFrame + v.durationInFrames) / short.fps })) };
+        await recordRender(this.deps.store, state, "short", state.short, { sec });
         this.log(msg("log.short.done", { path: output, sec, scenes: range.scenes.join(", ") }));
         await this.auditExport(state, "short");
       } catch (e) {

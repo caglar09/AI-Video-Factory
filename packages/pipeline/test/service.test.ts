@@ -736,6 +736,17 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(out.package?.short).toBeUndefined();
   });
 
+  it("getEpisodeOutputs reads youtube.txt from the folder of the current video", async () => {
+    const dir = join(rootDir, "exports", "a1");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "ep-folder.mp4"), "mp4");
+    writeFileSync(join(dir, "ep-folder.youtube.txt"), "metin");
+    await repo.save(makeState("ep-folder", { render: { path: join(dir, "ep-folder.mp4"), at: "t" } }));
+    const out = await getEpisodeOutputs({ repo, rootDir, workDirOf: (id) => join(rootDir, ".data", "episodes", id) }, "ep-folder");
+    expect(out.packageFile).toBe(join(dir, "ep-folder.youtube.txt"));
+    expect(out.packageText).toBe("metin");
+  });
+
   it("handles allowedDirs, storeFootageUpload limits, importLocalFootageFiles maxCount, makeYoutubeShorts guards, and getEpisodeImage edge cases", async () => {
     const missingDir = join(rootDir, "nonexistent-dir");
     expect(resolveAllowedDirs(`${missingDir}${delimiter}relative${delimiter}`)).toEqual([missingDir]);

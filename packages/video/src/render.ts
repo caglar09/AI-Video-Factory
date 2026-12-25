@@ -21,6 +21,8 @@ export interface RenderOptions {
   /** Timeline'daki göreli varlık yollarının (staticFile) çözüleceği klasör. */
   publicDir: string;
   outputPath: string;
+  /** Parça önbelleği; verilmezse çıktının yanında (`cacheDirOf`). */
+  cacheDir?: string;
   onProgress?: (fraction: number) => void;
   /** Başka bir süreç render ederken sıra beklenmeye başlanınca bir kez çağrılır. */
   onWait?: (holderPid: number) => void;
@@ -272,7 +274,7 @@ async function renderOnce(opts: RenderOptions, gl: OpenGlRenderer): Promise<stri
   }
 
   // Parçalar ve ses izi içerik anahtarıyla önbellekte: anahtarı değişmeyen yeniden render edilmez (chunks.ts).
-  const cache = cacheDirOf(opts.outputPath);
+  const cache = opts.cacheDir ?? cacheDirOf(opts.outputPath);
   await mkdir(cache, { recursive: true });
   const code = await renderCode();
   const ranges = chunkRanges(opts.timeline);

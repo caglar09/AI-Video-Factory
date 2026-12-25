@@ -15,10 +15,16 @@ import {
 
 // rename sahte: Windows'taki geçici kilit (EPERM/EBUSY) hatalarını taklit edebilmek için.
 const renameFail = vi.hoisted(() => ({ errors: [] as (Error & { code?: string })[] }));
+const diskFull = vi.hoisted(() => ({ on: false }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...real,
+    // Disk dolu: dosyanın bir kısmı yazılır, sonra hata.
+    writeFile: async (path: string, data: Uint8Array | string) => {
+      await real.writeFile(path, data);
+      if (diskFull.on) throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    },
     rename: async (from: string, to: string) => {
       const e = renameFail.errors.shift();
       if (e) throw e;
@@ -102,6 +108,16 @@ describe("FsAssetStore", () => {
     expect(await p).toMatchObject({ code: "EBUSY" });
     expect(renameFail.errors).toEqual([]);
     expect(await readdir(root)).toEqual([]);
+  });
+
+  it("disk dolunca yarım geçici dosya kalmaz, eski içerik durur", async () => {
+    const store = new FsAssetStore(root);
+    await store.put("a.bin", new Uint8Array([1]));
+    diskFull.on = true;
+    await expect(store.put("a.bin", new Uint8Array([2, 3]))).rejects.toMatchObject({ code: "ENOSPC" });
+    diskFull.on = false;
+    expect(await readdir(root)).toEqual(["a.bin"]);
+    expect(await store.get("a.bin")).toEqual(new Uint8Array([1]));
   });
 
   it("liste önekin klasöründen başlar; olmayan klasör boş, kökün dışı reddedilir", async () => {

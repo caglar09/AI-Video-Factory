@@ -101,7 +101,11 @@ export class FsAssetStore implements AssetStore {
     // Geçici dosyaya yazıp yeniden adlandırma: okuyan (Stüdyo yoklaması) yarım JSON görmesin, yazarken öldürülen süreç
     // dosyayı kesik bırakmasın.
     const tmp = `${p}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await writeFile(tmp, bytes);
+    // Disk dolunca yarım geçici dosya yer kaplamaya devam etmesin.
+    await writeFile(tmp, bytes).catch(async (e: unknown) => {
+      await rm(tmp, { force: true });
+      throw e;
+    });
     // Açık tanıtıcı yol değiştirilse de kendi dosyamızı gösterir; sonraki yazarın stat'ı alınmaz.
     const handle = track ? await open(tmp, "r") : undefined;
     try {

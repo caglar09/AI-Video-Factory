@@ -222,6 +222,17 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     await show(makeData(state({}, { footage: { sources: [] } } as never)));
     expect(screen.queryByRole("button", { name: tr("done.makeShort") })).toBeNull();
   });
+
+  it("videodan eski Short'u 'önceki videoya ait' diye söyler; güncel Short'ta not yok", async () => {
+    await show(makeData(state({ short: { ...short, at: "2026-10-31T13:00:00Z" } })));
+    expect(screen.queryByText(tr("done.shortStale"))).toBeNull();
+    cleanup();
+    const { act: actions } = await show(makeData(state({ short: { ...short, at: "2026-10-31T11:00:00Z" } })));
+    expect(screen.getByText(tr("done.shortStale"))).toBeTruthy();
+    expect(actions).not.toHaveBeenCalled();
+    await click(button(tr("done.makeShort")));
+    expect(actions.mock.calls).toEqual([[{ type: "set-short", enabled: true }], [{ type: "resume" }]]);
+  });
 });
 
 describe("DoneStop: oynatıcı düğmeleri", () => {

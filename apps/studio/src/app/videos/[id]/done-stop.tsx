@@ -253,6 +253,8 @@ function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: E
   const { state } = data;
   const { input } = state;
   const short = state.short;
+  // Yeni Short çıkarılamadıysa önceki durur: videodan eskiyse ona ait değildir.
+  const stale = Boolean(short && short.at < state.render!.at);
   // Dikey videoda, footage Short'unda Short çıkarılmaz; yatayda yoksa "Short çıkar".
   const canMake = input.width > input.height && !input.footage;
   const makeShort = async () => {
@@ -272,6 +274,12 @@ function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: E
         <Download href={hasSubtitles ? `${src}&srt` : undefined}>{t("done.srt")}</Download>
         <Download href={state.package ? `${src}&package` : undefined}>{t("done.package")}</Download>
       </div>
+      {stale && (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-kit-small text-kit-soft">{t("done.shortStale")}</p>
+          {canMake && <Dugme size={40} disabled={busy || !state.done.render} onClick={() => void makeShort()}>{t("done.makeShort")}</Dugme>}
+        </div>
+      )}
     </Kart>
   );
 }

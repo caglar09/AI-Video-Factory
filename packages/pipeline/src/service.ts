@@ -1,7 +1,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { retryUnknownArgs } from "./cli-jobs.ts";
 import { readFile, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   AgentModelOverrides,
   BudgetTier,
@@ -1621,7 +1621,8 @@ export async function getEpisodeOutputs(
   const srtCandidate = state.render?.path ? state.render.path.replace(/\.mp4$/, ".srt") : undefined;
   const srt = resolveOptionalPath(deps.rootDir, srtCandidate);
 
-  const youtubeTxtPath = join(deps.workDirOf(episodeId), `${episodeId}.youtube.txt`);
+  // Paket metni videonun yanındadır (her render kendi klasöründe); videosu yoksa bölüm klasöründe.
+  const youtubeTxtPath = join(mp4 ? dirname(mp4) : deps.workDirOf(episodeId), `${episodeId}.youtube.txt`);
   const packageFile = existsSync(youtubeTxtPath) ? resolve(youtubeTxtPath) : null;
   const rawPackageText = packageFile ? await readFile(packageFile, "utf8") : null;
   const pkg = state.package

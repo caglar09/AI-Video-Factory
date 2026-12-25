@@ -153,6 +153,15 @@ describe("kalite kapısında insan kararı", () => {
     delete state.short;
     setShort(state, true);
     expect(state.done.short).toBeUndefined();
+    // Videodan eski Short (yenisi düşmüş) "çıkmamış" sayılır.
+    state.done.short = "x";
+    state.render = { path: "v.mp4", at: "2026-12-02T00:00:00Z" };
+    state.short = { path: "s.mp4", at: "2026-12-03T00:00:00Z", title: "s", sec: 1, scenes: [] };
+    setShort(state, true);
+    expect(state.done.short).toBe("x");
+    state.short.at = "2026-12-01T00:00:00Z";
+    setShort(state, true);
+    expect(state.done.short).toBeUndefined();
     state.done.short = "x";
     setShort(state, false);
     expect(state.input.short).toBe(false);
