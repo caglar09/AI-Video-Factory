@@ -67,6 +67,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
   const [picture, setPicture] = useState(false);
   const [voiceAsk, setVoiceAsk] = useState<string>();
   const [oldRender, setOldRender] = useState<string>();
+  const [savedVersion, setSavedVersion] = useState<number>();
   const typing = useRef(false);
   const touched = useRef(false);
   const audited = useRef(false);
@@ -324,7 +325,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
   return (
     <div className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
-        {oldRender ? <OldRenderPlayer key={oldRender} episodeId={id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : costWait ? (
+        {oldRender ? <OldRenderPlayer key={oldRender} episodeId={id} renderId={oldRender} onClose={() => setOldRender(undefined)} /> : savedVersion !== undefined ? <div className="flex flex-col gap-2"><div className="flex flex-wrap items-center justify-between gap-2"><p>{t("history.viewingVersion", { n: savedVersion })}</p><Dugme size={40} onClick={() => setSavedVersion(undefined)}>{t("history.current")}</Dugme></div><TimelinePlayer id={id} savedVersion={savedVersion} /></div> : costWait ? (
           <Kart><p>{t("preview.costWait")}</p></Kart>
         ) : state.done.timeline ? (
           <div data-part="oynatici">
@@ -341,10 +342,10 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           <Kart><p>{t("preview.notReady")}</p></Kart>
         )}
         {view?.motion?.reason && <p className="text-kit-small text-kit-soft">{t("preview.reason", { reason: view.motion.reason })}</p>}
-        {!oldRender && strip}
+        {!oldRender && savedVersion === undefined && strip}
       </div>
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
-        <VersionPanel data={data} onWatch={setOldRender} />
+        <VersionPanel data={data} busy={busy} act={act} onWatch={(render) => { setSavedVersion(undefined); setOldRender(render); }} onWatchVersion={(n) => { setOldRender(undefined); setSavedVersion(n); }} onRestored={() => { setSavedVersion(undefined); setOldRender(undefined); }} />
         <Kart>
           <h2 className="text-[16px]/[23px] font-semibold">{title}</h2>
           {failed && (
