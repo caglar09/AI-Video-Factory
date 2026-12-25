@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addGalleryItem, listGallery, projectDefaults } from "../src/works.ts";
 import { checkEpisodeBusy } from "../src/cli-jobs.ts";
-import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLockForKey, deleteEpisode, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
   createEpisode,
@@ -213,6 +213,41 @@ describe("@ys/pipeline/service edge cases", () => {
     expect((await repo.load(created.id)).shots![0]!.kind).toBe("ai_clip");
     expect(startJob).toHaveBeenCalledOnce();
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
+  });
+
+  it("set-voice reads the providers from a function and works without any", async () => {
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Ses" }, { startRun: false });
+    const base = { store, repo, isBusy: async () => false, startJob: vi.fn(async () => undefined), workDirOf: (id: string) => join(rootDir, id) };
+    const say = { id: "local:say", capabilities: ["tts"], limits: {} };
+    await dispatchEpisodeAction({ ...base, providers: () => [say] } as never, created.id, { type: "set-voice", providerId: "local:say" });
+    expect((await repo.load(created.id)).input.voiceChoice).toEqual({ providerId: "local:say" });
+    await dispatchEpisodeAction(base as never, created.id, { type: "set-voice", providerId: "" });
+    expect((await repo.load(created.id)).input.voiceChoice).toBeUndefined();
+    // Boş istek seçim değildir; kayıt değişmez.
+    await expect(dispatchEpisodeAction(base as never, created.id, { type: "set-voice" })).rejects.toThrow();
+  });
+
+  it("copy-voice gives a planned copy its own shot previews, which outlive the source", async () => {
+    const say = { id: "local:say", capabilities: ["tts"], limits: {} };
+    const deps = { store, repo, isBusy: async () => false, startJob: vi.fn(async () => undefined), providers: [say], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Kare" }, { startRun: false });
+    const still = (name: string) => ({ key: `assets/stills/${created.id}/${name}.jpg`, mimeType: "image/jpeg" });
+    await store.put(still("s1-sh1-aa").key, new Uint8Array([1, 2]));
+    // Vektör videoda önizleme yalnız `stills`'tedir; `keyframes` boştur ve aşaması kopyaya tamamlanmış geçer.
+    await repo.update(created.id, (s) => Object.assign(s, {
+      done: { concept: "t", keyframes: "t", voice: "t", shots: "t", timeline: "t", render: "t" },
+      script: { title: "t", scenes: [{ id: "s1", narration: "Bir." }] },
+      shots: [{ id: "s1-sh1", sceneId: "s1" }], shotPlan: { scenes: [] }, keyframes: {},
+      stills: { "s1-sh1": still("s1-sh1-aa"), "s1-sh2": still("yok") },
+    }));
+    const copyOnce = async () => repo.load((await dispatchEpisodeAction(deps, created.id, { type: "copy-voice", providerId: "local:say" })).ids![0]!);
+    const copy = await copyOnce();
+    expect(copy.retime).toBeDefined();
+    expect(copy.stills).toEqual({ "s1-sh1": { key: `assets/stills/${copy.id}/s1-sh1-aa.jpg`, mimeType: "image/jpeg" } });
+    await repo.update(created.id, (s) => { delete s.stills; });
+    expect((await copyOnce()).stills).toBeUndefined();
+    await deleteEpisode(store, created.id);
+    expect([...(await store.get(copy.stills!["s1-sh1"]!.key))!]).toEqual([1, 2]);
   });
 
   it("accept-weak only shortens the list; revoice restarts the job", async () => {

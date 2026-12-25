@@ -140,7 +140,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
   - **Karakter bankasından karakterler:** bir sunucu ve en çok beş oyuncu. Yalnız vektör modda.
 - **Dil ve ses:**
   - **Dil:** Türkçe, İngilizce, İspanyolca, Brezilya Portekizcesi, Almanca, Fransızca, Arapça, Hintçe, Japonca ya da Endonezce.
-  - **Anlatıcı sesi.**
+  - **Anlatıcı sesi.** Sonradan video ekranındaki **Sesi değiştir** ile başka servis, model ve ses seçilir; uygulamadan önce kendi cümlenle örnek dinlenir. Çizimler ve çekimler durur, zamanlar yeni sese uyar; bitmiş video değişmez, kopyası açılır. Seçilen servis başka biriyle değiştirilmez. CLI `episode voice <kimlik> <servis|auto> [--voice <ad>]`.
 - **Süre:** 1, 3, 5 ya da 10 dakika, varsayılan 1; *Gelişmiş* altında 1–20 arası herhangi bir süre.
 - **Maliyet:**
   - **Kalite seviyesi:** ekonomi, standart ya da premium.
@@ -417,6 +417,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
+  - `episode_set_voice`: videonun sesini değiştirir (`episodeId`, `providerId`, `voiceId`; boş `providerId` Ayarlar'daki otomatik sıradır; bitmiş video kopyalanır; isteğe bağlı `wait`).
   - `episode_redraw_cast`: kadro durağında yalnız bir kişiyi, yeri ya da eşyayı yeniden çizdirir (`castId`, isteğe bağlı `note`, `wait`).
   - `episode_add_cast`: konsept onayından önce eksik kişi, yer ya da eşya (`kind`, `name`, `description`) veya kayıtlı karakter (`kind: "character"`, `characterId` ya da `key`) ekler.
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).

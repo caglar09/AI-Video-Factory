@@ -2,26 +2,22 @@
 
 import { useRef } from "react";
 import type { EpisodeResponse } from "../../../lib/types";
-import { VOICES } from "../../../lib/voices";
 import { Dugme } from "../../../ui/kit/button";
-import { SecimKutusu } from "../../../ui/kit/select-box";
 import { asset, type Act } from "../../episodes/[id]/parts";
 import { useI18n } from "../../locale-provider";
+import { offersVoice, VoiceChange } from "./voice-change";
 
-/** Yan kolonun ses seçimi: seçici, örnek dinleme ve kalan kota (Senaryo, Kurgu, film). */
+/** Yan kolonun ses bölümü (Senaryo, Kurgu, film): "Sesi değiştir", şimdiki sesi dinleme ve kalan kota. */
 export function VoiceField({ data, busy, act }: { data: EpisodeResponse; busy: boolean; act: Act }) {
   const { t, fmt } = useI18n();
   const { state, quota } = data;
   const player = useRef<HTMLAudioElement>(null);
-  const voiceId = state.input.voiceId ?? "";
   const sample = Object.values(state.voice ?? {})[0];
   const left = quota ? quota.quota.limit - quota.quota.used : 0;
+  if (!offersVoice(state)) return null;
   return (
     <div className="flex flex-col gap-2">
-      <SecimKutusu label={t("video-stops.voice.label")} value={voiceId} disabled={busy || Boolean(state.done.voice)} onChange={(value) => void act({ type: "change-voice", voiceId: value })}>
-        {!VOICES.some((voice) => voice.id === voiceId) && <option value={voiceId}>{voiceId}</option>}
-        {VOICES.map((voice) => <option key={voice.id} value={voice.id}>{t(voice.label)}</option>)}
-      </SecimKutusu>
+      <VoiceChange data={data} busy={busy} act={act} />
       {sample && (
         <div>
           <audio ref={player} src={asset(sample.key)} preload="none" />

@@ -135,7 +135,7 @@ export class SayTtsAdapter implements ProviderAdapter {
     if (platform !== "darwin") throw new LocalizedError(msg("gw.say.nonDarwin", { platform }));
     if (!req.text?.trim()) throw new LocalizedError(msg("gw.say.missingText"));
 
-    const voice = selectSayVoice(req.language, this.opts.voice);
+    const voice = selectSayVoice(req.language, (req.voicePinned && req.voiceId) || this.opts.voice);
     const rate = parseSayRate(this.opts.rate);
     const dir = await mkdtemp(join(tmpdir(), "ys-say-"));
 

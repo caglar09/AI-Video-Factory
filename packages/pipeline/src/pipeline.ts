@@ -165,6 +165,7 @@ import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
+import { voiceFields, voicePolicy } from "./voice-choice.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository, leftOutMascots } from "./characters.ts";
@@ -3741,14 +3742,16 @@ export class EpisodePipeline {
 
       // Görev sırası ayarlıysa sağlayıcı o sıradan seçilir; ekranda ve ağ geçidinde görülen sırayla aynıdır.
       const routes = new Map(await Promise.all((["tts_timestamps", "tts"] as const).map(async (c) => [c, await gateway.routeOf(c)] as const)));
-      const planned = (req: GenerationRequest) => gateway.plan(req, applyRoute(req, this.runOptions(state, "voice").policy, routes.get(req.capability as "tts")));
+      const choice = state.input.voiceChoice;
+      const planned = (req: GenerationRequest) =>
+        gateway.plan(req, applyRoute(req, voicePolicy(state.input, this.runOptions(state, "voice").policy), routes.get(req.capability as "tts")));
       const requestFor = (text: string, seed?: number): GenerationRequest => {
         const base: GenerationRequest = {
           capability: "tts_timestamps",
           quality: "standard",
           text,
           ...(seed === undefined ? {} : { seed }),
-          voiceId: state.input.voiceId,
+          ...voiceFields(state.input),
           language: state.input.lang,
         };
         // Zamanlamalı TTS (ElevenLabs) seçilemiyorsa düz TTS + tahmini zamanlama.
@@ -3758,11 +3761,13 @@ export class EpisodePipeline {
       // Bölüm tek bir sesle anlatılır: ilk sahneyi üreten sağlayıcıya sabitlenir.
       // Ortada başka sağlayıcıya düşmek anlatıcının sesini değiştirirdi.
       const sample = requestFor(todo[0]!.narration);
+      // Seçilmiş ses başka servise düşmez: bağlı değilse durur, kullanıcı yeniden seçer.
+      if (choice && planned(sample).length === 0) throw new LocalizedError(msg("err.voice.chosenMissing", { provider: choice.providerId }));
       const provider =
-        state.voiceProviderId ?? planned(sample)[0]?.adapter.id;
+        choice?.providerId ?? state.voiceProviderId ?? planned(sample)[0]?.adapter.id;
       if (!provider) throw new LocalizedError(msg("err.voice.noProvider"));
       // Sağlayıcı sabit ama kartındaki ses değiştiyse, önceki sahneler eski sesle kalır: uyar, sesi bu bölümde sakla.
-      const salt = planned(sample).find((r) => r.adapter.id === provider)?.adapter.cacheSalt;
+      const salt = choice ? undefined : planned(sample).find((r) => r.adapter.id === provider)?.adapter.cacheSalt;
       if (state.voiceSalt !== undefined && salt !== undefined && salt !== state.voiceSalt && Object.keys(voice).length > 0) {
         this.log(msg("log.voice.settingChanged", { provider }));
       }
@@ -3785,15 +3790,21 @@ export class EpisodePipeline {
       }
 
       // Yabancı terimler TTS'e okunuşlarıyla gider ("C++" → "si pılas pılas"); altyazı yazılışı gösterir.
-      const terms = await this.pronunciations(state, todo, book);
+      // Plan korunarak yeniden seslendirmede telaffuz ajanı yeniden sorulmaz: aynı metnin okunuşu değişirse kelime sayısı
+      // ve çekim zamanları plana uymaz.
+      const terms = state.retime === undefined ? await this.pronunciations(state, todo, book) : initialTerms;
       const termsFingerprint = pronunciationTermsFingerprint(state, book);
       const said: Record<string, string> = {};
       for (const scene of todo) {
         const run = this.runOptions(state, "voice", opts.signal, scene.id);
-        run.policy = { ...run.policy, allow: [provider] };
+        run.policy = voicePolicy(state.input, { ...run.policy, allow: [provider] });
         const plan = sayPlan(scene.narration, terms, language);
         Object.assign(said, plan.used);
-        const res = await gateway.generate(requestFor(plan.spoken, state.voiceRedraws?.[scene.id]), run);
+        const res = await gateway.generate(requestFor(plan.spoken, state.voiceRedraws?.[scene.id]), run).catch((e: unknown) => {
+          // Harcama sorusu, sonucu bilinmeyen istek ve durdurma olduğu gibi gider; kalanı seçilen sesin hatasıdır.
+          if (!choice || opts.signal?.aborted || e instanceof CostApprovalRequiredError || e instanceof UnknownResultError || e instanceof BudgetExceededError) throw e;
+          throw new LocalizedError(msg("err.voice.chosenFailed", { provider, error: errorText(e) }));
+        });
         state.voiceProviderId = res.providerId;
         const file = res.files[0]!;
         const bytes = await this.bytes(file.key);

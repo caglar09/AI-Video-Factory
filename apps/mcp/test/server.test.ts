@@ -160,7 +160,35 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 42 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("episode_set_voice keeps the episode and copies a rendered one", async () => {
+    const script = { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] };
+    const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t" };
+    await repo.save(makeState("ep-voice", { script, done } as never));
+    await repo.save(makeState("ep-done", { script, done: { ...done, render: "t" } } as never));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const set = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "fake:tts", voiceId: "nova" } });
+      expect(set.structuredContent).toMatchObject({ ok: true, episodeId: "ep-voice", copied: false });
+      expect((await repo.load("ep-voice")).input.voiceChoice).toEqual({ providerId: "fake:tts", voiceId: "nova" });
+
+      const copied = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-done", providerId: "fake:tts", wait: 0 } });
+      const { episodeId } = copied.structuredContent as { episodeId: string };
+      expect(episodeId).not.toBe("ep-done");
+      expect((await repo.load(episodeId)).input.voiceChoice).toEqual({ providerId: "fake:tts" });
+      expect((await repo.load("ep-done")).input.voiceChoice).toBeUndefined();
+
+      const missing = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice", providerId: "gone:tts" } });
+      expect(missing.structuredContent).toMatchObject({ code: "err.voice.chosenMissing" });
+
+      const auto = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: "ep-voice" } });
+      expect(auto.structuredContent).toMatchObject({ ok: true, copied: false });
+      expect((await repo.load("ep-voice")).input.voiceChoice).toBeUndefined();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("lists all 43 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -191,6 +219,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_run",
         "episode_set_lang",
         "episode_set_options",
+        "episode_set_voice",
         "episode_show",
         "episode_status",
         "gallery_get_image",
@@ -225,6 +254,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_rewrite_script",
         "episode_set_lang",
         "episode_set_options",
+        "episode_set_voice",
         "episode_delete",
         "episode_cancel",
         "episode_get_image",

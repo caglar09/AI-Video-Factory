@@ -136,6 +136,9 @@ Komutlar:
               aşamalar: style story script voice shots keyframes clips timeline render
                                     [--provider <klip servisi>] [--models <rol→model JSON>]: bölüme yazılır, sonra sürer
   episode show <id>
+  episode voice <id> <ses servisi|auto> [--voice <ses kimliği>]
+                                    videonun sesini değiştirir (servisler: ys providers): çekim planı ve çizimler durur,
+                                    zamanlar yeni sese uyar; çıktısı hazır videonun yeni sesli kopyası üretilir
   episode redraw <id> --shots s1-sh1,s2-sh1 [--note "..." | --moving on|off]
                                     seçilen çekimleri yeniden çizer (not: Animasyon/Gerçekçi, en çok 300 karakter) ya da
                                     çizmeden hareketli/sabit yapar; ardından üretim sürer (yeni resim ve klip ücretli olabilir)

@@ -1,6 +1,7 @@
 import { LocalizedError, msg, usd } from "@ys/core";
 import { applyRoute, billingOfAdapter, priceKnown, type CostLedger, type GenerationRequest, type MediaGateway, type RunOptions } from "@ys/media-gateway";
 import type { EpisodeState } from "./state.ts";
+import { voiceFields, voicePolicy } from "./voice-choice.ts";
 
 /*
  * Okunuş penceresindeki "Dinle": tek kelimeyi bölümün sesiyle okur. Ses aşamasıyla aynı sağlayıcı seçilir; aynı kelime
@@ -17,9 +18,9 @@ export interface ListenCost {
 }
 
 async function planListen(state: EpisodeState, gateway: MediaGateway, text: string) {
-  const policy = { tier: state.input.tier, ...(state.voiceProviderId ? { allow: [state.voiceProviderId] } : {}) };
+  const policy = voicePolicy(state.input, { tier: state.input.tier, ...(state.voiceProviderId ? { allow: [state.voiceProviderId] } : {}) });
   for (const capability of ["tts_timestamps", "tts"] as const) {
-    const req: GenerationRequest = { capability, quality: "standard", text, voiceId: state.input.voiceId, language: state.input.lang };
+    const req: GenerationRequest = { capability, quality: "standard", text, ...voiceFields(state.input), language: state.input.lang };
     const first = gateway.plan(req, applyRoute(req, policy, await gateway.routeOf(capability)))[0];
     if (first) return { req, ...first };
   }
@@ -33,7 +34,7 @@ export async function listenCost(state: EpisodeState, gateway: MediaGateway, tex
   return { usd: estimateMicros / 1_000_000, priceKnown: known, unknownProviders: known ? [] : [adapter.id], ...(adapter.quota ? { chars: text.length } : {}), ...(paidBy ? { paidBy } : {}) };
 }
 
-export async function listenWord(opts: { state: EpisodeState; gateway: MediaGateway; ledger: CostLedger; text: string; approvedUsd?: number; approvedUnpriced?: readonly string[] }): Promise<{ key: string }> {
+export async function listenWord(opts: { state: EpisodeState; gateway: MediaGateway; ledger: CostLedger; text: string; approvedUsd?: number; approvedUnpriced?: readonly string[]; refId?: string }): Promise<{ key: string }> {
   const { state, gateway } = opts;
   const { req, adapter, estimateMicros } = await planListen(state, gateway, opts.text);
   let caps: Pick<RunOptions, "budgetCapMicros" | "approvalCapMicros"> = {};
@@ -45,6 +46,6 @@ export async function listenWord(opts: { state: EpisodeState; gateway: MediaGate
   }
   // Fiyat bildirmeyen ses: düğmenin yanında adı yazan servis (ya da bölüm onayındaki) çağrılır.
   const unpriced = [...(state.costApproval?.unpriced ?? []), ...(opts.approvedUnpriced ?? [])];
-  const result = await gateway.generate(req, { policy: { tier: state.input.tier, allow: [adapter.id] }, episodeId: state.id, stage: "voice", refId: "listen", ...caps, approvedUnpriced: unpriced });
+  const result = await gateway.generate(req, { policy: voicePolicy(state.input, { tier: state.input.tier, allow: [adapter.id] }), episodeId: state.id, stage: "voice", refId: opts.refId ?? "listen", ...caps, approvedUnpriced: unpriced });
   return { key: result.files[0]!.key };
 }

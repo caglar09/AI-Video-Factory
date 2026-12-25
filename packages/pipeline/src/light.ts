@@ -27,6 +27,8 @@ export * from "./editing.ts";
 export * from "./voice-audit.ts";
 export * from "./pronunciation-settings.ts";
 export * from "./listen.ts";
+export * from "./voice-choice.ts";
+export * from "./voice-sample.ts";
 export * from "./summaries.ts";
 export * from "./footage.ts";
 export * from "./youtube.ts";

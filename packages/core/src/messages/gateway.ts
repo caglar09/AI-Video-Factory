@@ -114,6 +114,10 @@ export const GATEWAY_MESSAGES = {
     en: "{id} (unverified; enable with FAL_ENABLE_UNVERIFIED=1)",
   },
   "gw.omniroute.noImage": { tr: "OmniRoute görsel döndürmedi ({reason})", en: "OmniRoute returned no image ({reason})" },
+  "gw.openai.chosenVoiceHint": {
+    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa \"Sesi değiştir\" bölümünde bir ses adı yazın.",
+    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name under \"Change the voice\".",
+  },
   "gw.openai.ttsVoiceHint": {
     tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa sağlayıcı kartındaki Ses kimliği alanına bir ses adı yazın.",
     en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name in the Voice field of the provider card.",

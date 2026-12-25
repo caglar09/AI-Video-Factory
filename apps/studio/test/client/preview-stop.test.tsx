@@ -19,6 +19,9 @@ vi.mock("next/dynamic", () => ({
 vi.mock("../../src/app/episodes/[id]/timeline-player", () => ({ default: "oynatici" }));
 
 import { PreviewStop } from "../../src/app/videos/[id]/preview-stop.tsx";
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import type { EpisodeResponse } from "../../src/lib/types.ts";
 import { en, fmtTr, json, makeData, makeEstimate, makeState, okAct, renderIn, row, tr } from "./fixtures.tsx";

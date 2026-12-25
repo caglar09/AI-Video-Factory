@@ -237,6 +237,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   readonly qualityPrior: number;
   /** Sağlayıcı kartındaki ses değişince önbellekteki eski sesli çıktı kullanılmasın. */
   readonly cacheSalt: string;
+  readonly saltIsDefaultVoice = true;
   readonly price: PriceRule;
 
   constructor(
@@ -263,9 +264,10 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     if (!req.text?.trim()) {
       throw new LocalizedError(msg("gw.openai.missingText"));
     }
-    // Bölüm girdisindeki req.voiceId ElevenLabs/Gemini ses kimliği taşır; her zaman örneğin kendi ttsVoice ayarı kullanılır.
-    // Boşsa `voice` alanı hiç gönderilmez: sunucu (ör. OmniRoute) modelin varsayılan sesini seçer.
-    const voice = this.instance.models.ttsVoice;
+    // Seçimsiz videonun req.voiceId'si ElevenLabs/Gemini ses kimliğidir: örneğin kendi ttsVoice ayarı kullanılır. Ses bu
+    // servis için seçildiyse (voicePinned) yazılan ses gider. Boşsa `voice` alanı hiç gönderilmez: sunucu (ör. OmniRoute)
+    // modelin varsayılan sesini seçer.
+    const voice = req.voicePinned ? req.voiceId : this.instance.models.ttsVoice;
 
     const networkOpts = buildNetworkOptions(ctx.fetch, this.opts, {
       timeoutMs: OPENAI_TTS_TIMEOUT_MS,
@@ -291,7 +293,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
       if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
         throw new LocalizedError(
-          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.emptyHttp", { status: err.status }) }),
+          msg(req.voicePinned ? "gw.openai.chosenVoiceHint" : "gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.emptyHttp", { status: err.status }) }),
         );
       }
       throw err;

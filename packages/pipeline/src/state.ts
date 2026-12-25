@@ -73,6 +73,12 @@ export interface ShotImage extends AssetRef {
   about?: string;
 }
 
+/** Videoya seçilen ses: `providerId` servis ve model (ağ geçidi kimliği), `voiceId` yalnız o servisin ses adı (boş: servisin varsayılanı). */
+export interface VoiceChoice {
+  providerId: string;
+  voiceId?: string;
+}
+
 export interface EpisodeInput {
   topic: string;
   lang: string;
@@ -99,6 +105,8 @@ export interface EpisodeInput {
   agentModels?: AgentModelOverrides;
   /** TTS ses kimliği (sağlayıcıya özgü). */
   voiceId?: string;
+  /** Elle seçilmiş ses: varsa bütün sahneler ve yeniden seslendirmeler yalnız onunla yapılır; `voiceId` kullanılmaz. */
+  voiceChoice?: VoiceChoice;
   /** true: onay kapılarında durma (CLI varsayılanı). Stüdyo false kullanır. */
   autoApprove?: boolean;
   /** Vektör modunda çizgi stili (kalın kontur, konturksuz, el çizimi, mürekkep). */

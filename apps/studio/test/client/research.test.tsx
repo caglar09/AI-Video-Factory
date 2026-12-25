@@ -2,6 +2,9 @@
 import { act as reactAct, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { EpisodeState } from "@ys/pipeline/light";
 import { afterEach, describe, expect, it, vi } from "vitest";
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { ScriptStop } from "../../src/app/videos/[id]/script-stop.tsx";
 import { makeData, makeState, renderIn, tr } from "./fixtures.tsx";
 

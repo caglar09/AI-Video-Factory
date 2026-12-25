@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import { act as reactAct, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+// "Sesi değiştir" bölümü kendi testindedir (voice-change.test.tsx); burada yalnız yeri.
+vi.mock("../../src/app/videos/[id]/voice-change", async (original) => ({ ...(await original<Record<string, unknown>>()), VoiceChange: () => <div data-voice-change="" /> }));
+
 import { PronunciationPanel } from "../../src/app/episodes/[id]/pronunciation-panel.tsx";
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { ScriptStop } from "../../src/app/videos/[id]/script-stop.tsx";

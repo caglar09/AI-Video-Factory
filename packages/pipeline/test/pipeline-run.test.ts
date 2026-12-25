@@ -807,6 +807,43 @@ describe("seslendirme aşaması", () => {
     expect(h.gateway.requests).toHaveLength(2);
   });
 
+  it("seçilen ses: yalnız o servise, adıyla istenir; yeniden seslendirmede telaffuz ajanı yeniden sorulmaz", async () => {
+    const h = harness();
+    const id = await h.seed(voiced({ voice: { s1: voiceOf("s1"), s2: voiceOf("s2") }, voiceProviderId: "eski:tts" }));
+    const state = await h.load(id);
+    state.input.voiceChoice = { providerId: "a:tts", voiceId: "nova" };
+    delete state.voice;
+    delete state.voiceProviderId;
+    state.retime = narrationKey(state);
+    await h.pipeline.save(state);
+    const asked = callsOf("pronouncer").length;
+    await h.pipeline.run(id, { only: "voice" });
+    expect(callsOf("pronouncer")).toHaveLength(asked);
+    expect(h.gateway.requests).toHaveLength(2);
+    for (const { req, run } of h.gateway.requests) {
+      expect(req).toMatchObject({ providerId: "a:tts", voiceId: "nova", voicePinned: true });
+      expect(run.policy).toMatchObject({ order: ["a:tts"], allow: ["a:tts"] });
+    }
+  });
+
+  it("seçilen servis bağlı değilse ya da düşerse başka servise geçilmez", async () => {
+    const h = harness();
+    const chosen = () => makeState({ voiceChoice: { providerId: "a:tts" } }, { script: SCRIPT });
+    h.gateway.plan.mockImplementation(() => []);
+    await expect(h.pipeline.run(await h.seed(chosen()), { only: "voice" })).rejects.toThrow("Başka servise geçilmedi");
+    expect(h.gateway.generate).not.toHaveBeenCalled();
+    h.gateway.plan.mockImplementation(() => [{ adapter: { id: "a:tts" } }]);
+    h.gateway.generate.mockRejectedValueOnce(new Error("404 ses yok"));
+    const id = await h.seed(chosen());
+    await expect(h.pipeline.run(id, { only: "voice" })).rejects.toThrow(/a:tts.*404 ses yok/s);
+    expect((await h.load(id)).voice).toEqual({});
+    // Harcama sorusu ve bütçe olduğu gibi gider; seçim yoksa hata da eskisi gibidir.
+    h.gateway.generate.mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget", { episode: "e" })));
+    await expect(h.pipeline.run(await h.seed(chosen()), { only: "voice" })).rejects.toThrow(BudgetExceededError);
+    h.gateway.generate.mockRejectedValueOnce(new Error("ham hata"));
+    await expect(h.pipeline.run(await h.seed(voiced()), { only: "voice" })).rejects.toThrow(/^ham hata$/);
+  });
+
   it("zamanlamalı TTS yoksa düz TTS + tahmini zamanlama; metni değişen sahne yeniden seslendirilir", async () => {
     const h = harness();
     h.gateway.plan.mockImplementation((req: { capability: string }) => (req.capability === "tts" ? [{ adapter: { id: "tts:plain" } }] : []));
