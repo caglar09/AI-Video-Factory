@@ -278,7 +278,7 @@ describe("photo work module", () => {
   });
 
   it("keeps the best candidate apart from the one waiting for a score, so a resume picks what an unbroken run picks (E3)", async () => {
-    const run = async (scores: (number | "crash")[]) => {
+    const run = async (scores: (number | "crash")[], legacy = false) => {
       const s = store();
       const project = await new ProjectRepo(s).create("Interrupted scoring");
       const character = await readyCharacter(s, project.id);
@@ -296,6 +296,12 @@ describe("photo work module", () => {
         const saved = (await new ProjectRepo(s).getWork(project.id, work.id))!;
         const error = await runWork(s, saved, module, { only: "generate" }).then(() => undefined, (e: Error) => e.message);
         if (error !== "scoring stopped") break;
+        if (legacy) {
+          // Eski kayıtta çekim sayacı yoktur.
+          const old = (await new ProjectRepo(s).getWork(project.id, work.id))!;
+          for (const kept of old.input.photoOutputs as Record<string, unknown>[]) { delete kept.draws; delete kept.attempts; }
+          await new ProjectRepo(s).saveWork(old);
+        }
       }
       const output = ((await new ProjectRepo(s).getWork(project.id, work.id))!.input.photoOutputs as Record<string, unknown>[])[0]!;
       delete output.galleryItemId;
@@ -311,6 +317,7 @@ describe("photo work module", () => {
     // Puan bekleyen geçerse en iyi olur; geçmeyen ama daha iyi olan da.
     expect((await run([4, "crash", 8])).output).toMatchObject({ fileKey: "assets/fake/1.png", passed: true, draws: 2 });
     expect((await run([4, "crash", 6, 5])).output).toMatchObject({ fileKey: "assets/fake/1.png", passed: false, draws: 3 });
+    expect((await run(["crash", 8], true)).output).toMatchObject({ fileKey: "assets/fake/0.png", passed: true });
     gateImage.mockReset();
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });

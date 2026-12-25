@@ -1210,6 +1210,8 @@ describe("oyun varlığı: seçmeli onay ve tek tek yeniden çizim (F13)", () =>
     delete empty.approved.review;
     empty.waitingFor = "review";
     await repo.saveWork(empty);
+    // Öğesiz işte de görülen liste karşılaştırılır.
+    await expect(handleProjectWorkAction({ store, getJob: () => undefined, startJob: vi.fn(async () => ({})) }, project.id, work.id, { approve: "review", seen: "eski" })).rejects.toMatchObject({ ysHttpStatus: 409 });
     await approve();
     expect((await repo.getWork(project.id, work.id))!.approved.review).toBeTruthy();
   });

@@ -300,6 +300,20 @@ describe("karakter kaydı okunan sürümün üstüne yazılır", () => {
     await expect(repo.update(other.id, { name: "Mina" })).rejects.toMatchObject({ text: { key: "err.lock.unsupported" } });
   });
 
+  it("kart kilidi bırakılamazsa yazım yine sonuçlanır", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const { id: characterId } = await repo.create({ name: "Ada", description: "d" });
+    const swap = s.compareAndSwap.bind(s);
+    let locks = 0;
+    vi.spyOn(s, "compareAndSwap").mockImplementation(async (...args) => {
+      if (args[0].endsWith("/card.lock") && ++locks === 2) throw new Error("disk full");
+      return swap(...args);
+    });
+    expect(await repo.delete(characterId)).toBe(true);
+    vi.restoreAllMocks();
+  });
+
   it("silme ile kart onayı birbirini dışlar; sahipsiz kart sunulmaz ve onaylanamaz (E4)", async () => {
     const s = store();
     const repo = new CharacterRepository(s);
