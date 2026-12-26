@@ -33,7 +33,8 @@ export async function loadSeriesList() {
 /** Serinin bölümleri, en yenisi önce; durum İşler ekranıyla aynı taramadan gelir. */
 export async function loadSeriesEpisodes(record: SeriesRecord, locale: Locale): Promise<SeriesEpisodeRow[]> {
   const [summaries, scan] = await Promise.all([repo().summaries(), scanJobsCached(locale)]);
-  const states = new Map(scan.items.map((item) => [item.id, item.cardState]));
+  // Projedeki video işinin kartı iş kimliğiyle gelir; bölüme `episodeId` bağlar.
+  const states = new Map(scan.items.map((item) => [item.episodeId ?? item.id, item.cardState]));
   return episodesOfSeries(record, summaries.episodes)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .map((episode, i): SeriesEpisodeRow => ({

@@ -15,7 +15,7 @@ vi.mock("../../src/lib/server", () => ({
   repo: () => ({ summaries: async () => ({ episodes: (deps.episodes as EpisodeState[]).map(summarizeEpisode), notices: [] }), load: async () => null }),
   catalog: () => { if (!deps.providers) throw new Error("katalog yok"); return { providers: deps.providers, skipped: [] }; },
 }));
-vi.mock("../../src/lib/jobs-hub", () => ({ scanJobsCached: async () => ({ items: [{ id: "e2", cardState: "waiting" }], sources: new Map(), projects: [] }) }));
+vi.mock("../../src/lib/jobs-hub", () => ({ scanJobsCached: async () => ({ items: [{ id: "e2", createdAt: "2026-02-01", cardState: "waiting" }, { id: "is-1", episodeId: "e5", createdAt: "2026-03-01", cardState: "running" }], sources: new Map(), projects: [] }) }));
 vi.mock("../../src/lib/studio-feed", () => ({ loadStudioFeed: async () => ({}) }));
 vi.mock("../../src/app/studio/studio-view", () => ({ StudioView: () => null }));
 
@@ -72,9 +72,10 @@ describe("seri sayfaları", () => {
       episode("e2", "2026-02-01", { series: "Masa", seriesSetup: { id: record.id, version: 1 } }, "İkinci"),
       episode("e3", "2026-02-02", { series: "Eski Ad" }),
       episode("e4", "2026-02-03", { series: "Deneme", topic: "render demo" }),
+      episode("e5", "2026-03-01", { series: "Masa" }),
     ];
     const list = await loadSeriesList();
-    expect(list.series.map((s) => [s.record.name, s.episodes])).toEqual([["Masa", 2]]);
+    expect(list.series.map((s) => [s.record.name, s.episodes])).toEqual([["Masa", 3]]);
     expect(list.nameOnly).toEqual([{ name: "Eski Ad", episodes: 1 }]);
     const page = await html(SeriesPage());
     expect(page).toContain(`href="/series/${record.id}"`);
@@ -84,8 +85,9 @@ describe("seri sayfaları", () => {
     await store.delete(`library/vector/character/${WALT}.svg.json`);
     expect(await html(SeriesPage())).not.toContain(`${WALT}.svg`);
 
-    // Bölümler en yenisi önce; durum İşler taramasından, taranmayan "durdu".
+    // Bölümler en yenisi önce; durum İşler taramasından (işe bağlı bölüm kendi kimliğiyle), taranmayan "durdu".
     expect(await loadSeriesEpisodes(record, "tr")).toEqual([
+      { id: "e5", number: 3, title: "Konu e5", status: "running" },
       { id: "e2", number: 2, title: expect.any(String), status: "waiting", version: 1 },
       { id: "e1", number: 1, title: "Konu e1", status: "stopped" },
     ]);

@@ -260,7 +260,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                             const speaker = speakers?.find((one) => one.id === line.speaker)?.name ?? line.speaker;
                             const draft = lineEdits.draftOf(line.id, line.text);
                             return (
-                              <li key={line.id} data-part="replik" className="flex flex-col">
+                              <li key={line.id} data-part="replik" className="flex flex-col border-t border-kit-line pt-2 first:border-t-0 first:pt-0">
                                 {!locked && speakers!.length > 1
                                   ? <ReplikKonusani n={lineNumber(line.id)} value={line.speaker} name={speaker} speakers={speakers!} disabled={busy || unwritten} onChange={(next) => void act({ type: "edit-line", sceneId: scene.id, lineId: line.id, speaker: next, before: line.text })} />
                                   : <span aria-hidden="true" className="text-kit-small font-semibold text-kit-soft">{speaker}</span>}
