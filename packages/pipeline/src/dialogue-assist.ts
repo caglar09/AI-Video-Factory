@@ -67,5 +67,5 @@ export async function assistDialogue(raw: unknown, deps: DialogueAssistDeps): Pr
   const elements = input.mode === "compose" ? result.data.elements?.filter((e) => e.text.trim() && (!e.items || e.items.every((item) => item.trim()))).map((e, i) => ({ ...e, id: `e${i + 1}` })) : undefined;
   const tempo = series?.format.tempo ?? input.tempo;
   const seconds = dialogueSeconds({ speakers: [], scenes: [{ lines }] });
-  return { mode: input.mode, dialogue: { speakers, lines, ...(elements?.length ? { elements } : {}), ...(tempo ? { tempo } : {}) }, suggestions, seconds, costUsd: result.costUsd };
+  return { mode: input.mode, dialogue: { speakers, lines, scenes: [{ ...(writerInput.location ? { location: writerInput.location } : {}), lines }], ...(elements?.length ? { elements } : {}), ...(tempo ? { tempo } : {}) }, suggestions, seconds, costUsd: result.costUsd };
 }

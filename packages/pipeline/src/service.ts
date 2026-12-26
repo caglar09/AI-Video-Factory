@@ -1933,3 +1933,4 @@ export async function getEpisodeImage(
   };
 }
 export { assistDialogue } from "./dialogue-assist.ts";
+export type { DialogueAssistRequest, DialogueAssistResult } from "./dialogue-assist-types.ts";

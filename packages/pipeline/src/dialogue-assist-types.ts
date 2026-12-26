@@ -21,7 +21,7 @@ export type DialogueSuggestion =
   | { kind: "added"; line: DialogueLine; reason: string };
 export interface DialogueAssistResult {
   mode: "compose" | "revise";
-  dialogue: { speakers: AssistSpeaker[]; lines: DialogueLine[]; elements?: DialogueElement[]; tempo?: "relaxed" | "normal" | "brisk" };
+  dialogue: { speakers: AssistSpeaker[]; lines: DialogueLine[]; scenes: { location?: string; lines: DialogueLine[] }[]; elements?: DialogueElement[]; tempo?: "relaxed" | "normal" | "brisk" };
   suggestions: DialogueSuggestion[];
   seconds: number;
   costUsd: number;
