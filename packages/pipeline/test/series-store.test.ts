@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activeMembers, formatText, isLocalizedError, SERIES_LIMITS, type SeriesRecord } from "@ys/core";
 import { InMemoryLedger, MediaGateway, type ProviderAdapter } from "@ys/media-gateway";
 import { wavFile } from "@ys/video/sfx";
-import { acquireLockForKey, createSeries, deleteSeries, EpisodeRepo, findSeries, isSeriesName, listSeries, loadSeries, setCharacterVoice, setMascot, updateSeries, listLibraryCharacters, castVoiceQuote, castVoiceSample, episodesOfSeries, nameOnlySeries, SAMPLE_CHARS } from "../src/index.ts";
+import { acquireLockForKey, createSeries, deleteSeries, EpisodeRepo, findSeries, isSeriesName, listSeries, loadSeries, setCharacterVoice, setMascot, updateSeries, listLibraryCharacters, castVoiceQuote, castVoiceSample, dialogueVoiceQuote, newEpisodeState, summarizeEpisode, episodesOfSeries, nameOnlySeries, SAMPLE_CHARS } from "../src/index.ts";
 import { JOIN } from "../src/dialogue-audio.ts";
 import { createEpisode, createNormalEpisode } from "../src/service.ts";
 import { fillFromSeries } from "../src/series-episode.ts";
@@ -364,6 +364,13 @@ describe("seri görünümü ve ses dinleme", () => {
     expect(nameOnlySeries([series], [{ name: "desk" }, { name: "Other" }])).toEqual([{ name: "Other" }]);
   });
 
+  it("bölüm özeti serinin kimliğini taşır: seri adı değişse de bölüm seride sayılır", () => {
+    const state = newEpisodeState({ topic: "t", lang: "en", targetSec: 10, tier: "standard", aiClipRatio: 0, width: 1080, height: 1920, fps: 30, series: "Before", seriesSetup: { id: "abcdefgh", version: 2, setting: "desk" } });
+    const summary = summarizeEpisode(state);
+    expect(summary.input.seriesSetup).toEqual({ id: "abcdefgh", version: 2 });
+    expect(episodesOfSeries({ id: "abcdefgh", name: "After", aliases: [] }, [summary])).toEqual([summary]);
+  });
+
   const tts = (price: ProviderAdapter["price"]): ProviderAdapter =>
     ({
       id: "tts:fake",
@@ -391,5 +398,18 @@ describe("seri görünümü ve ses dinleme", () => {
     expect(sample.key).toContain("assets/");
     expect(await ledger.spent("voice-sample")).toBeGreaterThan(0);
     expect(await key(() => castVoiceQuote(h.store, gateway, [paid], { lang: "en" }))).toBe("err.voice.choice");
+  });
+
+  it("yeni bölümün ses tutarı konuşanların tutarlarının toplamıdır; fiyatı bilinmeyen servis adıyla döner", async () => {
+    const paid = tts({ unit: "per_1k_chars", usd: 1 });
+    const unknown = { ...tts({ unit: "unknown" }), id: "tts:unknown" } as ProviderAdapter;
+    const gateway = new MediaGateway({ providers: [paid, unknown], store: h.store, ledger: new InMemoryLedger() });
+    const ask = (parts: unknown) => dialogueVoiceQuote(h.store, gateway, [paid, unknown], { lang: "en", parts });
+    const one = await ask([{ providerId: "tts:fake", text: "uzun ".repeat(100) }]);
+    expect(one.usd).toBeGreaterThan(0);
+    const two = await ask([{ providerId: "tts:fake", text: "uzun ".repeat(100) }, { providerId: "tts:fake", text: "uzun ".repeat(100) }, { providerId: "tts:fake", text: "  " }, null]);
+    expect(two.usd).toBeCloseTo(one.usd * 2);
+    expect(await ask([{ providerId: "tts:unknown", text: "a" }, { providerId: "tts:fake", text: 4 }])).toEqual({ usd: 0, priceKnown: false, unknownProviders: ["tts:unknown"] });
+    for (const parts of [undefined, "x", Array(5).fill({})]) expect(await key(() => ask(parts))).toBe("err.voice.choice");
   });
 });

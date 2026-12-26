@@ -34,6 +34,7 @@ async function videoPrefillOf(query: Query, { characters, refOf, video }: Studio
   const videoId = record?.episodeId ?? from;
   const episode = videoId ? await repo().load(videoId).catch(() => null) : null;
   const name = one(query.series);
+  const seriesId = one(query.seriesId);
   const series = name ? video.series.find((entry) => sameName(entry.name, name)) : undefined;
   const values: Partial<VideoValues> = {
     ...(episode ? videoValuesOf(episode.input, { again: Boolean(record), style: episode.style?.pack, preset: record?.preset, characters, refOf }) : record ? videoValuesOfWork(record, characters) : {}),
@@ -45,8 +46,8 @@ async function videoPrefillOf(query: Query, { characters, refOf, video }: Studio
   };
   const picks = ids(query.characterId, query.characters, query.pick);
   const refs = ids(query.ref, query.refs, query.referenceItemId, query.galleryItemId).flatMap((id) => refOf(id) ?? []);
-  if (!Object.keys(values).length && !picks.length && !refs.length) return undefined;
-  return { ...(Object.keys(values).length ? { values } : {}), ...(picks.length ? { picks } : {}), ...(refs.length ? { refs } : {}) };
+  if (!Object.keys(values).length && !picks.length && !refs.length && !seriesId) return undefined;
+  return { ...(Object.keys(values).length ? { values } : {}), ...(picks.length ? { picks } : {}), ...(refs.length ? { refs } : {}), ...(seriesId ? { seriesId } : {}) };
 }
 
 /**
@@ -94,7 +95,7 @@ function model3dPrefillOf(query: Query, { refOf }: StudioData, work: Work, examp
 /**
  * `/` Stüdyo'dur (01, 02). `?tool=` araç panelini açar (photo, video, character, game-asset, model3d). Bir kerelik
  * sorgular: `example`, `characterId`, `ref`, `fromWork` ya da `again`; `type=` akışın içerik türü süzgecidir; videoda ayrıca `source`, `from`, `series`,
- * `characters`, `refs`; karakterde `photo`, dönüş (`return`, `pick`) ve çizgi çizimi alanları.
+ * `seriesId` (kayıtlı serinin yeni bölümü), `characters`, `refs`; karakterde `photo`, dönüş (`return`, `pick`) ve çizgi çizimi alanları.
  */
 export default async function Home({ searchParams }: { searchParams?: Promise<Query> } = {}) {
   const query = (await searchParams) ?? {};

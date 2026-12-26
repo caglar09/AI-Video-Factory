@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { VoiceImpact, VoiceQuote, VoiceService } from "@ys/pipeline/light";
-import type { MessageKey, Translate } from "../../../lib/i18n";
+import type { MessageKey } from "../../../lib/i18n";
 import { videoHref } from "../../../lib/routes";
 import type { EpisodeResponse } from "../../../lib/types";
+import { serviceName } from "../../../lib/voice-label";
 import { VOICES } from "../../../lib/voices";
 import { Dugme } from "../../../ui/kit/button";
 import { SecimKutusu } from "../../../ui/kit/select-box";
@@ -36,14 +37,7 @@ const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   local: "video-stops.voice.impact.local",
 };
 
-const BUILT_IN = ["omniroute", "gemini", "fal", "elevenlabs", "say", "comfy"] as const;
 const OWN = "__own";
-
-function serviceName(service: VoiceService, t: Translate): string {
-  if (service.name) return service.name;
-  const known = BUILT_IN.find((one) => one === service.service);
-  return known ? t(`connections.name.${known}`) : service.service;
-}
 
 async function post<T>(id: string, body: unknown, fallback: string): Promise<T> {
   const res = await fetch(`/api/episodes/${id}/voice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

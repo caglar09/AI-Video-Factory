@@ -62,6 +62,8 @@ describe("seri uçları", () => {
     const sample = await voice.POST(request("POST", { type: "sample", providerId: "say:tts", usd: 0, unpriced: ["a", 3] }));
     expect(await sample.json()).toEqual({ key: expect.stringContaining("assets/") });
     expect((await voice.POST(request("POST", { type: "sample", providerId: "say:tts" }))).status).toBe(200);
+    const dialogue = await voice.POST(request("POST", { type: "dialogue", lang: "tr", parts: [{ providerId: "say:tts", text: "a" }] }));
+    expect(await dialogue.json()).toEqual({ usd: 0, priceKnown: true, unknownProviders: [] });
     for (const body of [{ type: "other" }, { type: "quote", usd: -1 }, { type: "quote", usd: "1" }]) {
       expect((await voice.POST(request("POST", body))).status).toBe(400);
     }

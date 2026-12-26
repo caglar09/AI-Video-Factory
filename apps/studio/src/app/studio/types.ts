@@ -1,12 +1,15 @@
 import type { WorkKindId } from "@ys/core";
+import type { SeriesRecord } from "@ys/core/series";
 import type { VideoLook } from "@ys/core/look";
 import type { VideoPresetId } from "@ys/core/video-presets";
-import type { SeriesSummary } from "@ys/pipeline/light";
+import type { SeriesSummary, VoiceService } from "@ys/pipeline/light";
 import type { MotionChoice } from "../../ui/kit/motion-choice";
 import type { CharacterBox } from "../../ui/kit/character-boxes";
 import type { ProjectChoice } from "../../ui/kit/project-switch";
 import type { RefItem } from "../../ui/kit/reference-drop";
+import type { DialogueDraft } from "../../lib/dialogue-draft";
 import type { ReturnRequest } from "../../lib/return-to";
+import type { CastCharacter } from "../series/types";
 import type { CustomStyleOption } from "../../ui/kit/style-picker";
 
 export type PhotoAspect = "16:9" | "9:16" | "1:1";
@@ -62,13 +65,13 @@ export interface PhotoValues extends Record<string, unknown> {
 /** Adresle gelen bir kerelik dolgu: örnek, "Buna benzer üret" (önceki işin girdisi), dönüşte seçilen karakter, örnek resim. */
 export interface PhotoPrefill { values?: Partial<PhotoValues>; picks?: string[] }
 
-/** Videonun başlangıcı: konu, kendi çekimlerin, YouTube videosu, yazı ve grafik. */
-export type VideoSource = "topic" | "footage" | "youtube" | "motion";
+/** Videonun başlangıcı: konu, kendi çekimlerin, YouTube videosu, yazı ve grafik, hazır diyalog. */
+export type VideoSource = "topic" | "footage" | "youtube" | "motion" | "dialogue";
 export type VideoAspect = PhotoAspect;
 /** Bekleme alanına yüklenmiş dosya (`POST /api/footage`). `gallery`: Kütüphane'den eklendiyse öğenin kimliği. */
 export interface UploadedFile { key: string; name: string; gallery?: string }
 
-/** Video panelinin alanları; dört kaynak aynı taslağı paylaşır, kaynak değişince ortak alanlar korunur. */
+/** Video panelinin alanları; bütün kaynaklar aynı taslağı paylaşır, kaynak değişince ortak alanlar korunur. */
 export interface VideoValues extends Record<string, unknown> {
   source: VideoSource;
   /** "Ne anlatılsın?", "Ne anlatsın?" ve filmin tarifi. */
@@ -127,16 +130,20 @@ export interface VideoValues extends Record<string, unknown> {
   colors: string;
   filmFiles: UploadedFile[];
   filmNarration: boolean;
+  dialogue: DialogueDraft;
 }
 
 /**
  * Adresle gelen bir kerelik dolgu. `refs` videoda sahne olacak resimlerdir; kaynak "kendi çekimlerim" ise o dosyalara
  * eklenir. `picks` karakter ya da çizgi çizimi kimlikleridir.
  */
-export interface VideoPrefill { values?: Partial<VideoValues>; picks?: string[]; refs?: RefItem[] }
+export interface VideoPrefill { values?: Partial<VideoValues>; picks?: string[]; refs?: RefItem[]; seriesId?: string }
 
 /** Kaydedilmiş kendi stili ve seriler: video panelinin seçimleri. */
-export interface VideoChoices { customs: CustomStyleOption[]; series: SeriesSummary[] }
+export interface VideoChoices { customs: CustomStyleOption[]; series: SeriesSummary[]; dialogue?: DialogueSources }
+
+/** Diyalog kaynağının seçimleri: kayıtlı seriler, kütüphanedeki çizimler ve ses servisleri. */
+export interface DialogueSources { cast: CastCharacter[]; series: SeriesRecord[]; services: VoiceService[] }
 
 /** Karakter paneli (04, §6.7). `set`: yalnız yönler, tam set ya da `slots`'taki seçim. */
 export interface CharacterValues extends Record<string, unknown> {

@@ -67,9 +67,10 @@ const SOURCE_SHAPES = {
   footage: "M4 5h16v14H4zM4 9h16M8 5v4M16 5v4",
   youtube: "M3 7h18v10H3zM10 10l5 2-5 2z",
   motion: "M4 20V10M10 20V4M16 20v-7M21 20H3",
+  dialogue: "M3 4h12v9H8l-5 3zM18 9h3v9h-1v3l-4-3h-6v-2",
 } as const;
 
-/** Videonun başlangıcı (04): bir konu, kendi çekimlerim, YouTube videosu, yazı ve grafik. */
+/** Videonun başlangıcı (04): bir konu, kendi çekimlerim, YouTube videosu, yazı ve grafik, hazır diyalog. */
 export function KaynakSimgesi({ source }: { source: keyof typeof SOURCE_SHAPES }) {
   return <Svg size={20} stroke={1.8}><path d={SOURCE_SHAPES[source]} /></Svg>;
 }

@@ -74,6 +74,19 @@ export function videoStopHref(id: string, stop: keyof typeof VIDEO_STOP_TABS, qu
   return withQuery(`${videoHref(id)}/${stop}`, query);
 }
 
+/** Seri sayfaları: liste, kurulum ve bir serinin sayfası. */
+export function seriesHref(id?: string): string {
+  return id === undefined ? "/series" : `/series/${encodeURIComponent(id)}`;
+}
+
+export function newSeriesHref(name?: string): string {
+  return withQuery("/series/new", { name });
+}
+
+export function seriesEditHref(id: string): string {
+  return `${seriesHref(id)}/edit`;
+}
+
 export function workDetailHref(projectId: string, workId: string): string {
   return `/projects/${encodeURIComponent(projectId)}/works/${encodeURIComponent(workId)}?detail=1`;
 }
