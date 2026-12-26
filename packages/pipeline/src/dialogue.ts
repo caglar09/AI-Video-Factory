@@ -144,12 +144,19 @@ export function readElements(
   });
 }
 
+/** Konuşma hızı ve replik arası: süre tahmini ve sözcük bütçesi aynı hesabı kullanır. */
+const WORDS_PER_SEC = 2.5;
+const LINE_GAP_SEC = 0.22;
+
 /** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */
 export function dialogueSeconds(dialogue: DialogueInput): number {
   const lines = dialogue.scenes.flatMap((s) => s.lines);
   const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0);
-  return Math.min(1800, Math.max(5, Math.round(words / 2.5 + lines.length * 0.22)));
+  return Math.min(1800, Math.max(5, Math.round(words / WORDS_PER_SEC + lines.length * LINE_GAP_SEC)));
 }
+
+/** Hedef süreye sığan yaklaşık sözcük sayısı (ortalama replik 10 sözcük sayılır). */
+export const dialogueWordBudget = (targetSec: number): number => Math.round(targetSec / (1 / WORDS_PER_SEC + LINE_GAP_SEC / 10));
 
 /** Senaryo kodla kurulur: sahneler ve replikler verildiği gibi, `narration` repliklerin birleşimi. */
 export function dialogueScript(dialogue: DialogueInput): EpisodeScript {

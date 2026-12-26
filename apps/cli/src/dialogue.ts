@@ -11,6 +11,6 @@ export async function dialogueCommand(deps: { store: AssetStore; ledger: CostLed
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new LocalizedError(msg("api.badJson"));
   const request = { ...raw, mode: sub === "write" ? "compose" : "revise", ...(options.note ? { request: options.note } : {}), ...(options.lang ? { lang: options.lang } : {}), ...(options.sec ? { targetSec: Number(options.sec) } : {}), ...(options.series ? { seriesId: options.series } : {}) };
   const result: DialogueAssistResult = await (deps.assist ?? assistDialogue)(request, deps);
-  console.error(JSON.stringify({ suggestions: result.suggestions, seconds: result.seconds, costUsd: result.costUsd }, null, 2));
+  console.error(JSON.stringify({ suggestions: result.suggestions, elements: result.elements, seconds: result.seconds, costUsd: result.costUsd }, null, 2));
   deps.print(JSON.stringify(result.dialogue, null, 2));
 }

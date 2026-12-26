@@ -411,6 +411,10 @@ export const PIPELINE_MESSAGES = {
   },
   "err.selection.missing": { tr: "Seçim yapılmamış: {ids}", en: "Nothing selected for: {ids}" },
   "err.dialogue.invalid": { tr: "Diyalog geçersiz: {what}", en: "The dialogue is not valid: {what}" },
+  "err.dialogue.unusable": {
+    tr: "Yapay zekâ kullanılabilir bir öneri yazamadı; sözleriniz değişmedi. İsteğinizi biraz daha açık yazıp yeniden deneyin.",
+    en: "The AI did not write a usable proposal; your words are unchanged. Describe your request a little more clearly and try again.",
+  },
   "err.dialogue.elementsList": { tr: "Ekran öğeleri bir liste olmalı.", en: "On-screen elements must be a list." },
   "err.dialogue.elementsCount": { tr: "En fazla {max} ekran öğesi olabilir.", en: "There can be at most {max} on-screen elements." },
   "err.dialogue.elementRow": { tr: "{row}. ekran öğesi bir nesne olmalı.", en: "On-screen element {row} must be an object." },

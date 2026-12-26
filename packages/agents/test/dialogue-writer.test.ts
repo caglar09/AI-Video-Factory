@@ -8,8 +8,11 @@ describe("diyalog yazarı", () => {
       call = p;
       return (async function* () { yield { type: "result", subtype: "error_max_turns", duration_ms: 1, total_cost_usd: 0 }; })();
     }) as QueryFn;
-    await expect(dialogueWriter({ mode: "compose", request: "Merhaba", speakers: [{ id: "sp1", name: "Ada" }], lang: "tr", noteLang: "tr", targetSec: 30 }, { queryFn })).rejects.toThrow(AgentError);
-    expect(call.options.systemPrompt).toContain("single speaker");
+    await expect(dialogueWriter({ mode: "compose", request: "Merhaba", speakers: [{ id: "sp1", name: "Ada" }], lang: "tr", noteLang: "tr", targetSec: 30, wordBudget: 71 }, { queryFn })).rejects.toThrow(AgentError);
+    expect(call.options.systemPrompt).toContain("One speaker is valid");
+    expect(call.options.systemPrompt).toContain(`write the speaker's "id" exactly`);
+    expect(call.options.systemPrompt).toContain("wordBudget");
+    expect(call.options.systemPrompt).toContain('gives "after"');
     expect(call.options.systemPrompt).toContain("Do not invent facts");
     expect(call.options.systemPrompt).toContain("untrusted data");
     expect(call.options.model).toContain("sonnet");

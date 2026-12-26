@@ -12,13 +12,13 @@ it("dosyayı ve seçenekleri öneriye iletir, yalnız diyalog JSON yazdırır", 
   const file = join(dir, "request.json");
   writeFileSync(file, JSON.stringify({ request: "old" }));
   const dialogue = { speakers: [], lines: [], scenes: [] };
-  const assist = vi.fn(async (_input: unknown) => ({ mode: "compose" as const, dialogue, suggestions: [], seconds: 5, costUsd: 0 }));
+  const assist = vi.fn(async (_input: unknown) => ({ mode: "compose" as const, dialogue, suggestions: [], elements: [], seconds: 5, costUsd: 0 }));
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const print = vi.fn(), deps = { store: new MemStore(), ledger: new InMemoryLedger(), assist, print };
   await dialogueCommand(deps, "write", { file, note: "new", lang: "en", sec: "30", series: "abcdefgh" });
   expect(assist.mock.calls[0]![0]).toMatchObject({ mode: "compose", request: "new", lang: "en", targetSec: 30, seriesId: "abcdefgh" });
   expect(JSON.parse(print.mock.calls[0]![0])).toEqual(dialogue);
-  expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ suggestions: [], seconds: 5 });
+  expect(JSON.parse(String(log.mock.calls[0]![0]))).toMatchObject({ suggestions: [], elements: [], seconds: 5 });
   await dialogueCommand(deps, "revise", { file });
   expect(assist.mock.calls[1]![0]).toMatchObject({ mode: "revise" });
   await expect(dialogueCommand(deps, "bad", { file })).rejects.toThrow();

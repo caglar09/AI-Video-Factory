@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DIALOGUE_LIMITS as LIMIT, LANG_KEY, VoicePick } from "./dialogue.ts";
+import { DialogueElement, DIALOGUE_LIMITS as LIMIT, LANG_KEY, VoicePick } from "./dialogue.ts";
 import { SeriesTempo } from "./series.ts";
 
 const nonblank = (max: number) => z.string().trim().min(1).max(max);
@@ -11,5 +11,9 @@ export const DialogueAssistSchema = z.object({
   speakers: z.array(speaker).min(1).max(LIMIT.speakers).optional(), lang: z.string().regex(LANG_KEY).optional(),
   noteLang: z.string().regex(LANG_KEY), targetSec: z.number().finite().min(5).max(1800),
   location: z.string().max(LIMIT.locationMax).optional(), tempo: SeriesTempo.optional(),
-  lines: z.array(line).min(1).max(LIMIT.lines).optional(), selectedIds: z.array(id).max(LIMIT.lines).optional(),
+  lines: z.array(line).min(1).max(LIMIT.lines).optional(),
+  /** Yalnız bu replikler değişebilir ve yeni replik eklenmez. Verilmezse hepsi; boş liste hiçbiri (yalnız ekran metni önerilir). */
+  selectedIds: z.array(id).max(LIMIT.lines).optional(),
+  /** Diyalogda zaten duran ekran metinleri: veri olarak okunur, hiçbiri silinmez ya da değişmez. */
+  elements: z.array(DialogueElement.extend({ id: z.string().max(20).optional() })).max(LIMIT.elements).optional(),
 });

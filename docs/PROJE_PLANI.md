@@ -716,7 +716,7 @@ nesneler referanslı SVG çizimlerimiz sahnede levha, ilk teslim uçtan uca dike
 
 ### Diyalog yardımcısı
 
-`dialogue-writer` kullanıcı isteğinden diyalog veya mevcut satırlara düzeltme önerir; servis bölüme ya da seriye yazmaz. Seçilmeyen satırlar kodla korunur, süre `dialogueSeconds` ile hesaplanır, LLM gideri ayrı kaydedilir. API, CLI ve MCP aynı servisi kullanır; kabul işlemi kullanıcıya aittir.
+`dialogue-writer` kullanıcı isteğinden diyalog veya mevcut satırlara düzeltme önerir; servis bölüme ya da seriye yazmaz. Kullanıcının sözü sormadan değişmez: her değişiklik (değişen, yalnız not, eklenen, çıkarılan) ayrı bir öneridir ve belge sırasında döner. Seçim (`selectedIds`) verilince yalnız o satırlar değişir, satır eklenmez; seçilmeyenler kodla korunur. Mevcut ekran metinleri değişmez, yalnız yenisi önerilir. İstekte yazılan konuşan, dil, mekân ve tempo seriden önce gelir. Süre ve sözcük bütçesi aynı konuşma hızından (`dialogueSeconds`) hesaplanır, LLM gideri ayrı kaydedilir. API, CLI ve MCP aynı servisi kullanır; kabul işlemi kullanıcıya aittir.
 
 ### 16.5 Diyaloglu video (adım 1: replikler ve sesler, 25 Ara 2026)
 

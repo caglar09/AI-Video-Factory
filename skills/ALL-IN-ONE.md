@@ -594,7 +594,12 @@ pnpm ys project delete <project> --mode keep|with-works   # mode required: ask t
 
 ## Dialogue proposals
 
-`pnpm ys dialogue write --file request.json > dialogue.json` composes; `pnpm ys dialogue revise --file request.json > dialogue.json` revises. The JSON request has `request`, `noteLang`, `targetSec`, `lang`, `speakers` (id, name, optional role and voice), and for revise `lines` (stable id, speaker, text) and optional `selectedIds`. `--note`, `--lang`, `--sec` and `--series` override file values. `seriesId` supplies cast, language, setting and pace. MCP `dialogue_assist` accepts the same request plus `mode: compose|revise` and returns proposals, duration and LLM cost. This calls a model; show the proposal to the user before using it. The CLI writes proposal details, reasons and cost to stderr, and dialogue JSON to stdout for `episode new --dialogue` after voices are chosen. No episode or series is changed.
+`pnpm ys dialogue write --file request.json > dialogue.json` composes; `pnpm ys dialogue revise --file request.json > dialogue.json` revises. `--note`, `--lang`, `--sec` and `--series` override file values. MCP `dialogue_assist` accepts the same request plus `mode: compose|revise`.
+
+Request: `request` (what the user wants), `noteLang`, `targetSec`, `lang`, `speakers` (id, name, optional role and voice); revise also sends `lines` (stable id, speaker, text, optional note). Optional: `location`, `tempo`, `elements` (on-screen texts already there) and `selectedIds` (only these lines may change and no line is added; an empty list changes no line).
+With `seriesId`: given `speakers` are kept (each must be in the series cast; missing role and voice come from the series), without them the first four active members are used; `lang`, `location` and `tempo` written in the request win over the series.
+
+Result: `suggestions` in document order (`unchanged`, `changed`, `note` for a new producer note on the same words, `removed`, `added`, each change with a `reason`), `elements` (new on-screen texts only; existing ones are never changed), `dialogue` (the lines if everything is accepted), estimated `seconds` and the LLM cost. This calls a model; show the proposal to the user before using it. The CLI writes suggestions, elements and cost to stderr, and dialogue JSON to stdout for `episode new --dialogue` after voices are chosen. No episode or series is changed.
 
 ## Series (saved setups for dialogue videos; free)
 ```sh
