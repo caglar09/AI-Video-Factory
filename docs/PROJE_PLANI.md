@@ -730,8 +730,20 @@ metni yazmaz ya da değiştirmez. Biçim genel bloktur (D-0002): şema, ad ve me
   konuşan değişince biter. Repliği olmayan eski bölümlerin istekleri, önbelleği ve sürümleri değişmez.
 - **Karakter:** hazır iskeletli SVG `bank import` ile temizleyici ve normal kalite kapısından geçerek bankaya girer;
   karakterin dil başına varsayılan sesi vardır (dil → ses). Videonun dilinde sesi yoksa istek reddedilir.
-- **Sıradaki adımlar:** dikey yerleşim ve kart/şerit/liste bileşenleri (2), seri kaydı ve ekranları (3), diyaloğu
-  yapay zekâyla yazma/düzeltme (4). Aynı sohbette 4'ten fazla konuşan ve aynı karede 4 kişi yok.
+- **Sıradaki adımlar:** dikey yerleşim ve kart/şerit/liste bileşenleri (2), diyaloğu yapay zekâyla yazma/düzeltme (4).
+  Aynı sohbette 4'ten fazla konuşan ve aynı karede 4 kişi yok.
+
+### 16.6 Seri kaydı ve ekranları (adım 3, 26 Ara 2026)
+
+- **Kayıt:** `series/<kimlik>.json`: ad (eski adlar saklanır; adla yazılmış eski bölümler taşınmadan serinin bölümü
+  sayılır), kadro (karakter, serideki ad, dil başına ses, etkin mi), görünüm, dil, en boy, mekân, ses anahtarları ve
+  `format` (tempo, yerleşim tercihi). `format` ileride adıyla kaydedilip paylaşılacak tarifin temelidir; tempo replik
+  arasına uygulanır, yerleşim tercihi henüz hiçbir aşamaca okunmaz.
+- **Kopya kuralı:** bölüm açılırken gerekenin kopyasını alır; serideki sonraki değişiklik ya da silme bölümlere dokunmaz.
+- **Ekranlar:** `/series` (liste, seri sayfası, kurma ve düzenleme), video aracının "diyalog" kaynağı (seriden ya da
+  kütüphaneden 1–4 konuşan, "Ad: söz" satırları, bilinmeyen ad sorulur) ve Senaryo durağında konuşan başına ses,
+  repliğin konuşanı ve notu, ekran öğeleri (onaydan önce).
+- **Kapsam dışı:** hazır format kartları, birden çok bölümü birden ekleme (sonraki adımlar).
 
 ## 17. Pazar Haritası (Ekim 2026)
 

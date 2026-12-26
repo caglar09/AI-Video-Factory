@@ -235,7 +235,17 @@ Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. 
 - **Verdiğiniz:** konuşanlar (bankadaki bir karakter ya da görünmeyen anlatıcı), sırayla replikleri ve isterseniz sahneler ile replik başına size özel bir not (ne demek istediği; seslendirilmez, gösterilmez).
 - **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
 - **Videoda:** yalnız konuşanın ağzı oynar, ötekiler ona döner, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur.
-- **Giriş:** CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da açma formu henüz yok; Senaryo durağı replikleri gösterir ve düzenletir.
+- **Giriş:** Stüdyo (**Video** aracında **Diyalog** kaynağı ya da `/?tool=video&source=dialogue`), CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da `Ad: söz` satırlarını yapıştırır ya da yazarsınız; tanımadığı adı tahmin etmez, sorar. Onaylamadan önce Senaryo durağında replikleri, repliğin konuşanını ve notunu, konuşan başına sesi (dinleme düğmesiyle) ve ekran yazılarını düzeltebilirsiniz.
+- **Ekran yazıları** (kart, şerit, liste, etiket) bölümle saklanır ama videoda henüz çizilmez.
+
+#### Seriler
+
+Seri, tekrar eden bir biçimin kurulumunu saklar; yeni bölümde yalnız diyaloğu verirsiniz: kadro (karakter, serideki ad, dil başına ses), görünüm, dil, en boy, mekân, ses anahtarları ve tempo. Stüdyo'da **Seriler** (`/series`), `pnpm ys series new --file seri.json` ya da MCP `series_save` ile kurulur.
+
+- Bölüm kurulumun kopyasını alır. Seriyi değiştirmek ya da silmek açılmış bölümlere dokunmaz.
+- Kadrodan çıkarılan karakter geri eklenebilir ve aynı sesle döner. Bir bölüm kadronun yalnız bir kısmını kullanabilir.
+- Komut satırından: `pnpm ys episode new --dialogue diyalog.json --series <kimlik ya da ad>`.
+
 
 ```sh
 pnpm ys bank import ada.svg --name Ada --desc "..." --pack office-comedy --voice-service <servis> --lang-voice tr=<ses kimliği>
