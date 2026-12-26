@@ -11,7 +11,7 @@ import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
 import { grantsMembership, INBOX_PROJECT_ID, isAutoVideoProject, isShownProject, isItemMember, isWorkMember, membershipIndex, readMembers, readProjectRecords, withMembershipLock, type Members } from "./members.ts";
 import type { WorkActivityEntry } from "./state.ts";
-import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
+import { summaryGate, summaryStatus, type EpisodeSummary } from "./summaries.ts";
 import { appendWorkActivity, gateMsg, stageMsg } from "./work-activity.ts";
 
 const WORK_LOG_FLUSH_MS = 2_000;
@@ -699,7 +699,7 @@ export function workStatus(
     if (opts.episode) {
       const es = summaryStatus(opts.episode, opts.now);
       if (es.status === "idle") return { status: "draft", stage: es.stage };
-      if (es.status === "waiting") return { status: "waiting", stage: es.stage, gate: opts.episode.waitingFor };
+      if (es.status === "waiting") return { status: "waiting", stage: es.stage, gate: summaryGate(opts.episode, es) };
       return { status: es.status, stage: es.stage };
     }
     if (work.lastError) return { status: "error", stage: work.lastError.stage };
