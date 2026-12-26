@@ -23,6 +23,7 @@ import {
   type CastAddKind,
   type Billing,
   directionRefs,
+  type SeriesRecord,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
@@ -60,6 +61,7 @@ import {
   setVoice,
   setSpeakerVoice,
   editLine,
+  setElements,
   voiceCopy,
   copyStills,
   setWorld,
@@ -99,6 +101,8 @@ import { loadShotImage, readSceneImages } from "./scene-images.ts";
 import { readMotionBrief } from "./shot-motion.ts";
 import { changeFonts, readFontChoice } from "./font-planning.ts";
 import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
+import { fillFromSeries } from "./series-episode.ts";
+import { loadSeries } from "./series-store.ts";
 import {
   draftBelow,
   lineStyleOf,
@@ -209,6 +213,8 @@ export interface CreateEpisodeBody {
   motion?: { uploads?: unknown; sec?: unknown; vertical?: unknown; colors?: unknown; narration?: unknown };
   /** Hazır diyalog `{speakers, scenes|lines, elements?}` (`readDialogue`); yalnız çizgi videoda. */
   dialogue?: unknown;
+  /** Seri kaydı: kadro, ses ve ayarlar ondan kopyalanır (yalnız diyaloglu bölüm). */
+  seriesId?: unknown;
 }
 
 export interface CreateEpisodeDeps {
@@ -487,7 +493,13 @@ export async function createNormalEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number; autoApprove?: boolean } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
-  const defaults = await inheritedDefaults(deps, projectId, body.series);
+  let series: SeriesRecord | undefined;
+  if (body.seriesId !== undefined) {
+    series = await loadSeries(deps.store, typeof body.seriesId === "string" ? body.seriesId : "");
+    body = fillFromSeries(body, series);
+  }
+  // Seri kaydından açılan bölümün ayarı kayıttan gelir; adaş eski serinin son bölümünden devralınmaz.
+  const defaults = await inheritedDefaults(deps, projectId, series ? undefined : body.series);
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
   let dialogue: Awaited<ReturnType<typeof readDialogue>> | undefined;
   if (body.dialogue !== undefined) {
@@ -563,6 +575,7 @@ export async function createNormalEpisode(
     lang,
     targetSec: dialogue ? dialogueSeconds(dialogue) : Math.round(minutes * 60),
     ...(dialogue ? { dialogue } : {}),
+    ...(series ? { seriesSetup: { id: series.id, version: series.version, ...(series.setting ? { setting: series.setting } : {}) } } : {}),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
     aiClipRatio: readClipRatio(body.aiClipRatio),
@@ -627,6 +640,7 @@ export async function createEpisode(
   if (body.dialogue !== undefined && (body.footage !== undefined || body.youtube !== undefined || body.motion !== undefined)) {
     throw new LocalizedError(msg("err.dialogue.invalid", { what: "dialogue" }));
   }
+  if (body.seriesId !== undefined && body.dialogue === undefined) throw new LocalizedError(msg("err.series.needsDialogue"));
   // Hareket notu ve sahne resimleri yalnız konudan yazılan videoda çekim planına gider.
   if (body.footage || body.youtube || body.motion) {
     readMotionBrief(body.motionBrief, false);
@@ -1201,6 +1215,8 @@ export type EpisodeAction =
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown; speaker?: unknown }
   /** Diyalogda bir repliğin metni, açıklaması ya da konuşanı. */
   | { type: "edit-line"; sceneId: unknown; lineId: unknown; text?: unknown; note?: unknown; speaker?: unknown; seen?: unknown; before?: unknown }
+  /** Diyaloğun ekran öğeleri (onaydan önce, liste bütün olarak yazılır). */
+  | { type: "set-elements"; elements: unknown; before?: unknown }
   | { type: "discard-change" }
   | { type: "use-voice"; version?: unknown }
   | { type: "restore-version"; version?: unknown }
@@ -1330,6 +1346,9 @@ export async function dispatchEpisodeAction(
       });
       return { ok: true, ...(seen ? { seen } : {}) };
     }
+    case "set-elements":
+      await episodes.update(id, (s) => setElements(s, action.elements, action.before));
+      break;
     case "undo-narration-edit":
       await undoNarrationEdit({ id, store: deps.store, repo: episodes, editId: action.editId, fingerprint: action.fingerprint });
       break;

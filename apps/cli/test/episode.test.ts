@@ -1,3 +1,4 @@
+import { createSeries } from "@ys/pipeline/light";
 import { acquireLock } from "@ys/pipeline/light";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -995,6 +996,26 @@ describe("episode new --dialogue", () => {
     await episodeCommand(h.pipeline, "new", undefined, { dialogue, providers, topic: "Başka", lang: "tr", vertical: true, noCaptions: true, noQa: true, budget: "3", tier: "premium" }, store);
     expect((await new EpisodeRepo(store).load(lines.at(-1)!)).input).toMatchObject({ topic: "Başka", captions: false, qa: false, width: 1080, budgetUsd: 3, tier: "premium", autoApprove: true });
     expect(h.calls.create).toEqual([]);
+  });
+
+  it("--series kayıtlı serinin kurulumunu kopyalar; kayıtsız ad yalnız ad olarak kalır", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-seri-")));
+    const h = fakePipeline();
+    const lines: string[] = [];
+    vi.mocked(console.log).mockImplementation((line) => void lines.push(String(line)));
+    const id = "ef".repeat(16);
+    await store.put(`library/vector/character/${id}.svg.json`, new TextEncoder().encode(JSON.stringify({
+      check: { kind: "character", name: "Walt", passed: true, recognizable: 9, defects: [] },
+      identity: { name: "Walt", description: "host", artStyle: "flat", lineStyle: "outline", pack: "office-comedy", episodes: [], bank: true, mascotOf: [] },
+    })));
+    await createSeries({ name: "Desk", lang: "en", captions: false, cast: [{ characterId: id, voices: { en: { providerId: "local:say", voiceId: "Alex" } } }] }, { store, providers });
+    const dialogue = fileWith({ lines: [{ text: "Hello." }] });
+    await episodeCommand(h.pipeline, "new", undefined, { dialogue, providers, series: "desk", topic: "One", manual: true }, store);
+    const made = await new EpisodeRepo(store).load(lines.at(-1)!);
+    expect(made.input).toMatchObject({ series: "Desk", lang: "en", captions: false, height: 1920, seriesSetup: { version: 1 } });
+    expect(made.input.dialogue!.speakers).toMatchObject([{ name: "Walt", voice: { voiceId: "Alex" } }]);
+    await episodeCommand(h.pipeline, "new", undefined, { dialogue: fileWith(one), providers, series: "Other", manual: true }, store);
+    expect((await new EpisodeRepo(store).load(lines.at(-1)!)).input).toMatchObject({ series: "Other", captions: true });
   });
 
   it("başka kaynakla ya da depo olmadan açılmaz", async () => {

@@ -56,7 +56,7 @@ describe("diyaloglu videoda senaryo durağı", () => {
     expect(box(2, "sp9").id).toBe("sahne1");
     expect(document.querySelectorAll('[data-part="replik"]')).toHaveLength(3);
     const card = document.querySelector('[data-part="konusanlar"]') as HTMLElement;
-    expect(within(card).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Ada", "Bo"]);
+    expect(within(card).getAllByRole("listitem").map((li) => li.querySelector("p")!.textContent)).toEqual(["Ada", "Bo"]);
     expect(document.querySelector('[data-part="ses-ve-dil"]')).toBeNull();
     expect(document.querySelector('[data-part="not-alani"]')).toBeNull();
   });
@@ -100,7 +100,8 @@ describe("diyaloglu videoda senaryo durağı", () => {
     await act(async () => {});
     await type(box(1, "Ada"), "Yeni.");
     await click(screen.getByRole("button", { name: tr("video-stops.script.approve") }));
-    expect(screen.getByRole("alert").textContent).toContain(tr("video-stops.script.saveFailed"));
+    // Ses servisleri okunamadığı için duraktaki öteki uyarı konuşan kartınındır.
+    expect(screen.getAllByRole("alert").map((el) => el.textContent).join(" ")).toContain(tr("video-stops.script.saveFailed"));
     expect(send).toHaveBeenCalledOnce();
     cleanup();
     const quiet = vi.fn<Send>(async (_action, onBody) => (onBody?.({}), true));

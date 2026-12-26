@@ -20,8 +20,11 @@ import { SecimKutusu } from "../../../ui/kit/select-box";
 import { useI18n } from "../../locale-provider";
 import { AFTER_SCRIPT, approved as isApproved, modeOf, type Act } from "../../episodes/[id]/parts";
 import { VoiceAuditCard } from "../../episodes/[id]/voice-audit-card";
+import { EkranOgeleri, useElementDrafts } from "./dialogue-elements";
+import { ReplikKonusani, ReplikNotu } from "./line-extras";
 import { OkunusSatiri, useReadings } from "./reads-as";
 import { DayanakKarti, sourceBadge, useResearch } from "./sources-card";
+import { KonusanSesleri } from "./speaker-voices";
 import { useLineEdits, useNarration } from "./use-narration";
 import { VoiceField } from "./voice-field";
 
@@ -139,6 +142,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   // Diyalog: metin replik replik düzenlenir; anlatım notu, dil ve tek ses seçimi yoktur.
   const speakers = state.input.dialogue?.speakers;
   const lineEdits = useLineEdits(act);
+  const elements = useElementDrafts(state, act);
   // Baştan yazma başlayınca artar: satırlar boş taslakla yeniden kurulur, eski metin yeni senaryonun üstüne yazılmaz.
   const [round, setRound] = useState(0);
   const [approving, setApproving] = useState(false);
@@ -158,8 +162,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const draftOf = (scene: Scene) => narration.draftOf(scene.id, scene.narration);
   const dirty = scenes.filter((scene) => draftOf(scene).trim() !== scene.narration.trim());
   const dirtyLines = scenes.flatMap((scene) => (scene.lines ?? []).filter((line) => lineEdits.draftOf(line.id, line.text).trim() !== line.text).map((line) => ({ scene, line })));
+  const dirtyNotes = scenes.flatMap((scene) => (scene.lines ?? []).filter((line) => lineEdits.noteOf(line.id, line.note ?? "").trim() !== (line.note ?? "")).map((line) => ({ scene, line })));
   const edits = savedEdits(state) + dirty.length;
-  useLeaveGuard(dirty.length + dirtyLines.length > 0, t("video-stops.script.leave"));
+  useLeaveGuard(dirty.length + dirtyLines.length + dirtyNotes.length > 0 || elements.dirty, t("video-stops.script.leave"));
 
   // "Senaryoda göster" (Bitti, Önizleme) ilgili satıra odaklanır.
   const focused = useRef<string | undefined>(undefined);
@@ -188,6 +193,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
       let seen = data.gateDigests?.script;
       for (const scene of dirty) seen = await narration.save(scene.id, scene.narration, draftOf(scene).trim(), seen);
       for (const { scene, line } of dirtyLines) seen = await lineEdits.save(scene.id, line.id, line.text, lineEdits.draftOf(line.id, line.text).trim(), seen);
+      for (const { scene, line } of dirtyNotes) seen = await lineEdits.saveNote(scene.id, line.id, line.note ?? "", lineEdits.noteOf(line.id, line.note ?? ""), seen);
+      // Öğeler senaryo özetine girmez; reddedilirse nedenini `act` yazar ve onaylanmaz.
+      if (elements.dirty && !(await elements.save())) return;
       await act({ type: "approve-script", seen });
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -215,6 +223,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
     if (await act({ type: "set-lang", lang })) dropDrafts();
   };
 
+  // Replikler video boyunca numaralanır (ekran okuyucu ve öğe listesi aynı sırayı söyler).
+  const lineIds = scenes.flatMap((scene) => (scene.lines ?? []).map((line) => line.id));
+  const lineNumber = (id: string) => lineIds.indexOf(id) + 1;
   const total = scenes.reduce((n, scene) => n + sceneSeconds(state, scene), 0);
   const knownVoice = VOICES.some((voice) => voice.id === state.input.voiceId);
   const sample = Object.values(state.voice ?? {})[0];
@@ -249,8 +260,10 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                             const speaker = speakers?.find((one) => one.id === line.speaker)?.name ?? line.speaker;
                             const draft = lineEdits.draftOf(line.id, line.text);
                             return (
-                              <li key={line.id} data-part="replik" className="flex flex-col">
-                                <span aria-hidden="true" className="text-kit-small font-semibold text-kit-soft">{speaker}</span>
+                              <li key={line.id} data-part="replik" className="flex flex-col border-t border-kit-line pt-2 first:border-t-0 first:pt-0">
+                                {!locked && speakers!.length > 1
+                                  ? <ReplikKonusani n={lineNumber(line.id)} value={line.speaker} name={speaker} speakers={speakers!} disabled={busy || unwritten} onChange={(next) => void act({ type: "edit-line", sceneId: scene.id, lineId: line.id, speaker: next, before: line.text })} />
+                                  : <span aria-hidden="true" className="text-kit-small font-semibold text-kit-soft">{speaker}</span>}
                                 <YerindeMetin
                                   // Sahnenin ilk repliği sahne kutusudur: "Senaryoda göster" ona odaklanır.
                                   id={at === 0 ? `sahne${index}` : `replik-${line.id}`}
@@ -265,6 +278,16 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                                   onTextChange={(value) => lineEdits.setDraft(line.id, line.text, value)}
                                   onSave={async (value) => { await lineEdits.save(scene.id, line.id, line.text, value); }}
                                 />
+                                {locked
+                                  ? line.note && <p className="border-l-2 border-kit-line pl-2 text-kit-small break-words text-kit-soft">{t("video-stops.line.lockedNote", { note: line.note })}</p>
+                                  : <ReplikNotu
+                                      n={lineNumber(line.id)}
+                                      value={lineEdits.noteOf(line.id, line.note ?? "")}
+                                      saved={line.note ?? ""}
+                                      disabled={busy || unwritten}
+                                      onChange={(value) => lineEdits.setNote(line.id, line.note ?? "", value)}
+                                      onSave={() => lineEdits.saveNote(scene.id, line.id, line.note ?? "", lineEdits.noteOf(line.id, line.note ?? ""))}
+                                    />}
                               </li>
                             );
                           })}
@@ -307,6 +330,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
               })}
             </ol>
           )}
+          {speakers && <EkranOgeleri data={data} busy={busy} locked={locked} drafts={elements} />}
           {dirty.length > 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.script.unsaved", { n: dirty.length })}</p>}
           {dirtyLines.length > 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.script.unsavedLines", { n: dirtyLines.length })}</p>}
           {notice && <p role="alert" className="text-kit-small text-kit-red">{notice}</p>}
@@ -345,9 +369,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
           {speakers ? (
             <Kart part="konusanlar">
               <h2 className="text-[16px]/[23px] font-semibold">{t("video-stops.script.speakers")}</h2>
-              <ul className="flex flex-col gap-1">
-                {speakers.map((speaker) => <li key={speaker.id}>{speaker.name}</li>)}
-              </ul>
+              <KonusanSesleri data={data} busy={busy} act={act} />
               <p className="text-kit-small text-kit-soft">{t("video-stops.script.ownWords")}</p>
             </Kart>
           ) : (

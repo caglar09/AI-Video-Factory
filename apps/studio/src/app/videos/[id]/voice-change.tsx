@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { VoiceImpact, VoiceQuote, VoiceService } from "@ys/pipeline/light";
-import type { MessageKey, Translate } from "../../../lib/i18n";
+import type { MessageKey } from "../../../lib/i18n";
 import { videoHref } from "../../../lib/routes";
 import type { EpisodeResponse } from "../../../lib/types";
+import { serviceName } from "../../../lib/voice-label";
 import { VOICES } from "../../../lib/voices";
 import { Dugme } from "../../../ui/kit/button";
 import { SecimKutusu } from "../../../ui/kit/select-box";
@@ -28,7 +29,7 @@ export const offersVoice = ({ input }: Pick<EpisodeResponse["state"], "input">):
   // Diyalogda ses konuşan başınadır: tek ses seçimi yoktur.
   !input.dialogue && !input.youtube && input.footage?.narration !== false && input.motion?.narration !== false;
 
-const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
+export const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   save: "video-stops.voice.impact.save",
   voice: "video-stops.voice.impact.voice",
   retime: "video-stops.voice.impact.retime",
@@ -36,14 +37,7 @@ const IMPACT: Record<Exclude<VoiceImpact, "none">, MessageKey> = {
   local: "video-stops.voice.impact.local",
 };
 
-const BUILT_IN = ["omniroute", "gemini", "fal", "elevenlabs", "say", "comfy"] as const;
 const OWN = "__own";
-
-function serviceName(service: VoiceService, t: Translate): string {
-  if (service.name) return service.name;
-  const known = BUILT_IN.find((one) => one === service.service);
-  return known ? t(`connections.name.${known}`) : service.service;
-}
 
 async function post<T>(id: string, body: unknown, fallback: string): Promise<T> {
   const res = await fetch(`/api/episodes/${id}/voice`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -75,14 +69,12 @@ export function VoiceChange({ defaultOpen = true, ...props }: Props) {
   );
 }
 
-function VoiceForm({ data, busy, act, projectId }: Omit<Props, "defaultOpen">) {
-  const { t } = useI18n();
-  const { state } = data;
+/** `GET …/voice`: servis listesi ve seçimin etkisi. Seçim, ses ya da video değişince yeniden okunur. */
+export function useVoiceView(state: EpisodeResponse["state"]) {
   const [view, setView] = useState<VoiceView>();
   const [failed, setFailed] = useState(false);
   const [turn, setTurn] = useState(0);
-  // Seçim, ses ya da video değişince görünüm yeniden okunur.
-  const version = JSON.stringify([state.input.voiceChoice, state.input.voiceId, state.done, state.voice === undefined, state.script?.scenes.map((s) => s.narration)]);
+  const version = JSON.stringify([state.input.voiceChoice, state.input.voiceId, state.input.dialogue?.speakers, state.done, state.voice === undefined, state.script?.scenes.map((s) => s.narration)]);
   useEffect(() => {
     let active = true;
     setFailed(false);
@@ -92,16 +84,26 @@ function VoiceForm({ data, busy, act, projectId }: Omit<Props, "defaultOpen">) {
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [state.id, version, turn]);
+  return { view, failed, retry: () => setTurn((n) => n + 1) };
+}
 
-  if (failed) {
-    return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 text-kit-red">
-        <p>{t("video-stops.voice.failed")}</p>
-        <Dugme size={36} onClick={() => setTurn((n) => n + 1)}>{t("common.retry")}</Dugme>
-      </div>
-    );
-  }
-  if (!view) return <p role="status" className="text-kit-small text-kit-soft">{t("video-stops.voice.loading")}</p>;
+/** Servis listesi okunurken ve okunamayınca yazan satır. */
+export function VoiceViewStatus({ failed, retry }: { failed: boolean; retry: () => void }) {
+  const { t } = useI18n();
+  if (!failed) return <p role="status" className="text-kit-small text-kit-soft">{t("video-stops.voice.loading")}</p>;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-kit-red">
+      <p>{t("video-stops.voice.failed")}</p>
+      <Dugme size={36} onClick={retry}>{t("common.retry")}</Dugme>
+    </div>
+  );
+}
+
+function VoiceForm({ data, busy, act, projectId }: Omit<Props, "defaultOpen">) {
+  const { state } = data;
+  const { view, failed, retry } = useVoiceView(state);
+
+  if (failed || !view) return <VoiceViewStatus failed={failed} retry={retry} />;
   if (view.impact === "none") return null;
   const finished = Boolean(state.done.render);
   // Ayrı kopya yalnız konudan yazılan videoda (`voiceCopy`).

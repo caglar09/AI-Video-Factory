@@ -720,6 +720,33 @@ describe("diyalog eylemleri (servis)", () => {
     await expect(h.pipeline.importBankCharacter({ name: "C", description: "d", pack: "office-comedy", svg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>' })).rejects.toThrow("-");
   });
 
+  it("ekran öğeleri onaydan önce bütün olarak yazılır; bayat ekran, onaylı senaryo ve bozuk öğe reddedilir", async () => {
+    const h = harness();
+    const { id } = await produced(h);
+    await new EpisodeRepo(h.store).update(id, (s) => { s.approvals = {}; });
+    const before = await h.load(id);
+    await act(h, id, { type: "set-elements", before: [], elements: [{ text: "Başlık", kind: "card", speaker: "sp2", scene: "s1", line: "l2" }, { text: "Liste", items: ["a"] }] });
+    const saved = await h.load(id);
+    expect(saved.input.dialogue!.elements).toEqual([
+      { id: "e1", text: "Başlık", kind: "card", speaker: "sp2", scene: "s1", line: "l2" },
+      { id: "e2", text: "Liste", items: ["a"] },
+    ]);
+    // Anlatım, ses ve zamanlama olduğu gibi kalır.
+    expect({ voice: saved.voice, timeline: saved.timeline, done: saved.done }).toEqual({ voice: before.voice, timeline: before.timeline, done: before.done });
+    await expect(act(h, id, { type: "set-elements", before: [], elements: [] })).rejects.toThrow("bu arada değişti");
+    await expect(act(h, id, { type: "set-elements", elements: [{ text: "x", speaker: "yok" }] })).rejects.toThrow("yok");
+    await expect(act(h, id, { type: "set-elements", elements: [{ text: "x", line: "l99" }] })).rejects.toThrow("repliği");
+    await act(h, id, { type: "set-elements", before: saved.input.dialogue!.elements, elements: [] });
+    expect((await h.load(id)).input.dialogue!.elements).toBeUndefined();
+    await act(h, id, { type: "set-elements", before: [], elements: [] });
+    await new EpisodeRepo(h.store).update(id, (s) => { delete s.script; });
+    await expect(act(h, id, { type: "set-elements", elements: [{ text: "x", line: "l1" }] })).rejects.toThrow("repliği");
+    await new EpisodeRepo(h.store).update(id, (s) => { s.approvals = { script: "t" }; });
+    await expect(act(h, id, { type: "set-elements", elements: [] })).rejects.toThrow();
+    await new EpisodeRepo(h.store).update(id, (s) => { delete s.input.dialogue; s.approvals = {}; });
+    await expect(act(h, id, { type: "set-elements", elements: [] })).rejects.toThrow("diyaloglu değil");
+  });
+
   it("konuşanın sesi yerinde ya da kopyada değişir", async () => {
     const h = harness();
     const { id } = await produced(h);

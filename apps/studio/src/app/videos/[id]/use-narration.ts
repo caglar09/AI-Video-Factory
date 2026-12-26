@@ -52,5 +52,14 @@ export function useLineEdits(act: Act) {
     setDrafts((previous) => { const kept = { ...previous }; delete kept[lineId]; return kept; });
     return next;
   }, [act, t]);
-  return { draftOf, setDraft, save };
+  const [notes, setNotes] = useState<Record<string, { text: string; base: string }>>({});
+  const noteOf = (lineId: string, saved: string) => { const draft = notes[lineId]; return draft?.base === saved ? draft.text : saved; };
+  const setNote = useCallback((lineId: string, base: string, text: string) => setNotes((previous) => ({ ...previous, [lineId]: { text, base } })), []);
+  const saveNote = useCallback(async (sceneId: string, lineId: string, base: string, text: string, seen?: string) => {
+    let next = seen;
+    if (text.trim() !== base && !(await act({ type: "edit-line", sceneId, lineId, note: text, ...(seen ? { seen } : {}) }, (body) => { if (typeof body.seen === "string") next = body.seen; }))) throw new Error(t("video-stops.script.saveFailed"));
+    setNotes((previous) => { const kept = { ...previous }; delete kept[lineId]; return kept; });
+    return next;
+  }, [act, t]);
+  return { draftOf, setDraft, save, noteOf, setNote, saveNote };
 }

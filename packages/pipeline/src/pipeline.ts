@@ -1934,7 +1934,8 @@ export class EpisodePipeline {
    */
   private async bankCastFor(state: EpisodeState): Promise<LibraryCharacter[]> {
     const ids = [
-      ...new Set([state.input.presenter, ...(state.input.bankCast ?? []), ...(await seriesMascots(this.deps.store, seriesOf(state))).map((c) => c.id)]),
+      // Seri kaydından açılan bölümün kadrosu o kayıttan gelir: adla eşleşen maskotlar eklenmez.
+      ...new Set([state.input.presenter, ...(state.input.bankCast ?? []), ...(state.input.seriesSetup ? [] : await seriesMascots(this.deps.store, seriesOf(state))).map((c) => c.id)]),
     ].filter((id): id is string => Boolean(id));
     if (!ids.length) return [];
     const all = await listLibraryCharacters(this.deps.store);
@@ -3668,6 +3669,9 @@ export class EpisodePipeline {
           this.log(msg("log.cast.asObject", { name: c.name }));
         }
       }
+      // Serinin sabit mekânı: her bölümde aynı ad ve tarif, böylece kütüphanedeki aynı arka plan kullanılır.
+      const setting = state.input.seriesSetup?.setting;
+      if (setting) state.cast.locations = [{ id: "l1", name: setting, visualDescription: setting, scenes: state.script.scenes.map((s) => s.id) }];
       // Yeni kadro eski kimlikleri (c1, l2…) yeniden kullanır: adı ya da tarifi değişen varlığın eski konsepti ve
       // kadrodan türemiş nesnesi atılır (yoksa yeni c1'e eskisinin çizimi giderdi); değişmeyenler korunur (para gitmez).
       if (oldCast) {

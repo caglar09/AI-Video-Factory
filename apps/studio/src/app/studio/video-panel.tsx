@@ -1,15 +1,21 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { dialogueQuoteBody, withSeries } from "../../lib/dialogue-draft";
 import { useDraft } from "../../lib/drafts";
 import { errorKey } from "../../lib/errors";
+import { videoHref } from "../../lib/routes";
 import { Secenek } from "../../ui/kit/choice-group";
+import type { Estimate } from "../../ui/kit/cost-line";
 import type { Failure } from "../../ui/kit/failure-line";
 import { KaynakSimgesi } from "../../ui/kit/icons";
 import type { RefItem } from "../../ui/kit/reference-drop";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { useI18n } from "../locale-provider";
 import type { StartedWork } from "./photo-panel";
+import { useQuote } from "./use-quote";
+import { DiyalogAlanlari } from "./video-dialogue";
 import type { StudioCharacter, StudioProject, VideoChoices, VideoPrefill, VideoValues } from "./types";
 import { costDetail, lacksImageService, totalCost, useVideoEstimates } from "./video-estimate";
 import { Satir } from "./video-fields";
@@ -33,13 +39,16 @@ export interface VideoPanelProps {
 }
 
 const NONE: readonly RefItem[] = [];
+const NO_DIALOGUE = { cast: [], series: [], services: [] };
 
 /** Listeden gönderilen dosyaları çıkarır. */
 const without = (files: VideoValues["files"], sent: VideoValues["files"]) => files.filter((file) => !sent.some(({ key }) => key === file.key));
 
-/** Video paneli (04): dört kaynak tek panelde ve tek taslakta; eski dört formun istek gövdesi aynen korunur (§5.1, §5.2). */
+/** Video paneli (04): bütün kaynaklar tek panelde ve tek taslakta; eski dört formun istek gövdesi aynen korunur (§5.1, §5.2). */
 export function VideoPanel({ project, projects, characters, choices, prefill, onPrefilled, onStarted, onClose }: VideoPanelProps) {
   const { t, locale } = useI18n();
+  const router = useRouter();
+  const sources = choices.dialogue ?? NO_DIALOGUE;
   const current = projects.find((candidate) => candidate.id === project);
   const defaults = useMemo(() => videoDefaults(current, characters), [current, characters]);
   const draft = useDraft<VideoValues>("video", project, defaults);
@@ -70,6 +79,9 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
       ...(toTopic ? { source: "topic" as const } : {}),
       ...(refs.length && (toTopic || !footage) ? { sceneRefs } : {}),
     };
+    // Seri sayfasından gelindiyse o serinin yeni bölümü: yazılan diyalog kalır, kadro seçimleri seriye döner.
+    const seriesId = prefill?.seriesId;
+    if (seriesId && filled.dialogue.series !== seriesId) patch.dialogue = withSeries(filled.dialogue, seriesId, sources.series.find((one) => one.id === seriesId));
     if (Object.keys(patch).length) set(patch);
     if (refs.length && footage && !toTopic) setIncoming(refs);
     setMissing(picked.missing);
@@ -90,7 +102,10 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
   const { estimates, failed: estimateFailed } = useVideoEstimates(topic && draft.ready ? JSON.stringify(videoEstimateBody(values, characters)) : undefined);
   const motion = motionOf(values);
   const estimate = estimates?.[values.look === "drawing" ? "vector" : motion];
-  const problem = videoProblem(values, { characters, uploading: uploads > 0, rights });
+  const problem = videoProblem(values, { characters, uploading: uploads > 0, rights, dialogue: sources });
+  // Diyalogda tek tutar seslerindir: konuşanların sesi ve söyleyeceği metinle sorulur.
+  const written = values.source === "dialogue";
+  const voices = useQuote<Estimate>(written && draft.ready ? dialogueQuoteBody(values.dialogue, sources) : undefined, "/api/series/voice");
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
@@ -100,7 +115,7 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
     sending.current = true;
     setFailure(undefined);
     try {
-      const body = videoBody(values, characters, project, rights);
+      const body = videoBody(values, characters, project, rights, sources);
       const response = await fetch("/api/episodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const answer = (await response.json().catch(() => ({}))) as { id?: string; workId?: string; projectId?: string; error?: string };
       if (!response.ok || !answer.id) {
@@ -112,6 +127,11 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
       // Sunucu gönderilen dosyaları bekleme alanından videoya taşır: taslakta kalsalar sonraki video "dosya yok" diye düşer.
       if (values.source === "footage") set({ files: without(latest.current.files, values.files) });
       if (values.source === "motion") set({ filmFiles: without(latest.current.filmFiles, values.filmFiles) });
+      // Bölüm açıldı: aynı sözler ikinci kez gönderilmesin; kadro ve ayarlar sonraki bölüme kalır. Onay Senaryo durağında.
+      if (values.source === "dialogue") {
+        set({ dialogue: { ...latest.current.dialogue, title: "", text: "", names: {}, who: {}, notes: {}, elements: [] } });
+        router.push(videoHref(answer.id));
+      }
     } catch {
       setFailure({ sentence: t("video-panel.failed"), action: "retry" });
     } finally {
@@ -127,8 +147,8 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
       onSubmit={submit}
       disabled={Boolean(problem)}
       blocked={problem && t(problem.key, problem.vars)}
-      note={estimateFailed ? t("common.cost.failed") : t(lacksImageService(estimate) ? "video-panel.noImages" : `video-panel.note.${values.source}`)}
-      cost={estimate && totalCost(estimate, values.look !== "drawing" && motion !== "still" && values.motionBrief.trim() !== "")}
+      note={estimateFailed || voices.failed ? t("common.cost.failed") : t(lacksImageService(estimate) ? "video-panel.noImages" : `video-panel.note.${values.source}`)}
+      cost={written ? voices.value : estimate && totalCost(estimate, values.look !== "drawing" && motion !== "still" && values.motionBrief.trim() !== "")}
       costDetail={estimate && costDetail(estimate, t, locale)}
       failure={failure}
       onFailureAction={() => submit()}
@@ -152,6 +172,7 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
       {values.source === "footage" && <CekimAlanlari {...fields} project={project} incoming={incoming} onIncomingTaken={() => setIncoming(NONE)} onBusy={onBusy} />}
       {values.source === "youtube" && <YoutubeAlanlari {...fields} rights={rights} onRights={setRights} />}
       {values.source === "motion" && <FilmAlanlari {...fields} project={project} onBusy={onBusy} />}
+      {written && <DiyalogAlanlari value={values.dialogue} onChange={(dialogue) => set({ dialogue })} choices={sources} services={sources.services} />}
     </AracPaneli>
   );
 }

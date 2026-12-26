@@ -28,7 +28,7 @@ import {
   type MotionMode,
   type Stage,
 } from "@ys/pipeline";
-import { leftOutMascots, liveShorts, shakyCardWarning } from "@ys/pipeline/light";
+import { isSeriesName, leftOutMascots, listSeries, liveShorts, shakyCardWarning } from "@ys/pipeline/light";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 
@@ -275,6 +275,8 @@ export async function episodeCommand(
         if (!store) throw new Error("depo gerekli");
         // Replikler dosyadan aynen alınır; Stüdyo ve MCP ile aynı denetim.
         const file = JSON.parse(await readFile(args.dialogue, "utf8")) as { topic?: unknown; lang?: unknown };
+        // --series kayıtlı bir serinin adıysa kurulumu kopyalanır; değilse yalnız seri adıdır.
+        const record = args.series ? (await listSeries(store)).find((s) => s.id === args.series || isSeriesName(s, args.series)) : undefined;
         const created = await createNormalEpisode(
           /* v8 ignore next -- startRun false: iş başlatılmaz */
           { store, repo: new EpisodeRepo(store), providers: args.providers ?? [], startJob: async () => {} },
@@ -288,8 +290,9 @@ export async function episodeCommand(
             look: args.look,
             stylePack: args.stylePack,
             series: args.series,
+            ...(record ? { seriesId: record.id } : {}),
             vertical: args.vertical || undefined,
-            captions: !args.noCaptions,
+            captions: args.noCaptions ? false : undefined,
             qa: !args.noQa,
             ...fonts,
           },

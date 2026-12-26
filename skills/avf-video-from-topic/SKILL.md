@@ -22,7 +22,7 @@ Default to **vector** unless the user wants photoreal pictures. Vector-only feat
 
 The video panel opens beside the job feed (`/create/video`, `/tools/video` and `/episodes/new` redirect there). Four sources share one draft: *A topic*, *My own footage*, *A YouTube video*, *Text and graphics*. For a topic the visible rows are: what to tell, length (1, 3, 5 or 10 min), look (*Animated*, *Drawn*, *Realistic*), moving shots with an optional note, people, *Use your own picture as a scene*, style; everything else is under *Advanced*. *Animated* opens with *Key moments*, *Realistic* with *All*; *Drawn* has no moving-shots row. The clip amount is written on its own line and the total, time and breakdown sit under the button; a priced service that is not connected is said before you start. Text stays in the browser as a draft per project. After starting, a card joins the feed. An estimate starts nothing.
 
-Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, `motion`; old `kind` works too), `example=1`, `characterId` / `characters` / `pick` (character or drawing ids), `ref` / `refs` (gallery picture ids; scenes of the video, or footage files when `source=footage`), `series`, `from=<video id>` (same settings and people, no topic or note), `again=<work id>&project=<id>` (everything, like the old form's retry).
+Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, `motion`, `dialogue` with optional `seriesId`; old `kind` works too), `example=1`, `characterId` / `characters` / `pick` (character or drawing ids), `ref` / `refs` (gallery picture ids; scenes of the video, or footage files when `source=footage`), `series`, `from=<video id>` (same settings and people, no topic or note), `again=<work id>&project=<id>` (everything, like the old form's retry).
 
 | Field | Notes |
 |---|---|
@@ -89,7 +89,11 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 
 ## Dialogue video (ready lines, 1–4 speakers)
 
-For content that is already written: the lines are used word for word, no agent rewrites them. Drawn videos only. The picture follows the lines: speakers in frame (all, close-up, split screen, card with speaker, or full-screen text), listeners look at the speaker in their resting pose. There is no Studio creation form yet; use the CLI or MCP `episode_create` with `dialogue`. In Studio the Script stop shows each line with its speaker and lets the text be edited before approval.
+For content that is already written: the lines are used word for word, no agent rewrites them. Drawn videos only. The picture follows the lines: speakers in frame (all, close-up, split screen, card with speaker, or full-screen text), listeners look at the speaker in their resting pose. Optional `elements` (card, strip, list, label) are drawn with your exact words.
+
+Use Studio (the Video tool's *Dialogue* source, `/?tool=video&source=dialogue[&seriesId=<id>]`: paste or type `Name: words` lines, pick 1–4 speakers from a series or the library), the CLI or MCP `episode_create` with `dialogue`. Before approval the Script stop edits lines, a line's speaker and producer note, the voice per speaker (only that speaker's lines are read again) and the on-screen elements.
+
+A **series** (`/series`, `ys series`, MCP `series_*`; format in `avf-cli-and-mcp`) keeps cast, voices, look, language, aspect, setting, sound switches and pace; each episode gets a copy (`--series <series>` / `seriesId`), so changing the series never changes an episode.
 
 ```json
 {

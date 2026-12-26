@@ -236,7 +236,16 @@ Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. 
 - **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
 - **Videoda:** yalnız konuşanın ağzı oynar, ötekiler dinler ve konuşana bakar, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur. 9:16 ve 16:9'da kadraj repliklere göre kurulur (herkes, yakın, bölünmüş ekran, kart ve konuşan, tam ekran metin).
 - **Ekran metinleri (isteğe bağlı `elements`):** kendi kelimelerinizle kart, şerit, liste ve etiket. Yönetmen yalnız türü (boş bıraktıysanız), çekimi ve anı seçer; her öğe bir kez, okunacak kadar görünür ve yüzün ya da altyazının üstüne binmez.
-- **Giriş:** CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da açma formu henüz yok; Senaryo durağı replikleri gösterir ve düzenletir.
+- **Giriş:** Stüdyo (**Video** aracında **Diyalog** kaynağı ya da `/?tool=video&source=dialogue`), CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da `Ad: söz` satırlarını yapıştırır ya da yazarsınız; tanımadığı adı tahmin etmez, sorar. Onaylamadan önce Senaryo durağında replikleri, repliğin konuşanını ve notunu, konuşan başına sesi (dinleme düğmesiyle) ve ekran metinlerini düzeltebilirsiniz.
+
+#### Seriler
+
+Seri, tekrar eden bir biçimin kurulumunu saklar; yeni bölümde yalnız diyaloğu verirsiniz: kadro (karakter, serideki ad, dil başına ses), görünüm, dil, en boy, mekân, ses anahtarları ve tempo. Stüdyo'da **Seriler** (`/series`), `pnpm ys series new --file seri.json` ya da MCP `series_save` ile kurulur.
+
+- Bölüm kurulumun kopyasını alır. Seriyi değiştirmek ya da silmek açılmış bölümlere dokunmaz.
+- Kadrodan çıkarılan karakter geri eklenebilir ve aynı sesle döner. Bir bölüm kadronun yalnız bir kısmını kullanabilir.
+- Komut satırından: `pnpm ys episode new --dialogue diyalog.json --series <kimlik ya da ad>`.
+
 
 ```sh
 pnpm ys bank import ada.svg --name Ada --desc "..." --pack office-comedy --voice-service <servis> --lang-voice tr=<ses kimliği>

@@ -93,9 +93,9 @@ export function levelLine(samples: Int16Array): { samples: Int16Array; trimmedMs
   return { samples: out, trimmedMs: msOfSamples(from), gainDb };
 }
 
-/** Replikleri aralarında `JOIN.gapMs` sessizlikle birleştirir; `offsetsMs[i]` i'inci repliğin başladığı an. */
-export function joinLines(lines: readonly Int16Array[]): { wav: Uint8Array; offsetsMs: number[]; durationMs: number } {
-  const gap = samplesOf(JOIN.gapMs);
+/** Replikleri aralarında `gapMs` sessizlikle birleştirir; `offsetsMs[i]` i'inci repliğin başladığı an. */
+export function joinLines(lines: readonly Int16Array[], gapMs: number = JOIN.gapMs): { wav: Uint8Array; offsetsMs: number[]; durationMs: number } {
+  const gap = samplesOf(gapMs);
   const total = lines.reduce((n, l) => n + l.length, 0) + gap * Math.max(0, lines.length - 1);
   const out = new Int16Array(total);
   const offsetsMs: number[] = [];

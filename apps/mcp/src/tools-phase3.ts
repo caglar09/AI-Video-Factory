@@ -27,6 +27,12 @@ import {
   workStatus,
   type WorkState,
   shakyCardWarning,
+  createSeries,
+  deleteSeries,
+  episodesOfSeries,
+  findSeries,
+  listSeries,
+  updateSeries,
 } from "@ys/pipeline/light";
 import {
   createOrResumeProjectWork,
@@ -399,6 +405,77 @@ export function registerPhase3ToolsAndResources(
           ...result,
         };
       }),
+  );
+
+  // ---------------- Seri Araçları ----------------
+
+  server.registerTool(
+    "series_list",
+    { description: "List saved series: the setup (cast with voices, look, language, aspect, setting, format) that dialogue episodes are made from.", inputSchema: {} },
+    () =>
+      runTool(locale, async () => {
+        const series = await listSeries(deps.store);
+        return { series, total: series.length };
+      }),
+  );
+
+  server.registerTool(
+    "series_show",
+    { description: "Show one saved series by id or name, with its episodes.", inputSchema: { series: z.string().describe("Series id or name") } },
+    (args) =>
+      runTool(locale, async () => {
+        const series = await findSeries(deps.store, args.series);
+        const episodes = episodesOfSeries(series, (await deps.repo.summaries()).episodes).map((e) => ({ id: e.id, topic: e.input.topic, createdAt: e.createdAt }));
+        return { series, episodes };
+      }),
+  );
+
+  server.registerTool(
+    "series_save",
+    {
+      description:
+        "Create a series, or change one when id is given (only the given fields change). Cast members left out stay as inactive and keep their voice. Look and line style come from the characters. No paid call; only new episodes are affected.",
+      inputSchema: {
+        id: z.string().optional().describe("Omit to create"),
+        version: z.number().int().optional().describe("The version you read; the change is refused if the record moved on"),
+        name: z.string().optional(),
+        cast: z
+          .array(
+            z.object({
+              characterId: z.string().describe("Character bank id (bank_list)"),
+              name: z.string().optional().describe("Name used in the dialogue lines"),
+              role: z.string().optional(),
+              voices: z.record(z.string(), z.object({ providerId: z.string(), voiceId: z.string().optional() }).nullable()).optional().describe("Per language, e.g. tr; null removes that language. Omit to copy the character's default voices"),
+              active: z.boolean().optional(),
+            }),
+          )
+          .optional()
+          .describe("Required when creating: 1-4 active members drawn in the same style"),
+        lang: z.string().optional(),
+        aspect: z.enum(["16:9", "9:16", "1:1"]).optional(),
+        setting: z.string().optional().describe("Where the episodes happen; the same background every time. Empty removes it"),
+        captions: z.boolean().optional(),
+        music: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        fontChoice: z.object({ heading: z.string().optional(), body: z.string().optional(), captionLook: z.enum(["plain", "bold"]).optional() }).nullable().optional(),
+        format: z.object({ tempo: z.enum(["relaxed", "normal", "brisk"]).optional(), layout: z.enum(["auto", "wide", "close", "split"]).optional() }).optional(),
+      },
+    },
+    ({ id, version, ...setup }) =>
+      runTool(locale, async () => {
+        const ctx = { store: deps.store, providers: deps.providers };
+        return { series: id === undefined ? await createSeries(setup, ctx) : await updateSeries(id, setup, ctx, version) };
+      }),
+  );
+
+  server.registerTool(
+    "series_delete",
+    {
+      description: "Delete a series setup record. Episodes and characters stay.",
+      inputSchema: { id: z.string(), version: z.number().int().optional() },
+    },
+    (args) =>
+      runTool(locale, async () => ({ ok: true, deleted: (await deleteSeries(deps.store, args.id, args.version)).name })),
   );
 
   // ---------------- Galeri Araçları ----------------

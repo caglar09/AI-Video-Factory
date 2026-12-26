@@ -4,6 +4,7 @@ import { inputForLook, KEY_MOMENTS_RATIO, LOOK_MODES, lookOf, styleForLook, type
 import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { VIDEO_PRESETS, type VideoPresetId, type VideoWorkInput } from "@ys/core/video-presets";
 import type { EpisodeInput, SeriesSummary } from "@ys/pipeline/light";
+import { dialogueDraftOf, dialogueProblem, dialogueRequest, EMPTY_DIALOGUE, type DialogueChoices } from "../../lib/dialogue-draft";
 import { limitOf } from "../../lib/limit";
 import { VOICES } from "../../lib/voices";
 import type { MotionChoice } from "../../ui/kit/motion-choice";
@@ -16,7 +17,7 @@ import type { StudioCharacter, StudioProject, UploadedFile, VideoAspect, VideoSo
  * yalnız yeni alanlar eklenir: `look`, `motionBrief`, `aiClipRatio`, `aspect` (kare), `fallbackProviderIds`, `sceneImages`.
  */
 
-export const VIDEO_SOURCES: readonly VideoSource[] = ["topic", "footage", "youtube", "motion"];
+export const VIDEO_SOURCES: readonly VideoSource[] = ["topic", "footage", "youtube", "motion", "dialogue"];
 export const VIDEO_LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"] as const;
 /** Sunucunun sınırları: Animasyon ve Gerçekçi'de 4 karakter; Çizgi'de anlatan bir kişi ve 5 kişilik kadro. */
 export const CARD_MAX = 4;
@@ -88,6 +89,7 @@ export function videoDefaults(project: StudioProject | undefined, characters: re
     colors: "",
     filmFiles: [],
     filmNarration: false,
+    dialogue: EMPTY_DIALOGUE,
   };
 }
 
@@ -178,8 +180,10 @@ function fontBody(values: VideoValues) {
   return Object.keys(choice).length ? { fontChoice: choice } : {};
 }
 
+const NO_DIALOGUE: DialogueChoices = { cast: [], series: [] };
+
 /** `POST /api/episodes` gövdesi. Haklar onayı taslakta saklanmaz, gönderirken verilir. */
-export function videoBody(values: VideoValues, characters: readonly StudioCharacter[], project: string | undefined, rights = false) {
+export function videoBody(values: VideoValues, characters: readonly StudioCharacter[], project: string | undefined, rights = false, dialogue: DialogueChoices = NO_DIALOGUE) {
   const limit = limitOf(values.limit);
   const shared = {
     ...(project ? { projectId: project } : {}),
@@ -202,6 +206,8 @@ export function videoBody(values: VideoValues, characters: readonly StudioCharac
       ...shared, ...fontBody(values), ...sound, voiceId: values.voiceId,
       motion: { uploads: uploadsOf(values.filmFiles), sec: Number(values.sec), vertical: values.aspect === "9:16", colors: colorsOf(values.colors), narration: values.filmNarration },
     };
+    // Dil, biçim ve konu diyaloğun kendisinden gelir; altyazı, ses ve yazı tipi serinin (yoksa sunucunun) ayarıdır.
+    case "dialogue": return { ...shared, ...dialogueRequest(values.dialogue, dialogue) };
   }
 }
 
@@ -301,6 +307,7 @@ export function videoValuesOf(input: EpisodeInput, options: { again: boolean; st
     ...(again ? { topic: input.topic } : {}),
   };
   const sec = String(input.targetSec);
+  if (input.dialogue) return { ...shared, source: "dialogue", dialogue: dialogueDraftOf(input, again) };
   if (input.youtube) {
     const { url, count, minSec, maxSec, transcribe } = input.youtube;
     return { ...shared, source: "youtube", topic: "", ...(again ? { url, note: input.topic } : {}), count: String(count), minSec: String(minSec), maxSec: String(maxSec), transcribe: transcribe !== false };
@@ -396,7 +403,7 @@ const within = (text: string, { min, max }: { min: number; max: number }): boole
 const need = <K extends string>(key: K, vars: Record<string, string | number> = {}) => ({ key: `video-panel.need.${key}` as const, vars });
 
 /** Ana düğmenin kapalı olma nedeni; hepsi tamamsa yok. */
-export function videoProblem(values: VideoValues, { characters, uploading, rights }: { characters: readonly StudioCharacter[]; uploading: boolean; rights: boolean }) {
+export function videoProblem(values: VideoValues, { characters, uploading, rights, dialogue = NO_DIALOGUE }: { characters: readonly StudioCharacter[]; uploading: boolean; rights: boolean; dialogue?: DialogueChoices }) {
   switch (values.source) {
     case "topic": {
       if (values.topic.trim().length < 3) return need("topic");
@@ -423,5 +430,6 @@ export function videoProblem(values: VideoValues, { characters, uploading, right
       if (values.topic.trim().length < 3) return need("film");
       if (uploading) return need("upload");
       return within(values.sec, SECONDS.motion) ? undefined : need("seconds", SECONDS.motion);
+    case "dialogue": return dialogueProblem(values.dialogue, dialogue);
   }
 }

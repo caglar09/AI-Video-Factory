@@ -342,13 +342,15 @@ const DIALOGUE = z.object({
       }),
     )
     .min(1)
-    .max(4),
+    .max(4)
+    .optional()
+    .describe("Required without seriesId; with seriesId the speakers are read from the line names"),
   scenes: z.array(z.object({ location: z.string().optional(), lines: z.array(DIALOGUE_LINE) })).optional(),
   lines: z.array(DIALOGUE_LINE).optional(),
   elements: z.array(z.object({
     text: z.string(), kind: z.enum(["card", "strip", "list", "label"]).optional(), items: z.array(z.string()).optional(),
     speaker: z.string().optional().describe("Owner's speaker name or ID"), scene: z.string().optional(), line: z.string().optional(), note: z.string().optional(),
-  })).optional().describe("Ready on-screen text, preserved verbatim; not drawn yet. Scene and line use s1 and l1 identifiers."),
+  })).optional().describe("Ready on-screen text, preserved verbatim and drawn in the video. Scene and line use s1 and l1 identifiers."),
 });
 
 function buildCreateDeps(deps: McpServerDeps) {
@@ -736,6 +738,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         lineStyle: z.string().optional(),
         stylePack: z.string().optional(),
         series: z.string().optional(),
+        seriesId: z.string().optional().describe("A saved series (series_list): its cast, voices, language, aspect, setting and sound switches are copied into this episode. Needs dialogue; speakers come from its active cast"),
         videoPreset: z.string().optional(),
         providerId: z.string().optional(),
         agentModels: z.record(z.string(), z.string()).optional(),

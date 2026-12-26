@@ -21,6 +21,8 @@
     "./woff-glyphs": "./src/woff-glyphs.ts",
     "./intent": "./src/intent.ts",
     "./cast": "./src/cast.ts",
+    "./dialogue": "./src/dialogue.ts",
+    "./series": "./src/series.ts",
     "./research": "./src/research.ts",
     "./texture": "./src/texture.ts",
     "./messages": "./src/messages/index.ts"

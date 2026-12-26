@@ -4,6 +4,7 @@ import { DIALOGUE_LIMITS, LocalizedError, lookForMotion, msg, narrationOf, rever
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
+import { readElements } from "./dialogue.ts";
 import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
 import { approvalFor, type SeenCost } from "./cost-approval.ts";
@@ -368,6 +369,22 @@ export function editLine(state: EpisodeState, sceneId: unknown, lineId: unknown,
   delete state.waitingFor;
   reviewAgain(state);
   invalidateFrom(state, "voice");
+}
+
+/**
+ * Onaydan önce diyaloğun ekran öğelerini baştan yazar. Öğeler anlatımı, sesi ve çizimi değiştirmez; yalnız kayıt
+ * güncellenir. `before` ekranda görülen liste: başka yerden değiştiyse üstüne yazılmaz.
+ */
+export function setElements(state: EpisodeState, elements: unknown, before?: unknown): void {
+  const dialogue = state.input.dialogue;
+  if (!dialogue) throw new LocalizedError(msg("err.dialogue.notDialogue"));
+  if (state.approvals?.script) throw new LocalizedError(msg("err.action.scriptApproved"));
+  if (before !== undefined && JSON.stringify(before) !== JSON.stringify(dialogue.elements ?? [])) throw new LocalizedError(msg("err.dialogue.elementsChanged"));
+  const speakers = dialogue.speakers;
+  const lineIds = (state.script?.scenes ?? []).map((scene) => scene.lines!.map((line) => line.id));
+  const next = readElements(elements, (who) => speakers.find((s) => s.id === who), lineIds);
+  if (next.length) dialogue.elements = next;
+  else delete dialogue.elements;
 }
 
 /**

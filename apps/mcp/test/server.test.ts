@@ -267,7 +267,7 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
-  it("lists all 49 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 53 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -311,6 +311,10 @@ describe("apps/mcp server and jobs", () => {
         "gallery_list",
         "links_set",
         "project_delete",
+        "series_delete",
+        "series_list",
+        "series_save",
+        "series_show",
         "settings_models_get",
         "settings_models_set",
         "settings_providers_get",

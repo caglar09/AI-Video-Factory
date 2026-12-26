@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
+import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, SeriesTempo, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
 import type { StoryOut } from "@ys/agents";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -94,15 +94,29 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     });
     return { ...(location ? { location } : {}), lines };
   });
-  if (body.elements === undefined) return { speakers, scenes };
+  const tempo = body.tempo === undefined ? undefined : SeriesTempo.safeParse(body.tempo);
+  if (tempo && !tempo.success) invalid("tempo");
+  // "normal" saklanmaz: alanı olmayan bölümle aynıdır.
+  const extra = tempo && tempo.data !== "normal" ? { tempo: tempo.data } : {};
+  if (body.elements === undefined) return { speakers, scenes, ...extra };
+  let n = 0;
+  const elements = readElements(body.elements, findSpeaker, scenes.map((scene) => scene.lines.map(() => `l${++n}`)));
+  return { speakers, scenes, elements, ...extra };
+}
+
+/**
+ * Ekran öğelerini denetler ve yeniden numaralar. `findSpeaker` kimlik ya da adla konuşanı bulur; `lineIds` sahne sahne
+ * replik kimlikleridir (sahne `s1`…). Yeni bölümde ve Senaryo durağındaki düzeltmede aynı kurallar geçerlidir.
+ */
+export function readElements(
+  raw: unknown,
+  findSpeaker: (who: string) => { id: string } | undefined,
+  lineIds: readonly (readonly string[])[],
+): DialogueElement[] {
   const badElement = (message: Msg): never => { throw new LocalizedError(message); };
-  if (!Array.isArray(body.elements)) return badElement(msg("err.dialogue.elementsList"));
-  if (body.elements.length > DIALOGUE_LIMITS.elements) return badElement(msg("err.dialogue.elementsCount", { max: DIALOGUE_LIMITS.elements }));
-  const linesByScene = scenes.map((scene, index) => {
-    const before = scenes.slice(0, index).reduce((n, s) => n + s.lines.length, 0);
-    return scene.lines.map((_, i) => `l${before + i + 1}`);
-  });
-  const elements = body.elements.map((entry, i) => {
+  if (!Array.isArray(raw)) return badElement(msg("err.dialogue.elementsList"));
+  if (raw.length > DIALOGUE_LIMITS.elements) return badElement(msg("err.dialogue.elementsCount", { max: DIALOGUE_LIMITS.elements }));
+  return raw.map((entry, i) => {
     const row = i + 1;
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) return badElement(msg("err.dialogue.elementRow", { row }));
     const data = entry as Record<string, unknown>;
@@ -123,12 +137,11 @@ export async function readDialogue(raw: unknown, ctx: DialogueContext): Promise<
     const who = typeof data.speaker === "string" ? data.speaker.trim() : "";
     const speaker = who.length <= DIALOGUE_LIMITS.nameMax ? findSpeaker(who) : undefined;
     if (data.speaker !== undefined && !speaker) return badElement(msg("err.dialogue.elementSpeaker", { row, name: who.slice(0, DIALOGUE_LIMITS.nameMax) || "?" }));
-    const sceneIndex = element.scene === undefined ? undefined : scenes.findIndex((_, index) => `s${index + 1}` === element.scene);
+    const sceneIndex = element.scene === undefined ? undefined : lineIds.findIndex((_, index) => `s${index + 1}` === element.scene);
     if (sceneIndex === -1) return badElement(msg("err.dialogue.elementScene", { row }));
-    if (element.line !== undefined && !(sceneIndex === undefined ? linesByScene.flat() : linesByScene[sceneIndex]!).includes(element.line)) return badElement(msg("err.dialogue.elementLine", { row }));
+    if (element.line !== undefined && !(sceneIndex === undefined ? lineIds.flat() : lineIds[sceneIndex]!).includes(element.line)) return badElement(msg("err.dialogue.elementLine", { row }));
     return { ...element, ...(speaker ? { speaker: speaker.id } : {}) };
   });
-  return { speakers, scenes, elements };
 }
 
 /** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */

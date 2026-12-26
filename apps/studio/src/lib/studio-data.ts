@@ -1,22 +1,23 @@
 import "server-only";
 import { cardSlotsOf, drawingKeyOf, isCardApproved, isCardShaky, isCardUsable, isDrawnCharacter, type GalleryItem } from "@ys/core";
 import { STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
-import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
+import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, listSeries, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
 import type { StudioCharacter, StudioDrawing, StudioProject, VideoChoices } from "../app/studio/types";
 import type { RefItem } from "../ui/kit/reference-drop";
 import type { Locale } from "./i18n";
 import { scanJobsCached } from "./jobs-hub";
+import { loadCastCharacters, loadVoiceServices } from "./series-screen";
 import { repo, store } from "./server";
 
 /**
  * Stüdyo'nun sunucu verisi: seçicideki projeler ve varsayılanları, karakter kutuları (kart durumu, §7.8).
  * Karakter kutusunun durumu kartından ve süren ya da hata veren karakter işinden çıkar. `video`, video panelinin
- * seçimleridir: kaydedilmiş kendi stilleri ve seriler.
+ * seçimleridir: kaydedilmiş kendi stilleri ve seriler, diyalog için seri kayıtları, çizimler ve ses servisleri.
  */
 export async function loadStudioData(locale: Locale): Promise<{ projects: StudioProject[]; characters: StudioCharacter[]; video: VideoChoices; refOf: (id: string) => RefItem | undefined }> {
   const storage = store();
   const characterRepo = new CharacterRepository(storage);
-  const [scan, records, list, gallery, library, styles, episodes] = await Promise.all([
+  const [scan, records, list, gallery, library, styles, episodes, cast, seriesRecords, services] = await Promise.all([
     scanJobsCached(locale),
     new ProjectRepo(storage).list(),
     characterRepo.list().catch(() => []),
@@ -24,6 +25,10 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     listLibraryCharacters(storage).catch(() => []),
     listCustomStyles(storage).catch(() => []),
     repo().summaries().catch(() => ({ episodes: [] })),
+    loadCastCharacters(),
+    listSeries(storage).catch(() => []),
+    // Servis listesi kurulamazsa diyalog formu "ses servisi yok" der; Stüdyo açılır.
+    Promise.resolve().then(loadVoiceServices).catch(() => []),
   ]);
   // Çizgi videoda kullanılabilen çizimler: stili hâlâ kurulabilenler (paketi kalkmış çizim seçilemez).
   const drawings = new Map(library.flatMap(({ id, key, pack, lineStyle, figurePreview, mascotOf }): [string, StudioDrawing][] =>
@@ -82,6 +87,7 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
   const video: VideoChoices = {
     customs: styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, ...(recipe.realistic ? { realistic: true } : {}) })),
     series: summarizeSeries(episodes.episodes.filter((episode) => episode.input.topic !== "render demo")),
+    dialogue: { cast, series: seriesRecords, services },
   };
   return { projects, characters, video, refOf };
 }
