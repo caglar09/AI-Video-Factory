@@ -197,8 +197,13 @@ describe("repliğin konuşanı ve notu", () => {
     data.gateDigests = { script: "ozet-0" } as never;
     await show(data, send);
     await change(screen.getByRole("textbox", { name: tr("video-stops.line.note", { n: 1 }) }), "yeni");
+    // İkinci repliğin kayıtlı notu yok: o da onaydan önce kaydedilir.
+    await click(button(tr("video-stops.line.note", { n: 2 })));
+    await change(screen.getByRole("textbox", { name: tr("video-stops.line.note", { n: 2 }) }), "argo");
     await click(button(tr("video-stops.script.approve")));
-    expect(send.mock.calls.map(([a]) => [a.type, a.seen])).toEqual([["edit-line", "ozet-0"], ["approve-script", "ozet-not"]]);
+    expect(send.mock.calls.map(([a]) => [a.type, a.lineId, a.note, a.seen])).toEqual([
+      ["edit-line", "l1", "yeni", "ozet-0"], ["edit-line", "l2", "argo", "ozet-not"], ["approve-script", undefined, undefined, "ozet-not"],
+    ]);
   });
 });
 

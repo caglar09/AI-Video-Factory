@@ -239,6 +239,18 @@ describe("yardım, sürüm ve listeler", () => {
     expect((await cli("--version")).out).toBe("AI Video Factory v0.0.0");
   });
 
+  it("series list kayıtlı seri kurulumlarını yazar", async () => {
+    const id = "ab".repeat(8);
+    await putJson(new FsAssetStore(join(dir, ".data", "assets")), `series/${id}.json`, {
+      id, version: 3, name: "Masa", aliases: [], cast: [{ characterId: "c1", name: "Walt", voices: {}, active: true }],
+      look: {}, lang: "tr", aspect: "9:16", captions: true, music: true, sfx: true, format: {},
+      createdAt: "2026-12-26T00:00:00.000Z", updatedAt: "2026-12-26T00:00:00.000Z",
+    });
+    const r = await cli("series", "list");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`${id}  Masa  kurulum 3  tr  9:16  Walt`);
+  });
+
   it("styles tüm paketleri listeler", async () => {
     const r = await cli("styles");
     expect(r.out.split("\n")).toHaveLength(STYLE_PACKS.length);
