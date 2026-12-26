@@ -48,7 +48,7 @@ describe("başka modelle dene", () => {
     expect(retryTarget({ kind: "photo" }, [attempt({ outcome: "ok" })])).toBeUndefined();
     expect(retryTarget({ kind: "photo" }, null)).toBeUndefined();
     expect(choiceOf({ capability: "t2i" }, "x")).toEqual({ providerId: "x" });
-    expect(choiceOf({ role: "screenwriter" }, "x").agentModels).toEqual({ screenwriter: "x", "script-doctor": "x" });
+    expect(choiceOf({ role: "screenwriter" }, "x").agentModels).toEqual({ screenwriter: "x", "script-doctor": "x", "dialogue-writer": "x" });
   });
 
   it("aşılmış ve önceki adımda kalmış hata suçlanmaz; oyun varlığında servis seçtirilmez", () => {

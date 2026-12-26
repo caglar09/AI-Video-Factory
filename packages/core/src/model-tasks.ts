@@ -24,7 +24,7 @@ export type ModelTask = { id: string; group: TaskGroup; front?: boolean; tools: 
 export const MODEL_TASKS = [
   { id: "style", group: "text", kind: "llm", roles: ["style-picker", "style-analyst", "art-director"], tools: ["video", "photo"] },
   { id: "story", group: "text", front: true, kind: "llm", roles: ["story-architect"], tools: ["video"] },
-  { id: "script", group: "text", front: true, kind: "llm", roles: ["screenwriter", "script-doctor"], tools: ["video"] },
+  { id: "script", group: "text", front: true, kind: "llm", roles: ["screenwriter", "script-doctor", "dialogue-writer"], tools: ["video"] },
   { id: "cast", group: "text", front: true, kind: "llm", roles: ["casting-director", "likeness-analyst"], tools: ["video"], vision: true },
   { id: "pronounce", group: "text", kind: "llm", roles: ["pronouncer"], tools: ["video"] },
   {
