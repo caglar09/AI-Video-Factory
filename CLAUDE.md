@@ -2,6 +2,8 @@
 
 For scene planning, animation and effects, follow the HyperFrames skill routing and runtime boundaries in `AGENTS.md`. Production craft policies shared by the directors and visual reviewers live in `packages/agents/src/motion-design.ts`; the runnable motion fixtures and engine contracts are documented in `docs/SCENE_MOTION.md`. For three.js, WebGL and shader work, `docs/3D_REFERENCES.md` lists the optional external 3D skills and MCP servers and the project rules that override them.
 
+Dialogue assistance (`dialogue-writer`, `assistDialogue`): compose and revise return proposals only; selected revisions preserve unselected lines, and no episode or series is changed. The shared service records LLM usage separately and supplies Studio API, CLI and MCP. Accepted dialogue is still used word for word in production.
+
 Agent skills (`skills/`, install: `pnpm skills:install`, served by Studio at `/skills/…`) describe every form, gate, CLI command and MCP tool for AI agents. When you add or change one of those, update the matching `skills/*/SKILL.md` and run `pnpm skills:build` (`scripts/skills.test.ts` fails on a stale bundle, a missing MCP tool, CLI command or stage).
 
 Plan and architecture: `docs/PROJE_PLANI.md` (Turkish). Before changing a major decision, read the relevant section there and update it if needed.

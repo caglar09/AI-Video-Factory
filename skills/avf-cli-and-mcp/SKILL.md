@@ -1,6 +1,6 @@
 ---
 name: avf-cli-and-mcp
-description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 53 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
+description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 54 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
 ---
 
 # CLI and MCP reference
@@ -60,6 +60,10 @@ pnpm ys project link|unlink <project> [--work id]... [--item id]... [--character
 pnpm ys project delete <project> --mode keep|with-works   # mode required: ask the user; without it nothing is deleted
 ```
 
+## Dialogue proposals
+
+`pnpm ys dialogue write --file request.json > dialogue.json` composes; `pnpm ys dialogue revise --file request.json > dialogue.json` revises. The JSON request has `request`, `noteLang`, `targetSec`, `lang`, `speakers` (id, name, optional role and voice), and for revise `lines` (stable id, speaker, text) and optional `selectedIds`. `--note`, `--lang`, `--sec` and `--series` override file values. `seriesId` supplies cast, language, setting and pace. MCP `dialogue_assist` accepts the same request plus `mode: compose|revise` and returns proposals, duration and LLM cost. This calls a model; show the proposal to the user before using it. The CLI output can be passed to `episode new --dialogue` after voices are chosen. No episode or series is changed.
+
 ## Series (saved setups for dialogue videos; free)
 ```sh
 pnpm ys series [list]; series show <series>; series delete <series>                 # <series> = id or name; delete removes only the setup record
@@ -106,6 +110,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 | Area | Tools |
 |---|---|
 | Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`, `fontChoice`, `dialogue` = ready lines and optional on-screen elements for 1–4 speakers; `seriesId` = a saved series), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview, optional `seen` = that gate's value in `episode_show` `gateDigests`), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_redraw_cast` (`castId`, `note`), `episode_add_cast` (`kind` person/place/thing/character), `episode_set_voice` (`providerId`, `voiceId`; empty `providerId` is the automatic order in Settings; changes in place; `copy: true` creates a copy; `speaker` for dialogue videos), `episode_versions` (list saved versions, ready voices and renders), `episode_restore_version`, `episode_pin_version`, `episode_unpin_version`, `episode_use_voice` (switch to a ready voice without TTS), `episode_discard_change` (back to the last working draft when a change has not reached it; `episode_show` marks it with `keptDraft`), `episode_edit_narration` (dialogue videos: `lineId`, with `narration` as the line's text, plus `speaker`/`note`), `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world, `fontChoice`; `world` applies to drawn videos only, the returned `options` show what is now set, with the font names), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Dialogue | `dialogue_assist` (paid LLM proposal; compose or revise without saving) |
 | Series | `series_list`, `series_show` (by id or name, with its episodes), `series_save` (create, or change with `id` + the `version` you read), `series_delete` (setup record only); `episode_create` takes `seriesId` with `dialogue` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |

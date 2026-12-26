@@ -714,6 +714,10 @@ nesneler referanslı SVG çizimlerimiz sahnede levha, ilk teslim uçtan uca dike
   kendi çiziminde, derinliğini kamera hareketi verir. Yazanın ön kolları dizüstü levhasının hemen önündeki ikinci
   levhada çizilir (2D'deki `keysOver` gibi). Aynı bölümün 14 çekimi yeni kodla çizildi, hepsi tek üslupta.
 
+### Diyalog yardımcısı
+
+`dialogue-writer` kullanıcı isteğinden diyalog veya mevcut satırlara düzeltme önerir; servis bölüme ya da seriye yazmaz. Seçilmeyen satırlar kodla korunur, süre `dialogueSeconds` ile hesaplanır, LLM gideri ayrı kaydedilir. API, CLI ve MCP aynı servisi kullanır; kabul işlemi kullanıcıya aittir.
+
 ### 16.5 Diyaloglu video (adım 1: replikler ve sesler, 25 Ara 2026)
 
 İçerik hazır gelir (karar D-0001): 1–4 konuşanın replikleri sırayla verilir, fabrika yalnız videoyu üretir. Hiçbir ajan
