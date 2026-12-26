@@ -13,6 +13,7 @@ import { Secenek } from "../../ui/kit/choice-group";
 import { SecimKutusu } from "../../ui/kit/select-box";
 import { SesDinle, SesSecici } from "../../ui/kit/voice-pick";
 import { useI18n } from "../locale-provider";
+import { DiyalogYardimcisi } from "./dialogue-assist";
 import { OgeAlanlari } from "./element-fields";
 import { VIDEO_LANGS } from "./video-values";
 import { YaziAlani } from "./video-fields";
@@ -154,6 +155,8 @@ export function DiyalogAlanlari({ value, onChange, choices, services }: {
         hint={`${t("dialogue-new.textHint", { names: cast.map((s) => s.name).join(", ") || "…" })} ${t("dialogue-new.verbatim")}`}
         onChange={(text) => set({ text })}
       />
+
+      <DiyalogYardimcisi value={value} onChange={onChange} choices={choices} />
 
       {unknown.length > 0 && (
         <div data-part="bilinmeyen-adlar" className="flex flex-col gap-2 rounded-2xl border border-kit-accent p-3">

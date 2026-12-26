@@ -21,6 +21,7 @@ import { useI18n } from "../../locale-provider";
 import { AFTER_SCRIPT, approved as isApproved, modeOf, type Act } from "../../episodes/[id]/parts";
 import { VoiceAuditCard } from "../../episodes/[id]/voice-audit-card";
 import { EkranOgeleri, useElementDrafts } from "./dialogue-elements";
+import { DiyalogDuzelttir } from "./dialogue-revise";
 import { ReplikKonusani, ReplikNotu } from "./line-extras";
 import { OkunusSatiri, useReadings } from "./reads-as";
 import { DayanakKarti, sourceBadge, useResearch } from "./sources-card";
@@ -227,6 +228,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const lineIds = scenes.flatMap((scene) => (scene.lines ?? []).map((line) => line.id));
   const lineNumber = (id: string) => lineIds.indexOf(id) + 1;
   const total = scenes.reduce((n, scene) => n + sceneSeconds(state, scene), 0);
+  const stats = scenes.length === 1 ? t("video-stops.script.statsOne", { sec: total }) : t("video-stops.script.stats", { n: scenes.length, sec: total });
   const knownVoice = VOICES.some((voice) => voice.id === state.input.voiceId);
   const sample = Object.values(state.voice ?? {})[0];
   const heading = !state.script || unwritten ? "video-stops.script.emptyTitle" : locked ? "video-stops.script.lockedTitle" : "video-stops.script.title";
@@ -240,6 +242,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
             <h2 className="text-[20px]/[29px] font-semibold">{t(heading)}</h2>
             <p className="text-kit-soft">{t(sub)}</p>
           </div>
+          {speakers && state.script && !locked && !unwritten && <DiyalogDuzelttir data={data} busy={busy} act={act} lineEdits={lineEdits} elements={elements} />}
           {scenes.length > 0 && (
             <ol className="flex flex-col gap-2.5">
               {scenes.map((scene, index) => {
@@ -341,7 +344,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
             ? (
               <Kart part="onay-karti">
                 <h2 className="text-[16px]/[23px] font-semibold">{t("video-stops.script.lockedCard")}</h2>
-                <p className="text-kit-soft">{t("video-stops.script.stats", { n: scenes.length, sec: total })}</p>
+                <p className="text-kit-soft">{stats}</p>
                 <Dugme look="primary" size={48} full href={videoStopHref(state.id, "cast")}>{t("video-stops.script.toCast")}</Dugme>
                 {canReopen && <Dugme size={44} full busy={busy} onClick={() => void act({ type: "revoke-script" })}>{t("video-stops.script.reopen")}</Dugme>}
               </Kart>
@@ -354,7 +357,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 cost={afterScriptCost(data)}
                 note={t("video-stops.script.approveNote")}
               >
-                {t("video-stops.script.stats", { n: scenes.length, sec: total })}
+                {stats}
               </OnayKarti>
             ))}
           {state.script && !locked && !speakers && (
