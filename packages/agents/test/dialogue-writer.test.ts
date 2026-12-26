@@ -16,8 +16,8 @@ describe("diyalog yazarı", () => {
   });
 
   it("çıktı sınırlarını uygular", () => {
-    expect(DialogueWriterOut.safeParse({ lines: [{ speaker: "sp1", text: "Merhaba" }] }).success).toBe(true);
-    expect(DialogueWriterOut.safeParse({ lines: [{ speaker: "sp1", text: "x".repeat(1001) }] }).success).toBe(false);
-    expect(DialogueWriterOut.safeParse({ lines: [], elements: [{ kind: "unknown", text: "x" }] }).success).toBe(false);
+    expect(DialogueWriterOut.safeParse({ lang: "tr", lines: [{ speaker: "sp1", text: "Merhaba" }] }).success).toBe(true);
+    expect(DialogueWriterOut.safeParse({ lang: "tr", lines: [{ speaker: "sp1", text: "x".repeat(1001) }] }).success).toBe(false);
+    expect(DialogueWriterOut.safeParse({ lang: "tr", lines: [], elements: [{ kind: "unknown", text: "x" }] }).success).toBe(false);
   });
 });

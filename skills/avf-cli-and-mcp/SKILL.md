@@ -62,7 +62,7 @@ pnpm ys project delete <project> --mode keep|with-works   # mode required: ask t
 
 ## Dialogue proposals
 
-`pnpm ys dialogue write --file request.json > dialogue.json` composes; `pnpm ys dialogue revise --file request.json > dialogue.json` revises. The JSON request has `request`, `noteLang`, `targetSec`, `lang`, `speakers` (id, name, optional role and voice), and for revise `lines` (stable id, speaker, text) and optional `selectedIds`. `--note`, `--lang`, `--sec` and `--series` override file values. `seriesId` supplies cast, language, setting and pace. MCP `dialogue_assist` accepts the same request plus `mode: compose|revise` and returns proposals, duration and LLM cost. This calls a model; show the proposal to the user before using it. The CLI output can be passed to `episode new --dialogue` after voices are chosen. No episode or series is changed.
+`pnpm ys dialogue write --file request.json > dialogue.json` composes; `pnpm ys dialogue revise --file request.json > dialogue.json` revises. The JSON request has `request`, `noteLang`, `targetSec`, `lang`, `speakers` (id, name, optional role and voice), and for revise `lines` (stable id, speaker, text) and optional `selectedIds`. `--note`, `--lang`, `--sec` and `--series` override file values. `seriesId` supplies cast, language, setting and pace. MCP `dialogue_assist` accepts the same request plus `mode: compose|revise` and returns proposals, duration and LLM cost. This calls a model; show the proposal to the user before using it. The CLI writes proposal details, reasons and cost to stderr, and dialogue JSON to stdout for `episode new --dialogue` after voices are chosen. No episode or series is changed.
 
 ## Series (saved setups for dialogue videos; free)
 ```sh

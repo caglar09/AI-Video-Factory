@@ -40,6 +40,7 @@ export async function assistDialogue(raw: unknown, deps: DialogueAssistDeps): Pr
     throw error;
   }
   for (const spent of agentSpendOf(result)) await deps.ledger.record({ at: new Date().toISOString(), stage: "dialogue-assist", refId: "dialogue-writer", providerId: `claude:${spent.model}`, capability: "llm", estimateMicros: usd(spent.costUsd), cacheHit: false, requestHash, durationMs: result.durationMs });
+  if (result.data.lang !== lang) return invalid();
   const selected = input.selectedIds && new Set(input.selectedIds);
   const proposals = result.data.lines;
   const suggestions: DialogueSuggestion[] = [];

@@ -267,6 +267,14 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("reports a missing dialogue service", async () => {
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const result = await conn.client.callTool({ name: "dialogue_assist", arguments: { mode: "compose", request: "hi", lang: "en", noteLang: "tr", targetSec: 30, speakers: [{ id: "sp1", name: "Ada" }] } });
+      expect(result.isError).toBe(true);
+    } finally { await conn.close(); }
+  });
+
   it("returns a dialogue proposal without applying it", async () => {
     const dialogueAssist = vi.fn(async () => ({ mode: "compose" as const, dialogue: { speakers: [], lines: [], scenes: [] }, suggestions: [], seconds: 5, costUsd: 0.01 }));
     const conn = await connectTestClient(createDeps("en", { dialogueAssist }));
@@ -929,6 +937,7 @@ describe("apps/mcp server and jobs", () => {
     expect(depsJsonl.locale).toBe("tr");
     expect(depsJsonl.maxBudgetUsd).toBeUndefined();
     expect((await depsJsonl.ledgerSnapshot()).entries).toEqual([]);
+    await expect(depsJsonl.dialogueAssist!({})).rejects.toThrow();
     expect((await depsJsonl.estimateContext()).latency).toEqual({});
     expect(depsJsonl.workDirOf("abc")).toBe(join(rootDir, ".data", "episodes", "abc"));
 
