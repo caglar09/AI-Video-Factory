@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, voiceForLang, type VoicePick } from "@ys/core/dialogue";
+import { DIALOGUE_LIMITS, voiceForLang, type DialogueElement, type VoicePick } from "@ys/core/dialogue";
 import { activeMembers, type SeriesRecord } from "@ys/core/series";
 import type { EpisodeInput } from "@ys/pipeline/light";
 import type { CastCharacter } from "../app/series/types";
@@ -22,6 +22,8 @@ export interface ElementDraft {
   /** Repliğin anahtarı (`DraftLine.key`) ya da boş. */
   line: string;
   note: string;
+  /** Yalnız repliği olmayan kayıtlı öğede sahne; formda seçilmez, kayıtta korunur. */
+  scene?: string;
 }
 
 export interface CastDraft {
@@ -180,6 +182,29 @@ export function dialogueProblem(draft: DialogueDraft, choices: DialogueChoices):
   return draft.elements.some((e) => !e.text.trim()) ? need("element") : undefined;
 }
 
+/** Liste maddeleri: yalnız liste (ya da biçimi ajana bırakılan) öğede, satır satır. */
+const itemsOf = (e: ElementDraft): string[] => (e.kind === "list" || e.kind === "" ? e.items.split("\n").map((i) => i.trim()).filter(Boolean) : []);
+
+/** Kayıtlı öğe, düzeltme formunun satırı olarak (konuşan ve replik kimlikleriyle). */
+export const elementDraftOf = (e: DialogueElement): ElementDraft => ({
+  text: e.text, kind: e.kind ?? "", items: (e.items ?? []).join("\n"),
+  speaker: e.speaker ?? "", line: e.line ?? "", note: e.note ?? "",
+  ...(e.scene && !e.line ? { scene: e.scene } : {}),
+});
+
+/** `set-elements` isteğindeki öğe: boş alanlar yazılmaz; repliği seçiliyse sahnesi repliğindir. */
+export function elementRequest(e: ElementDraft) {
+  const items = itemsOf(e);
+  return {
+    text: e.text,
+    ...(e.kind ? { kind: e.kind } : {}),
+    ...(items.length ? { items } : {}),
+    ...(e.speaker ? { speaker: e.speaker } : {}),
+    ...(e.line ? { line: e.line } : e.scene ? { scene: e.scene } : {}),
+    ...(e.note.trim() ? { note: e.note.trim() } : {}),
+  };
+}
+
 /** `POST /api/episodes` gövdesinin diyalog kısmı. */
 export function dialogueRequest(draft: DialogueDraft, choices: DialogueChoices) {
   const { record, lang, aspect, speakers, lines } = dialogueView(draft, choices);
@@ -187,7 +212,7 @@ export function dialogueRequest(draft: DialogueDraft, choices: DialogueChoices) 
   const name = new Map(speakers.map((s) => [s.key, s.name]));
   const lineNumber = new Map(lines.map((l, i) => [l.key, i + 1]));
   const elements = draft.elements.map((e) => {
-    const items = e.kind === "list" ? e.items.split("\n").map((i) => i.trim()).filter(Boolean) : [];
+    const items = itemsOf(e);
     const speaker = cast.find((s) => s.key === e.speaker);
     return {
       text: e.text,

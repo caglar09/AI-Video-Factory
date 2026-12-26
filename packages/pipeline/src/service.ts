@@ -61,6 +61,7 @@ import {
   setVoice,
   setSpeakerVoice,
   editLine,
+  setElements,
   voiceCopy,
   copyStills,
   setWorld,
@@ -1214,6 +1215,8 @@ export type EpisodeAction =
   | { type: "set-voice"; providerId?: unknown; voiceId?: unknown; speaker?: unknown }
   /** Diyalogda bir repliğin metni, açıklaması ya da konuşanı. */
   | { type: "edit-line"; sceneId: unknown; lineId: unknown; text?: unknown; note?: unknown; speaker?: unknown; seen?: unknown; before?: unknown }
+  /** Diyaloğun ekran öğeleri (onaydan önce, liste bütün olarak yazılır). */
+  | { type: "set-elements"; elements: unknown; before?: unknown }
   | { type: "discard-change" }
   | { type: "use-voice"; version?: unknown }
   | { type: "restore-version"; version?: unknown }
@@ -1343,6 +1346,9 @@ export async function dispatchEpisodeAction(
       });
       return { ok: true, ...(seen ? { seen } : {}) };
     }
+    case "set-elements":
+      await episodes.update(id, (s) => setElements(s, action.elements, action.before));
+      break;
     case "undo-narration-edit":
       await undoNarrationEdit({ id, store: deps.store, repo: episodes, editId: action.editId, fingerprint: action.fingerprint });
       break;

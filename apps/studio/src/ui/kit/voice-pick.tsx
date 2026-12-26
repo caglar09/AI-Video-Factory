@@ -75,9 +75,9 @@ async function ask<T>(body: unknown, fallback: string): Promise<T> {
 }
 
 /** "Dinle": tutar düğmeye basılmadan önce yazar; ücretli çağrı yalnız o tutarla yapılır. */
-export function SesDinle({ voice, lang, label }: { voice: VoiceValue | undefined; lang: string; label: string }) {
+export function SesDinle({ voice, lang, label, text }: { voice: VoiceValue | undefined; lang: string; label: string; /** Verilmezse dilde hazır bir tanışma cümlesi okunur. */ text?: string }) {
   const { t, locale, fmt } = useI18n();
-  const key = voice?.providerId ? JSON.stringify({ providerId: voice.providerId, voiceId: voice.voiceId ?? "", lang }) : "";
+  const key = voice?.providerId ? JSON.stringify({ providerId: voice.providerId, voiceId: voice.voiceId ?? "", lang, ...(text ? { text } : {}) }) : "";
   const [quoted, setQuoted] = useState<{ key: string; quote?: Quote; error?: string }>();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");

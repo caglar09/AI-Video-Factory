@@ -4,7 +4,7 @@ import type { EpisodeInput } from "@ys/pipeline/light";
 import { describe, expect, it } from "vitest";
 import type { CastCharacter } from "../../src/app/series/types.ts";
 import { videoBody, videoDefaults, videoProblem, videoValuesOf } from "../../src/app/studio/video-values.ts";
-import { dialogueDraftOf, dialogueProblem, dialogueQuoteBody, dialogueRequest, dialogueView, EMPTY_DIALOGUE, EMPTY_ELEMENT, withSeries, type DialogueChoices, type DialogueDraft } from "../../src/lib/dialogue-draft.ts";
+import { dialogueDraftOf, dialogueProblem, dialogueQuoteBody, dialogueRequest, dialogueView, EMPTY_DIALOGUE, EMPTY_ELEMENT, withSeries, type DialogueChoices, type DialogueDraft, elementDraftOf, elementRequest } from "../../src/lib/dialogue-draft.ts";
 import { nameAndWords, PART_OF_LINE, resolveDialogue, unknownNames } from "../../src/lib/dialogue-text.ts";
 import { translator } from "../../src/lib/i18n.ts";
 import { serviceName, voiceName } from "../../src/lib/voice-label.ts";
@@ -92,6 +92,8 @@ describe("yeni bölüm taslağı", () => {
       elements: [
         { text: "Başlık", kind: "list", items: "bir\n\n iki ", speaker: "1", line: "Bora: Selam.#1", note: " n " },
         { text: "Sade", kind: "", items: "x", speaker: "9", line: "yok", note: "" },
+        // Liste olmayan belirli biçimde maddeler gitmez.
+        { text: "Kart", kind: "card", items: "y", speaker: "", line: "", note: "" },
       ],
     });
     expect(dialogueRequest(value, choices)).toEqual({
@@ -99,7 +101,7 @@ describe("yeni bölüm taslağı", () => {
       dialogue: {
         speakers: [{ name: "Ada", character: "a", voice: voice("a") }, { name: "Bora", character: "b", voice: voice("b") }],
         lines: [{ speaker: "Ada", text: "Merhaba.", note: "selamlaşma" }, { speaker: "Bora", text: "Selam." }],
-        elements: [{ text: "Başlık", kind: "list", items: ["bir", "iki"], speaker: "Bora", line: "l2", note: "n" }, { text: "Sade" }],
+        elements: [{ text: "Başlık", kind: "list", items: ["bir", "iki"], speaker: "Bora", line: "l2", note: "n" }, { text: "Sade", items: ["x"] }, { text: "Kart", kind: "card" }],
       },
     });
     expect(dialogueRequest(draft({ title: " Ad " }), choices).topic).toBe("Ad");
@@ -120,6 +122,15 @@ describe("yeni bölüm taslağı", () => {
       .toEqual({ type: "dialogue", lang: "tr", parts: [{ providerId: "tts:x", voiceId: "a", text: "Merhaba." }] });
     expect(JSON.parse(dialogueQuoteBody(draft({ voices: { "0": { providerId: "tts:y" } }, text: "Ada: a" }), choices)!).parts).toEqual([{ providerId: "tts:y", voiceId: "", text: "a" }]);
     expect(dialogueQuoteBody(draft({ text: "" }), choices)).toBeUndefined();
+  });
+
+  it("kayıtlı öğe düzeltme satırına ve geri isteğe kimliklerini korur", () => {
+    const full = { id: "e1", text: "T", kind: "list" as const, items: ["a", "b"], speaker: "sp1", line: "l2", scene: "s1", note: "n" };
+    expect(elementDraftOf(full)).toEqual({ text: "T", kind: "list", items: "a\nb", speaker: "sp1", line: "l2", note: "n" });
+    expect(elementRequest(elementDraftOf(full))).toEqual({ text: "T", kind: "list", items: ["a", "b"], speaker: "sp1", line: "l2", note: "n" });
+    // Repliği olmayan öğenin sahnesi korunur.
+    expect(elementRequest(elementDraftOf({ id: "e2", text: "S", scene: "s2" }))).toEqual({ text: "S", scene: "s2" });
+    expect(elementRequest(elementDraftOf({ id: "e3", text: "S" }))).toEqual({ text: "S" });
   });
 
   it("video panelinin gövdesi ve eksiği diyalog kaynağında taslaktan gelir", () => {

@@ -7,6 +7,7 @@ import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
 import { useI18n } from "../../locale-provider";
+import { KonusanSesleri } from "./speaker-voices";
 import { offersVoice, VoiceChange } from "./voice-change";
 
 type VoiceRef = { providerId?: string; voiceId?: string; speakers?: { speaker: string; providerId: string; voiceId?: string }[] };
@@ -84,6 +85,7 @@ export function VersionPanel({ data, busy, act, projectId, onWatch, onWatchVersi
             {voice.current ? <span>{t("video-stops.history.voiceCurrent")}</span> : <Dugme size={40} disabled={busy || working || Boolean(voice.stale)} onClick={() => void change("use-voice", voice.version)}>{t("video-stops.history.useVoice")}</Dugme>}
           </li>)}</ul>}
           <p className="text-kit-small text-kit-soft">{t("video-stops.history.voiceFree")}</p>
+          {data.state.input.dialogue && <KonusanSesleri data={data} busy={busy || working} act={act} projectId={projectId} />}
           {offersVoice(data.state) && <VoiceChange data={data} busy={busy || working} act={act} projectId={projectId} defaultOpen={data.state.lastError?.stage === "voice"} />}
         </div>}
     </div>

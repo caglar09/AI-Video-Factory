@@ -4,7 +4,7 @@ import { DIALOGUE_LIMITS } from "@ys/core/dialogue";
 import type { SeriesRecord } from "@ys/core/series";
 import type { VoiceService } from "@ys/pipeline/light";
 import Link from "next/link";
-import { dialogueView, EMPTY_ELEMENT, withSeries, type DialogueChoices, type DialogueDraft, type ElementDraft, type ElementKind, type Speaker } from "../../lib/dialogue-draft";
+import { dialogueView, EMPTY_ELEMENT, withSeries, type DialogueChoices, type DialogueDraft, type ElementDraft, type Speaker } from "../../lib/dialogue-draft";
 import { foldName, PART_OF_LINE } from "../../lib/dialogue-text";
 import { newSeriesHref, seriesHref } from "../../lib/routes";
 import { voiceName } from "../../lib/voice-label";
@@ -13,6 +13,7 @@ import { Secenek } from "../../ui/kit/choice-group";
 import { SecimKutusu } from "../../ui/kit/select-box";
 import { SesDinle, SesSecici } from "../../ui/kit/voice-pick";
 import { useI18n } from "../locale-provider";
+import { OgeAlanlari } from "./element-fields";
 import { VIDEO_LANGS } from "./video-values";
 import { YaziAlani } from "./video-fields";
 
@@ -23,7 +24,6 @@ import { YaziAlani } from "./video-fields";
  */
 
 const ASPECTS = ["9:16", "16:9", "1:1"] as const;
-const KINDS: readonly ElementKind[] = ["", "card", "strip", "list", "label"];
 const LINK = "kit-focus rounded text-kit-small text-kit-accent hover:underline";
 
 export function DiyalogAlanlari({ value, onChange, choices, services }: {
@@ -216,24 +216,7 @@ export function DiyalogAlanlari({ value, onChange, choices, services }: {
           <p className="text-kit-tiny text-kit-soft">{t("dialogue-new.elementsHint")}</p>
         </div>
         {value.elements.map((element, i) => (
-          <fieldset key={i} className="m-0 flex min-w-0 flex-col gap-2 rounded-2xl border border-kit-line p-3">
-            <legend className="sr-only">{t("dialogue-new.element", { n: i + 1 })}</legend>
-            <YaziAlani label={t("dialogue-new.elementText")} rows={2} maxLength={DIALOGUE_LIMITS.elementTextMax} value={element.text} onChange={(text) => setElement(i, { text })} />
-            <SecimKutusu label={t("dialogue-new.elementKind")} value={element.kind} onChange={(kind) => setElement(i, { kind: kind as ElementKind })}>
-              {KINDS.map((kind) => <option key={kind} value={kind}>{t(`dialogue-new.kind.${kind || "auto"}`)}</option>)}
-            </SecimKutusu>
-            {element.kind === "list" && <YaziAlani label={t("dialogue-new.elementItems")} rows={3} value={element.items} onChange={(items) => setElement(i, { items })} />}
-            <SecimKutusu label={t("dialogue-new.elementSpeaker")} value={element.speaker} onChange={(speaker) => setElement(i, { speaker })}>
-              <option value="">{t("dialogue-new.elementNobody")}</option>
-              {cast.map((s) => <option key={s.key} value={s.key}>{s.name}</option>)}
-            </SecimKutusu>
-            <SecimKutusu label={t("dialogue-new.elementLine")} value={lines.some((l) => l.key === element.line) ? element.line : ""} onChange={(line) => setElement(i, { line })}>
-              <option value="">{t("dialogue-new.elementAnyTime")}</option>
-              {lines.map((line, n) => <option key={line.key} value={line.key}>{t("dialogue-new.elementLineN", { n: n + 1, text: line.text.slice(0, 40) })}</option>)}
-            </SecimKutusu>
-            <YaziAlani label={t("dialogue-new.elementNote")} maxLength={DIALOGUE_LIMITS.noteMax} value={element.note} onChange={(note) => setElement(i, { note })} />
-            <Dugme look="ghost" size={36} label={t("dialogue-new.removeElement", { n: i + 1 })} onClick={() => set({ elements: value.elements.filter((_, j) => j !== i) })}>{t("dialogue-new.remove")}</Dugme>
-          </fieldset>
+          <OgeAlanlari key={i} n={i + 1} element={element} speakers={cast} lines={lines} onChange={(patch) => setElement(i, patch)} onRemove={() => set({ elements: value.elements.filter((_, j) => j !== i) })} />
         ))}
         {value.elements.length < DIALOGUE_LIMITS.elements && <Dugme full onClick={() => set({ elements: [...value.elements, { ...EMPTY_ELEMENT }] })}>{t("dialogue-new.addElement")}</Dugme>}
       </div>

@@ -445,6 +445,8 @@ export const PIPELINE_MESSAGES = {
   },
   "err.dialogue.speakerVoice": { tr: "Diyaloglu videoda ses konuşan başına seçilir: konuşanı ve sesi verin.", en: "In a dialogue video the voice is chosen per speaker: give the speaker and the voice." },
   "err.dialogue.lineChanged": { tr: "Bu replik bu arada değişti; yeni metni okuyup yeniden deneyin.", en: "This line has changed in the meantime; read the new text and try again." },
+  "err.dialogue.notDialogue": { tr: "Bu bölüm diyaloglu değil.", en: "This episode has no dialogue." },
+  "err.dialogue.elementsChanged": { tr: "Ekran öğeleri bu arada değişti; güncel halini görüp yeniden deneyin.", en: "The on-screen elements changed in the meantime; check them and try again." },
   "err.dialogue.noLine": { tr: "Bölümde böyle bir replik yok: {id}", en: "The episode has no such line: {id}" },
   "err.dialogue.noSpeaker": { tr: "Bölümde böyle bir konuşan yok: {id}", en: "The episode has no such speaker: {id}" },
   "err.dialogue.voiceFailed": { tr: "{speaker}: {provider} ile seslendirme yapılamadı: {error}", en: "{speaker}: the voice-over with {provider} failed: {error}" },
