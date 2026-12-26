@@ -234,7 +234,8 @@ Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. 
 
 - **Verdiğiniz:** konuşanlar (bankadaki bir karakter ya da görünmeyen anlatıcı), sırayla replikleri ve isterseniz sahneler ile replik başına size özel bir not (ne demek istediği; seslendirilmez, gösterilmez).
 - **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
-- **Videoda:** yalnız konuşanın ağzı oynar, ötekiler ona döner, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur.
+- **Videoda:** yalnız konuşanın ağzı oynar, ötekiler dinler ve konuşana bakar, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur. 9:16 ve 16:9'da kadraj repliklere göre kurulur (herkes, yakın, bölünmüş ekran, kart ve konuşan, tam ekran metin).
+- **Ekran metinleri (isteğe bağlı `elements`):** kendi kelimelerinizle kart, şerit, liste ve etiket. Yönetmen yalnız türü (boş bıraktıysanız), çekimi ve anı seçer; her öğe bir kez, okunacak kadar görünür ve yüzün ya da altyazının üstüne binmez.
 - **Giriş:** CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da açma formu henüz yok; Senaryo durağı replikleri gösterir ve düzenletir.
 
 ```sh
