@@ -2841,8 +2841,10 @@ export class EpisodePipeline {
       const found = visible(first.issues).length;
       this.log(msg("log.lint.summary", { shots: first.shots, issues: found, fixed: first.issues.length - found, scenes: scenes.length }));
       // Ekran öğesinin metni yapımcınındır: okunmayacak kadar küçülürse yalnız bildirilir.
-      const small = smallElements(buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes")));
-      if (small.length) this.log(msg("log.lint.smallElements", { ids: small.join(", ") }));
+      if (state.input.dialogue?.elements?.length) {
+        const small = smallElements(buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes")));
+        if (small.length) this.log(msg("log.lint.smallElements", { ids: small.join(", ") }));
+      }
       let issues = first.issues;
       if (scenes.length) {
         await this.replanScenes(state, scenes, topLessons(await loadLessons(this.deps.store), "director"), (shots) =>

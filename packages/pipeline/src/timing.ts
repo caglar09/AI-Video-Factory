@@ -6,7 +6,7 @@ import { lineStyleOf } from "./state.ts";
 import { spokenTexts } from "./text-timing.ts";
 import { speakerAssets, speakerOf } from "./dialogue.ts";
 import { elementScenes, scheduleElements } from "./dialogue-elements.ts";
-import { cutsOf } from "@ys/video/cut";
+import { cutsOf } from "@ys/video/transitions";
 
 /** Sahneler arasında bırakılan nefes payı. */
 export const SCENE_GAP_MS = 400;
