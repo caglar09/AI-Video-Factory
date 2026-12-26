@@ -132,6 +132,32 @@ describe("diyalog çekim yerleşimleri", () => {
     expect(still[0]!.vector.dialogueLayout).toBe("wide");
   });
 
+  it("repliksiz sahnede tek çekim kalır; geçersiz ya da kişi olmayan işaret hedefi kişi sayılmaz", () => {
+    const vector = VectorShot.parse({ layers: [
+      { asset: "c1", x: 1, anims: [{ type: "point", target: 9 }, { type: "point", target: 1 }, { type: "point" }] },
+      { asset: "p-desk", x: 2 },
+    ] });
+    const out = layoutShots([{ startWord: 0, characterIds: ["c1"], vector }], people, lines.slice(0, 1), [], true);
+    expect(out[0]!.characterIds).toEqual(["c1"]);
+    expect(layoutShots([shot(0, ["c1"]), shot(3, ["c1"])], people, [], [], true).map((s) => s.startWord)).toEqual([0]);
+  });
+
+  it("sahnedeki çekimlerin zamanı öğe için kelimeden bulunur; başka sahnenin öğesi ve çekimsiz sahne atlanır", () => {
+    const voice = (n: number) => ({ key: "v.wav", durationMs: n * 1000, words: Array.from({ length: n }, (_, i) => ({ text: "a", startMs: i * 1000, endMs: i * 1000 + 800 })) });
+    const text = Array(8).fill("a").join(" ");
+    const state = {
+      input: { width: 1080, height: 1920, dialogue: { speakers: [{ id: "sp1", name: "A", characterId: "bank1", voice: { providerId: "local:say" } }], scenes: [], elements: [{ id: "e1", text: "x", scene: "s1" }] } },
+      cast: { characters: [{ id: "c1", reuse: "bank1" }] },
+      script: { scenes: ["s1", "s2", "s3"].map((id, i) => ({ id, narration: text, lines: [{ id: `l${i + 1}`, speaker: "sp1", text }] })) },
+      voice: { s1: voice(8), s2: voice(8), s3: voice(8) },
+      shotPlan: { scenes: [{ sceneId: "s1", shots: [shot(0, ["c1"]), shot(4, ["c1"])] }, { sceneId: "s2", shots: [shot(0, ["c1"])] }, { sceneId: "s3", shots: [] }] },
+    } as unknown as EpisodeState;
+    layoutDialoguePlan(state);
+    const planned = state.shotPlan!.scenes.map((s) => s.shots.map((x) => (x as unknown as ReturnType<typeof shot>).vector));
+    expect(planned.flat().flatMap((v) => (v.elements ?? []).map((e) => e.id))).toEqual(["e1"]);
+    expect(planned[2]).toEqual([]);
+  });
+
   it("bozuk kelime başlangıçlarını zamanlama koduyla aynı sıraya getirir", () => {
     const bad = [shot(9, ["c1"]), shot(0, ["c1"]), shot(0, ["c1"]), shot(99, ["c1"]), shot(99, ["c1"])];
     const l = [{ id: "l1", from: 0, to: 3, asset: "c1" }];

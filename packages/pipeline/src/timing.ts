@@ -144,7 +144,7 @@ export function toSrt(words: WordTiming[]): string {
 function dialogueElements(state: EpisodeState, offsets: Record<string, number>, totalMs: number, toFrame: (ms: number) => number): TimelineElement[] {
   const content = state.input.dialogue?.elements;
   if (!content?.length) return [];
-  const shots = (state.shots ?? []).map((s) => ({ scene: s.sceneId, startMs: s.startMs, endMs: s.endMs, choices: s.vector?.elements ?? [] }));
+  const shots = state.shots!.map((s) => ({ scene: s.sceneId, startMs: s.startMs, endMs: s.endMs, choices: s.vector?.elements ?? [] }));
   return scheduleElements(content, elementScenes(state, offsets), shots, totalMs).map(({ speaker, scene: _scene, word: _word, startMs, endMs, ...element }) => {
     const fromFrame = toFrame(startMs);
     const owner = speaker ? speakerOf(state, speaker)?.name : undefined;

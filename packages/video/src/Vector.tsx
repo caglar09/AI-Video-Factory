@@ -3983,32 +3983,46 @@ const bubbleBounds = (model: ShotModel, width: number, height: number): BubbleBo
   return { left, right, top, bottom };
 };
 
-const sided = new WeakMap<ShotModel, Map<number, BubbleSide>>();
+/** Balonun yanı ve boyu çekim boyunca birdir. */
+type SidedBubble = { side: BubbleSide; size: NonNullable<ReturnType<typeof bubbleSizeFor>> };
+const sided = new WeakMap<ShotModel, Map<number, SidedBubble>>();
 
-/** Küçük panelde de balon yazısı ekran pikselinde okunur kalır. */
-function bubbleSizeFor(model: ShotModel, say: NonNullable<VectorLayer["say"]>) {
+/**
+ * Küçük panelde de balon yazısı ekran pikselinde okunur kalır. Güvenli alana sığmayan ya da yüzlerin yanında yer
+ * bulamayan balon küçülür (shrink); panel büyütmesi olağan yazı boyunun altına inmez.
+ */
+function bubbleSizeFor(model: ShotModel, say: NonNullable<VectorLayer["say"]>, bounds: BubbleBounds, shrink = 1) {
   const size = bubbleSize(say);
-  const scale = model.dialogue?.textScale ?? 1;
-  if (!size || scale === 1) return size;
+  if (!size || !model.dialogue) return size;
+  const scale = Math.min(Math.max(1, model.dialogue.textScale * shrink), (bounds.right - bounds.left) / size.w, (bounds.bottom - bounds.top) / size.h);
   return { ...size, w: size.w * scale, h: size.h * scale, size: size.size * scale };
 }
 
-/**
- * Konuşan karakterlerin balonlarının yanı, çekim başına bir kez (balonun görünme penceresinin ortasındaki an): kişi
- * yürürken ya da kamera yaklaşırken balon bir yandan öbürüne atlamaz. Yan, konuşanın yüzünü, öteki yüzleri, yazıları ve
- * önceki balonları en az örtendir.
- */
-function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number, width: number, height: number): Map<number, BubbleSide> {
+/** Diyalogda balonun yazılarla ve yüzlerle çakışmayan, istenen yere en yakın yeri; yoksa balon çizilmez. */
+function freeSpot(model: ShotModel, motions: Map<number, Motion>, k: number, box: Box, bounds: BubbleBounds, texts: readonly Box[]): Box | undefined {
+  const occupied = [
+    ...texts,
+    ...model.placed.filter((pl) => model.safe[model.spec.layers[pl.index]!.asset]!.kind === "character").map((pl) => steadyFace(model, motions, k, pl, true)),
+  ];
+  const xs = [box.x, bounds.left, bounds.right - box.w, ...occupied.flatMap((b) => [b.x - box.w - 8, b.x + b.w + 8])];
+  const ys = [box.y, bounds.top, bounds.bottom - box.h, ...occupied.flatMap((b) => [b.y - box.h - 8, b.y + b.h + 8])];
+  const free = xs.flatMap((x) => ys.map((y) => ({ x, y, w: box.w, h: box.h }))).filter((b) =>
+    b.x >= bounds.left && b.x + b.w <= bounds.right && b.y >= bounds.top && b.y + b.h <= bounds.bottom && occupied.every((o) => overlap(b, o) === 0));
+  const away = (b: Box) => Math.hypot(b.x - box.x, b.y - box.y);
+  return free.length ? free.reduce((best, b) => (away(b) < away(best) ? b : best)) : undefined;
+}
+
+function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number, width: number, height: number): Map<number, SidedBubble> {
   const hit = sided.get(model);
   if (hit) return hit;
   const { spec, safe, placed } = model;
   const bounds = bubbleBounds(model, width, height);
-  const sides = new Map<number, BubbleSide>();
+  const sides = new Map<number, SidedBubble>();
   const taken: Box[] = [];
   const isPerson = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]!.kind === "character";
   for (const pl of placed.filter(isPerson)) {
     const layer = spec.layers[pl.index]!;
-    const size = layer.say && bubbleSizeFor(model, layer.say);
+    let size = layer.say && bubbleSizeFor(model, layer.say, bounds);
     const win = sayWindow(layer, dur);
     if (!size || !win) continue;
     const p = (win.start + win.end) / 2;
@@ -4027,8 +4041,15 @@ function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number,
     const face = steadyFace(model, motions, k, pl);
     const head = steadyFace(model, motions, k, pl, true);
     const props = keyPropsAt(model, motions, k);
-    const side = bubbleSide(face, size.w, size.h, { faces, texts: [...texts, ...taken], bodies, props }, bounds, head);
-    sides.set(pl.index, side);
+    const around = { faces, texts: [...texts, ...taken], bodies, props };
+    let side = bubbleSide(face, size.w, size.h, around, bounds, head);
+    // Bölünmüş panelde yüz karenin çoğunu kaplar: büyük yazılı balon sığmıyorsa boş yer bulunana kadar küçülür.
+    for (const shrink of model.dialogue ? [0.75, 0.5] : []) {
+      if (freeSpot(model, motions, k, bubbleAt(side, face, size.w, size.h, bounds, head), bounds, texts)) break;
+      size = bubbleSizeFor(model, layer.say!, bounds, shrink)!;
+      side = bubbleSide(face, size.w, size.h, around, bounds, head);
+    }
+    sides.set(pl.index, { side, size });
     taken.push(bubbleAt(side, face, size.w, size.h, bounds, head));
   }
   sided.set(model, sides);
@@ -4149,27 +4170,19 @@ function cutTail(tail: NonNullable<BubbleView["tail"]>, y: number): NonNullable<
 function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion>, k: number, t: number, dur: number, fps: number, width: number, height: number): BubbleView[] {
   const { spec, placed } = model;
   const bounds = bubbleBounds(model, width, height);
-  return [...bubbleSides(model, shotId, dur, fps, width, height)].flatMap(([index, side]) => {
+  return [...bubbleSides(model, shotId, dur, fps, width, height)].flatMap(([index, { side, size }]) => {
     const layer = spec.layers[index]!;
     const timing = bubbleTiming(sayWindow(layer, dur)!, t, dur);
     const speaker = placed.find((pl) => pl.index === index)!;
     const face = steadyFace(model, motions, k, speaker);
     const cx = face.x + face.w / 2;
     if (!timing || cx < 0 || cx > W || face.y + face.h < 0 || face.y > H) return [];
-    const size = bubbleSizeFor(model, layer.say!)!;
     let box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
     if (model.dialogue) {
-      const occupied = [
-        ...textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf),
-        ...placed.filter((pl) => model.safe[spec.layers[pl.index]!.asset]!.kind === "character").map((pl) => steadyFace(model, motions, k, pl, true)),
-      ];
-      const xs = [box.x, bounds.left, bounds.right - size.w, ...occupied.flatMap((b) => [b.x - size.w - 8, b.x + b.w + 8])];
-      const ys = [box.y, bounds.top, bounds.bottom - size.h, ...occupied.flatMap((b) => [b.y - size.h - 8, b.y + b.h + 8])];
-      const candidates = xs.flatMap((x) => ys.map((y) => ({ x, y, w: size.w, h: size.h }))).filter((b) =>
-        b.x >= bounds.left && b.x + b.w <= bounds.right && b.y >= bounds.top && b.y + b.h <= bounds.bottom && occupied.every((o) => overlap(b, o) === 0));
-      if (!candidates.length) return [];
-      box = candidates.reduce((best, candidate) =>
-        Math.hypot(candidate.x - box.x, candidate.y - box.y) < Math.hypot(best.x - box.x, best.y - box.y) ? candidate : best);
+      const texts = textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf);
+      const free = freeSpot(model, motions, k, box, bounds, texts);
+      if (!free) return [];
+      box = free;
     }
     let tail = bubbleTail(box, face);
     if (tail && model.dialogue) {

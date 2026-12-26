@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { elementScenes, scheduleElements, type ElementScene, type ElementShot } from "../src/dialogue-elements.ts";
 import type { EpisodeState } from "../src/state.ts";
 import { shortTimeline } from "../src/short.ts";
-import { buildTimeline } from "../src/timing.ts";
+import { buildTimeline, sceneOffsets } from "../src/timing.ts";
 
 /** Sahne başına 10 kelime, kelime 1 sn; iki replik (0–4, 5–9). */
 const scene = (id: string, from: number, first: number): ElementScene => ({
@@ -73,6 +73,12 @@ describe("ekran öğesinin zamanı", () => {
     expect(out[3]).toMatchObject({ speaker: "ada", items: ["a"] });
   });
 
+  it("repliklerin dışında kalan kelime son replikle gösterilir", () => {
+    const tail: ElementScene = { ...scenes[0]!, lines: [{ id: "l1", from: 0, to: 4 }] };
+    const [shown] = scheduleElements([element("e1", { scene: "s1" })], [tail], [shot("s1", 0, 10_000, [{ id: "e1", word: 8 }])], 10_000);
+    expect(shown!.word).toBe(8);
+  });
+
   it("sahne yoksa öğe de yoktur", () => {
     expect(scheduleElements([element("e1")], [], [], 0)).toEqual([]);
     expect(elementScenes({ input: {} as never, cast: undefined, script: undefined, voice: undefined }, {})).toEqual([]);
@@ -134,6 +140,30 @@ describe("zaman çizelgesindeki öğeler", () => {
     const short = shortTimeline(timeline, 3000, 4000);
     expect(short.elements).toEqual([{ ...shown, fromFrame: 0, durationInFrames: 30 }]);
     expect(shortTimeline(timeline, 25_000, 30_000).elements).toEqual([]);
+  });
+
+  it("yerleşimsiz görsele dokunulmaz; öğesi olmayan bölünmüş çekim bölünmüş kalır", () => {
+    const still = VectorShot.parse({ layers: [{ asset: "c1", x: 960 }] });
+    const shots = [still, vector("split", ["c1", "c2"]), vector("close", ["c1"], { elements: [{ id: "e1", word: 12 }] })];
+    const timeline = buildTimeline(state([{ id: "e1", text: "bir", scene: "s1" }], shots), (k) => k, assets);
+    expect(timeline.visuals.map((v) => v.vector!.dialogueLayout)).toEqual([undefined, "split", "card_speaker"]);
+  });
+
+  it("geçişten sonra neredeyse süresi kalmayan öğe yerinden oynamaz", () => {
+    const base = state([{ id: "e1", text: "bir", scene: "s2" }], []);
+    const voice = Object.fromEntries(["s1", "s2", "s3"].map((id) => [id, { key: `${id}.wav`, durationMs: id === "s2" ? 1250 : 8000, words: [{ text: "a", startMs: 0, endMs: 1000, speaker: "ada" }] }]));
+    const at = sceneOffsets(["s1", "s2", "s3"], voice as unknown as EpisodeState["voice"] & object);
+    const short = {
+      ...base,
+      input: { ...base.input, fps: 20 },
+      script: { scenes: ["s1", "s2", "s3"].map((id, i) => ({ id, narration: "a", lines: [{ id: `l${i + 1}`, speaker: "ada", text: "a" }] })) },
+      voice,
+      shots: ["s1", "s2", "s3"].map((id, i) => ({ id: `${id}-sh1`, sceneId: id, startMs: at[id]!, endMs: at[id]! + voice[id]!.durationMs, vector: vector("close", ["c1"], id === "s2" ? { elements: [{ id: "e1", word: 0 }] } : {}), camera: "static", description: "d" })),
+    } as unknown as EpisodeState;
+    const timeline = buildTimeline(short, (k) => k, assets);
+    const [shown] = timeline.elements!;
+    // Çekimle açılır: geçişten (18 kare) sonra geriye 18 kareden az kalacağı için beklemez.
+    expect(shown!.fromFrame).toBe(timeline.visuals[1]!.fromFrame);
   });
 
   it("öğesiz diyalogda zaman çizelgesi değişmez", () => {

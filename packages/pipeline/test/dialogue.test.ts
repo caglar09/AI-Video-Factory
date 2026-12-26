@@ -308,6 +308,16 @@ it("yönetmenin öğeli yerleşimi yalnız bağlı replikte kullanılabilir", as
   expect((callsOf("vectorDirector")[0]!.args[0] as { elements: unknown }).elements).toEqual([{ id: "e1", text: "öğe", from: 0, to: 0 }]);
 });
 
+it("maddesiz ekran metni denetçiye tek satır olarak verilir", async () => {
+  const h = harness();
+  const { adaId } = await bank(h);
+  speak(h);
+  const id = await open(h, { speakers: [{ character: adaId }], lines: [{ speaker: "Ada", text: "Merhaba nasılsın bugün." }], elements: [{ text: "kısa not" }] }, { qa: true });
+  await h.pipeline.run(id, { until: "timeline" });
+  const [frames] = callsOf("storyCritic").at(-1)!.args as [{ shown?: string[] }[]];
+  expect(frames.flatMap((f) => f.shown ?? [])).toContain(JSON.stringify("kısa not"));
+});
+
 it("taslak denetçileri karedeki yapımcı metnini kasıtlı bilir; okunmayacak kadar küçülen öğe bildirilir", async () => {
   const h = harness();
   const { adaId } = await bank(h);
