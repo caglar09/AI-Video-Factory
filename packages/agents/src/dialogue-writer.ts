@@ -36,6 +36,7 @@ export interface DialogueWriterInput {
   tempo?: string;
   lines?: { id: string; speaker: string; text: string; note?: string }[];
   selectedIds?: string[];
+  keepLines?: boolean;
   existingElements?: { text: string; kind?: string; items?: string[] }[];
 }
 
@@ -59,6 +60,7 @@ Modes
 - compose: write the dialogue from the request.
 - revise: "lines" are the user's own words. Change only what the request asks for and leave every other line out of your answer. A changed line keeps its "id" and speaker. Mark a removal with "removed": true. A new line has no "id" and gives "after": the id of the line it follows, or "start" to open the dialogue. Give each change a short "reason" written in "noteLang".
 - If "selectedIds" is present, change only those lines and add no new lines.
+- If "keepLines" is true, add no new lines and remove none.
 
 Notes
 - "note" is a private note for the producer, written in "noteLang". It is never spoken or shown.

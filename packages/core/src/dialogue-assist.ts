@@ -14,6 +14,8 @@ export const DialogueAssistSchema = z.object({
   lines: z.array(line).min(1).max(LIMIT.lines).optional(),
   /** Yalnız bu replikler değişebilir ve yeni replik eklenmez. Verilmezse hepsi; boş liste hiçbiri (yalnız ekran metni önerilir). */
   selectedIds: z.array(id).max(LIMIT.lines).optional(),
+  /** Replik eklenmez ve çıkarılmaz; yalnız söz ve not önerilir (Senaryo durağı). */
+  keepLines: z.boolean().optional(),
   /** Diyalogda zaten duran ekran metinleri: veri olarak okunur, hiçbiri silinmez ya da değişmez. */
   elements: z.array(DialogueElement.extend({ id: z.string().max(20).optional() })).max(LIMIT.elements).optional(),
 });

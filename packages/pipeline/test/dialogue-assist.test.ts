@@ -184,6 +184,13 @@ describe("düzeltme önerileri", () => {
     expect(out.elements).toEqual([{ id: "e1", kind: "card", text: "Kart" }]);
   });
 
+  it("keepLines replik eklemez ve çıkarmaz; söz değişikliği durur", async () => {
+    const writer = one([{ id: "l1", speaker: "sp1", text: "x", removed: true }, { id: "l2", speaker: "sp1", text: "Yeni" }, { speaker: "sp1", text: "Ek" }]);
+    const out = await assistDialogue({ ...revise, keepLines: true }, { ...deps(), writer });
+    expect(out.suggestions.map((s) => s.kind)).toEqual(["unchanged", "changed", "unchanged"]);
+    expect((writer.mock.calls[0] as unknown[])[0]).toMatchObject({ keepLines: true });
+  });
+
   it("duran ekran metinlerini korur, yalnız yenilerini önerir ve sınırı aşmaz", async () => {
     const kept = [{ id: "e7", text: "Duran  Metin", speaker: "sp1", line: "l1", note: "özel" }];
     const writer = one([], { elements: [{ kind: "strip", text: "duran metin" }, { kind: "card", text: "Yeni" }, { kind: "card", text: "yeni" }] });

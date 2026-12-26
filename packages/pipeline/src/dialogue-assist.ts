@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { agentSpendOf, dialogueWriter, type AgentDeps, type AgentResult, type DialogueWriterInput, type DialogueWriterOut } from "@ys/agents";
-import { activeMembers, DIALOGUE_LIMITS as LIMIT, DialogueAssistSchema, LocalizedError, msg, usd, voiceForLang, type DialogueElement, type DialogueLine, type SeriesRecord } from "@ys/core";
+import { activeMembers, DIALOGUE_LIMITS as LIMIT, DialogueAssistSchema, dialogueWordBudget, LocalizedError, msg, usd, voiceForLang, type DialogueElement, type DialogueLine, type SeriesRecord } from "@ys/core";
 import type { CostLedger } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
-import { dialogueSeconds, dialogueWordBudget } from "./dialogue.ts";
+import { dialogueSeconds } from "./dialogue.ts";
 import type { AssistSpeaker, DialogueAssistRequest, DialogueAssistResult, DialogueSuggestion } from "./dialogue-assist-types.ts";
 import { loadSeries } from "./series-store.ts";
 import { loadAgentSettings } from "./settings.ts";
@@ -90,7 +90,7 @@ export async function assistDialogue(raw: unknown, deps: DialogueAssistDeps): Pr
   const writerInput: DialogueWriterInput = {
     mode: input.mode, request: input.request, speakers: speakers.map(({ id, name, role }) => ({ id, name, role })), lang, noteLang: input.noteLang,
     targetSec: input.targetSec, wordBudget: dialogueWordBudget(input.targetSec), location, tempo,
-    ...(input.mode === "revise" ? { lines: existing, selectedIds: input.selectedIds } : {}),
+    ...(input.mode === "revise" ? { lines: existing, selectedIds: input.selectedIds, keepLines: input.keepLines } : {}),
     ...(kept.length ? { existingElements: kept.map(({ text, kind, items }) => ({ text, kind, items })) } : {}),
   };
   const requestHash = `dialogue-assist:${randomUUID()}`;
@@ -106,13 +106,13 @@ export async function assistDialogue(raw: unknown, deps: DialogueAssistDeps): Pr
   const byName = new Map(speakers.map((s) => [fold(s.name), s.id]));
   const proposals = result.data.lines.map((p) => ({ ...p, speaker: known.has(p.speaker) ? p.speaker : byName.get(fold(p.speaker)) ?? p.speaker }));
   const selected = input.selectedIds && new Set(input.selectedIds);
-  // Yeni replikler: düzeltmede kimliksiz olanlar (seçim varsa hiç), yazmada hepsi.
+  // Yeni replikler: düzeltmede kimliksiz olanlar (seçim ya da `keepLines` varsa hiç), yazmada hepsi.
   let count = input.mode === "compose" ? 0 : existing.length;
   let n = 0;
   const added: { after: string; suggestion: DialogueSuggestion }[] = [];
   for (const proposal of proposals) {
     const text = oneLine(proposal.text);
-    if ((input.mode === "revise" && (selected || proposal.id)) || proposal.removed || !known.has(proposal.speaker) || !text || count >= LIMIT.lines) continue;
+    if ((input.mode === "revise" && (selected || input.keepLines || proposal.id)) || proposal.removed || !known.has(proposal.speaker) || !text || count >= LIMIT.lines) continue;
     while (ids.has(`l${++n}`)) { /* kimlikler çakışmasın */ }
     const line = { id: `l${n}`, speaker: proposal.speaker, text, ...(proposal.note?.trim() ? { note: proposal.note.trim() } : {}) };
     ids.add(line.id); count++;
@@ -126,7 +126,7 @@ export async function assistDialogue(raw: unknown, deps: DialogueAssistDeps): Pr
     if (!anchors.has("start")) suggestions.push(...following("start"));
     for (const old of existing) {
       const proposal = !selected || selected.has(old.id) ? proposals.find((p) => p.id === old.id && p.speaker === old.speaker) : undefined;
-      suggestions.push(reviewLine(old, proposal, existing.length > 1), ...following(old.id));
+      suggestions.push(reviewLine(old, proposal, !input.keepLines && existing.length > 1), ...following(old.id));
     }
     // Yeri söylenmeyen ya da bilinmeyen replik sona düşer.
     suggestions.push(...added.filter((a) => a.after !== "start" && !anchors.has(a.after)).map((a) => a.suggestion));

@@ -60,3 +60,16 @@ export interface DialogueSpeaker {
 
 /** Sahnenin anlatımı: repliklerin sırayla birleşimi. */
 export const narrationOf = (lines: readonly Pick<DialogueLine, "text">[]): string => lines.map((l) => l.text).join(" ");
+
+/** Konuşma hızı ve replik arası: süre tahmini ve sözcük bütçesi aynı hesabı kullanır. */
+const WORDS_PER_SEC = 2.5;
+const LINE_GAP_SEC = 0.22;
+
+/** Repliklerin yaklaşık süresi: saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */
+export function spokenSeconds(lines: readonly { text: string }[]): number {
+  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0);
+  return Math.min(1800, Math.max(5, Math.round(words / WORDS_PER_SEC + lines.length * LINE_GAP_SEC)));
+}
+
+/** Hedef süreye sığan yaklaşık sözcük sayısı (ortalama replik 10 sözcük sayılır). */
+export const dialogueWordBudget = (targetSec: number): number => Math.round(targetSec / (1 / WORDS_PER_SEC + LINE_GAP_SEC / 10));

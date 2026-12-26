@@ -13,6 +13,7 @@ export interface DialogueAssistRequest {
   tempo?: "relaxed" | "normal" | "brisk";
   lines?: DialogueLine[];
   selectedIds?: string[];
+  keepLines?: boolean;
   elements?: (Omit<DialogueElement, "id"> & { id?: string })[];
 }
 /** Belge sırasıyla: eklenen replik önerildiği yerde, silinen eski yerinde durur. `line` önerilen hali taşır. */
