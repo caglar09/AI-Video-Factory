@@ -230,12 +230,14 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 
 ### Diyaloglu video
 
-Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. Replikler kelimesi kelimesine kullanılır; hiçbir ajan yazmaz ya da değiştirmez.
+Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. Üretimde kabul edilen replikler kelimesi kelimesine kullanılır. İsteğe bağlı yardımcı replik veya düzeltme önerir; kayıtlı bölümü değiştirmez.
 
 - **Verdiğiniz:** konuşanlar (bankadaki bir karakter ya da görünmeyen anlatıcı), sırayla replikleri ve isterseniz sahneler ile replik başına size özel bir not (ne demek istediği; seslendirilmez, gösterilmez).
 - **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
 - **Videoda:** yalnız konuşanın ağzı oynar, ötekiler dinler ve konuşana bakar, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur. 9:16 ve 16:9'da kadraj repliklere göre kurulur (herkes, yakın, bölünmüş ekran, kart ve konuşan, tam ekran metin).
 - **Ekran metinleri (isteğe bağlı `elements`):** kendi kelimelerinizle kart, şerit, liste ve etiket. Yönetmen yalnız türü (boş bıraktıysanız), çekimi ve anı seçer; her öğe bir kez, okunacak kadar görünür ve yüzün ya da altyazının üstüne binmez.
+- **Stüdyo'da yardımcı:** diyalog formundaki *Yapay zekâ ile yaz* (boş diyalog) ve *Yapay zekâya düzelttir* (tüm ya da seçili replikler) her değişikliği gerekçesiyle gösterir; tek tek ya da topluca kabul eder veya geri alırsınız, bu arada elle değiştirdiğiniz repliğin üstüne yazılmaz. Senaryo durağında yalnız sözler ve notlar düzeltilir; replik eklenip silinmez.
+- **Yardımcı:** `pnpm ys dialogue write --file istek.json > diyalog.json` veya `dialogue revise --file istek.json`; MCP `dialogue_assist` ve `POST /api/dialogue/assist` aynı öneri servisini sunar. İstekte `request`, `noteLang`, `targetSec`, `lang` ve `speakers` bulunur; düzeltmede kararlı kimlikli `lines`, isteğe bağlı olarak da `selectedIds` verilir (yalnız bu replikler değişebilir, yeni replik eklenmez). Öneri; değişen, eklenen, çıkarılan ve yalnız notu değişen replikleri gerekçesiyle, yeni ekran metinlerini de ayrıca gösterir (mevcut `elements` değişmez). `seriesId` kadro ve ayarları sağlar; istekte yazılan konuşanlar, dil, mekân ve tempo seriden önce gelir. CLI öneri ayrıntılarını ve maliyeti stderr çıktısına yazar; LLM gideri ayrı kaydedilir. Sonucu kullanmadan önce inceleyin. Bölüm açmadan önce sesleri seçin.
 - **Giriş:** Stüdyo (**Video** aracında **Diyalog** kaynağı ya da `/?tool=video&source=dialogue`), CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da `Ad: söz` satırlarını yapıştırır ya da yazarsınız; tanımadığı adı tahmin etmez, sorar. Onaylamadan önce Senaryo durağında replikleri, repliğin konuşanını ve notunu, konuşan başına sesi (dinleme düğmesiyle) ve ekran metinlerini düzeltebilirsiniz.
 
 #### Seriler

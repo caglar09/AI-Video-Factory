@@ -43,6 +43,7 @@ export const AGENT_ROLES = {
   "art-director": "fast",
   "story-architect": "creative",
   screenwriter: "creative",
+  "dialogue-writer": "fast",
   "script-doctor": "creative",
   "casting-director": "fast",
   director: "fast",

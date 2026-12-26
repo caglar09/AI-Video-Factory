@@ -223,7 +223,7 @@ describe("Görev modelleri ekranı", () => {
     await change("script");
     await pick(detail("script"), tr("routing.main"), "claude-opus-5-5");
     expect(detail("script").textContent).toContain(tr("routing.ordered.roles"));
-    expect(within(detail("script")).getAllByRole("option", { name: tr("routing.role.task"), hidden: true })).toHaveLength(2);
+    expect(within(detail("script")).getAllByRole("option", { name: tr("routing.role.task"), hidden: true })).toHaveLength(3);
   });
 
   it("listede olmayan Claude modeli bağlı sayılır; bağlı servisi olmayan medya görevi Bağlantılar'a götürür", async () => {

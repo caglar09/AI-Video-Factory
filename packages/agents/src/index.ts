@@ -19,3 +19,4 @@ export * from "./photo.ts";
 export * from "./staging-limits.ts";
 export * from "./model3d.ts";
 export * from "./font-picks.ts";
+export * from "./dialogue-writer.ts";

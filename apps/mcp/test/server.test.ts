@@ -267,7 +267,26 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
-  it("lists all 53 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("reports a missing dialogue service", async () => {
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const result = await conn.client.callTool({ name: "dialogue_assist", arguments: { mode: "compose", request: "hi", lang: "en", noteLang: "tr", targetSec: 30, speakers: [{ id: "sp1", name: "Ada" }] } });
+      expect(result.isError).toBe(true);
+    } finally { await conn.close(); }
+  });
+
+  it("returns a dialogue proposal without applying it", async () => {
+    const dialogueAssist = vi.fn(async () => ({ mode: "compose" as const, dialogue: { speakers: [], lines: [], scenes: [] }, suggestions: [], elements: [], seconds: 5, costUsd: 0.01 }));
+    const conn = await connectTestClient(createDeps("en", { dialogueAssist }));
+    try {
+      const args = { mode: "compose", request: "hello", lang: "en", noteLang: "tr", targetSec: 30, speakers: [{ id: "sp1", name: "Ada" }] };
+      const result = await conn.client.callTool({ name: "dialogue_assist", arguments: args });
+      expect(result.structuredContent).toMatchObject({ mode: "compose", seconds: 5 });
+      expect(dialogueAssist).toHaveBeenCalledWith(args);
+    } finally { await conn.close(); }
+  });
+
+  it("lists all 54 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -277,6 +296,7 @@ describe("apps/mcp server and jobs", () => {
         "bank_add",
         "bank_list",
         "bank_show",
+        "dialogue_assist",
         "episode_add_cast",
         "episode_approve",
         "episode_cancel",
@@ -917,6 +937,7 @@ describe("apps/mcp server and jobs", () => {
     expect(depsJsonl.locale).toBe("tr");
     expect(depsJsonl.maxBudgetUsd).toBeUndefined();
     expect((await depsJsonl.ledgerSnapshot()).entries).toEqual([]);
+    await expect(depsJsonl.dialogueAssist!({})).rejects.toThrow();
     expect((await depsJsonl.estimateContext()).latency).toEqual({});
     expect(depsJsonl.workDirOf("abc")).toBe(join(rootDir, ".data", "episodes", "abc"));
 

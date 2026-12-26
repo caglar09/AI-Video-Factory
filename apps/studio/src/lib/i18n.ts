@@ -31,6 +31,7 @@ import { otherStopsEn, otherStopsTr } from "./i18n/other-stops.ts";
 import { castEn, castTr } from "./i18n/cast.ts";
 import { fontsEn, fontsTr } from "./i18n/fonts.ts";
 import { seriesEn, seriesTr } from "./i18n/series.ts";
+import { dialogueAssistEn, dialogueAssistTr } from "./i18n/dialogue-assist.ts";
 import { dialogueNewEn, dialogueNewTr } from "./i18n/dialogue-new.ts";
 
 export const LOCALES = ["tr", "en"] as const;
@@ -40,6 +41,7 @@ export const LOCALE_COOKIE = "ys-lang";
 const tr = {
   ...seriesTr,
   ...dialogueNewTr,
+  ...dialogueAssistTr,
   ...routingTr,
   ...fontsTr,
   ...commonTr,
@@ -684,6 +686,7 @@ const tr = {
   "models.role.art-director": "Sanat yönetmeni: görsel stil",
   "models.role.story-architect": "Hikâye mimarı: kurgu",
   "models.role.screenwriter": "Senarist: anlatım metni",
+  "models.role.dialogue-writer": "Diyalog yazarı: öneri",
   "models.role.script-doctor": "Senaryo doktoru: metni düzeltir",
   "models.role.casting-director": "Oyuncu seçimi: karakterler ve mekânlar",
   "models.role.director": "Yönetmen (görsel modu): çekim planı",
@@ -820,6 +823,7 @@ export type MessageKey = keyof typeof tr;
 const en: Record<MessageKey, string> = {
   ...seriesEn,
   ...dialogueNewEn,
+  ...dialogueAssistEn,
   ...routingEn,
   ...fontsEn,
   ...commonEn,
@@ -1463,6 +1467,7 @@ const en: Record<MessageKey, string> = {
   "models.role.art-director": "Art director: visual style",
   "models.role.story-architect": "Story architect: structure",
   "models.role.screenwriter": "Screenwriter: narration",
+  "models.role.dialogue-writer": "Dialogue writer: proposal",
   "models.role.script-doctor": "Script doctor: fixes the script",
   "models.role.casting-director": "Casting: characters and places",
   "models.role.director": "Director (image mode): shot plan",

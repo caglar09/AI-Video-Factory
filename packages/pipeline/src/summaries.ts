@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { LocalizedError, msg, type Msg } from "@ys/core";
 import { type AssetStore } from "@ys/storage";
 import { progressOf, runStatusOf, STALL_AFTER_MS, type Progress, type RunStatus } from "./estimate.ts";
-import { draftBelow, STAGES, type EpisodeError, type EpisodeState, type Stage } from "./state.ts";
+import { draftBelow, gateBefore, STAGES, type EpisodeError, type EpisodeState, type Stage } from "./state.ts";
 import { sameSeries, seriesOf } from "./series.ts";
 
 export interface EpisodeSummary {
@@ -66,6 +66,14 @@ export function summarizeEpisode(state: EpisodeState): EpisodeSummary {
 export function summaryStatus(summary: EpisodeSummary, now = Date.now()): EpisodeSummary["status"] {
   return summary.status.status === "running" && now - Date.parse(summary.heartbeatAt ?? summary.createdAt) > STALL_AFTER_MS
     ? { ...summary.status, status: "stalled" } : summary.status;
+}
+
+/**
+ * Beklenen onay kapısı. "--until script" gibi kısmi çalıştırmalar kapıya varmadan durur ve `waitingFor` yazmaz;
+ * o zaman kapı sıradaki aşamadan anlaşılır (`runStatusOf` ile aynı kural).
+ */
+export function summaryGate(summary: EpisodeSummary, status: EpisodeSummary["status"]): EpisodeSummary["waitingFor"] {
+  return summary.waitingFor ?? (status.status === "waiting" && status.stage ? gateBefore(status.stage) : undefined);
 }
 
 /** Sayaç değişmese de geçen süreye bağlı tahmin her hafif sorguda yenilenir. */

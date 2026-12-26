@@ -1,4 +1,4 @@
-import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, SeriesTempo, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick } from "@ys/core";
+import { DIALOGUE_LIMITS, DialogueElement, LocalizedError, msg, narrationOf, SeriesTempo, voiceForLang, type DialogueLine, type DialogueSpeaker, type Msg, type VoicePick, spokenSeconds } from "@ys/core";
 import type { StoryOut } from "@ys/agents";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
@@ -144,11 +144,9 @@ export function readElements(
   });
 }
 
-/** Bölümün hedef süresi (yaklaşık): saniyede 2,5 kelime ve replik araları. Gerçek süre sesten gelir. */
+/** Bölümün hedef süresi (yaklaşık); gerçek süre sesten gelir. */
 export function dialogueSeconds(dialogue: DialogueInput): number {
-  const lines = dialogue.scenes.flatMap((s) => s.lines);
-  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0);
-  return Math.min(1800, Math.max(5, Math.round(words / 2.5 + lines.length * 0.22)));
+  return spokenSeconds(dialogue.scenes.flatMap((s) => s.lines));
 }
 
 /** Senaryo kodla kurulur: sahneler ve replikler verildiği gibi, `narration` repliklerin birleşimi. */

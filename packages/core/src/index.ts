@@ -43,3 +43,5 @@ export * from "./config.ts";
 export * from "./openai-providers.ts";
 export * from "./runtime-env.ts";
 export * from "./messages/index.ts";
+
+export * from "./dialogue-assist.ts";

@@ -50,3 +50,4 @@ export * from "./game-asset.ts";
 export * from "./model3d.ts";
 export * from "./attempts.ts";
 export * from "./job-logs.ts";
+export type { AssistSpeaker, DialogueAssistRequest, DialogueAssistResult, DialogueSuggestion } from "./dialogue-assist-types.ts";

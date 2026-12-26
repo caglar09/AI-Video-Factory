@@ -123,6 +123,8 @@ vi.mock("@ys/pipeline", async () => ({
 }));
 const episodeMod = vi.hoisted(() => ({ episodeCommand: vi.fn(async () => {}), renderDemo: vi.fn(async () => {}) }));
 vi.mock("../src/episode.ts", async (orig) => ({ ...(await orig<object>()), ...episodeMod }));
+const dialogueMod = vi.hoisted(() => ({ dialogueCommand: vi.fn(async (deps: { print: (text: string) => void }) => { deps.print("{}"); }) }));
+vi.mock("../src/dialogue.ts", () => dialogueMod);
 const doctorMod = vi.hoisted(() => ({ doctorCommand: vi.fn(async (_options: unknown) => 0) }));
 vi.mock("../src/doctor.ts", () => doctorMod);
 const skillsMod = vi.hoisted(() => ({ skillsCommand: vi.fn(async (_sub?: string, _ids?: string[]) => 0) }));
@@ -192,6 +194,12 @@ const provider = (over: Partial<ProviderAdapter> & { id: string }): ProviderAdap
   ...over,
 });
 const lastGateway = () => fake.state.gateways.at(-1)!;
+
+it("diyalog komutunu yönlendirir", async () => {
+  const result = await cli("dialogue", "write", "--file", "request.json");
+  expect(result.code).toBe(0);
+  expect(dialogueMod.dialogueCommand).toHaveBeenCalled();
+});
 
 describe("yardım, sürüm ve listeler", () => {
   it("doctor üretim veya Postgres başlatmadan seçenekleri tanılamaya aktarır ve panel ayarlarını yükler", async () => {

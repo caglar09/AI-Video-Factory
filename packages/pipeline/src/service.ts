@@ -1932,3 +1932,5 @@ export async function getEpisodeImage(
     byteLength: bytes.byteLength,
   };
 }
+export { assistDialogue } from "./dialogue-assist.ts";
+export type { DialogueAssistRequest, DialogueAssistResult } from "./dialogue-assist-types.ts";

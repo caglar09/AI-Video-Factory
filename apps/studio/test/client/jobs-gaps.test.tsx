@@ -240,7 +240,7 @@ describe("model listesi", () => {
     await toggle();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await press("Düz");
-    expect(onPick).toHaveBeenCalledWith({ agentModels: { screenwriter: "m3", "script-doctor": "m3" } });
+    expect(onPick).toHaveBeenCalledWith({ agentModels: { screenwriter: "m3", "script-doctor": "m3", "dialogue-writer": "m3" } });
   });
 
   it("fotoğrafta çok referanslı çizim de yeniden denenebilir; adsız servis kimliğiyle yazılır", async () => {

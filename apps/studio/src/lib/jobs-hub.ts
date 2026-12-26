@@ -1,6 +1,6 @@
 import { characterDrawingHref, newCharacterHref, videoHref, videoStopHref, workDetailHref } from "./routes";
 import "server-only";
-import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, deleteDrawing, listRejectedDrawings, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, deleteDrawing, listRejectedDrawings, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryGate, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { exhaustedPhotoIndices } from "@ys/core";
 import { errorText, formatText, LocalizedError, msg } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
@@ -123,6 +123,7 @@ async function collectHub(locale: Locale, now: number) {
   for (const episode of episodes) {
     if (linked.has(episode.id)) continue;
     const info = summaryStatus(episode, now);
+    const gate = summaryGate(episode, info);
     const status: WorkStatusId = episode.stoppedAt || info.status === "idle" ? "draft" : info.status;
     const card = cardState(episode, status);
     const failureView = card === "error" && episode.lastError ? await failureOf(storage, episode, episode.lastError, locale) : undefined;
@@ -136,7 +137,7 @@ async function collectHub(locale: Locale, now: number) {
       projectIds: [],
       title: episode.title || episode.input.topic,
       ...(info.stage ? { stage: info.stage } : {}),
-      ...(episode.waitingFor ? { gate: episode.waitingFor } : {}),
+      ...(gate ? { gate } : {}),
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
       ...(failureView ?? {}),
       at: episode.heartbeatAt ?? episode.createdAt,

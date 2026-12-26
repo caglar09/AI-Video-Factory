@@ -714,6 +714,12 @@ nesneler referanslı SVG çizimlerimiz sahnede levha, ilk teslim uçtan uca dike
   kendi çiziminde, derinliğini kamera hareketi verir. Yazanın ön kolları dizüstü levhasının hemen önündeki ikinci
   levhada çizilir (2D'deki `keysOver` gibi). Aynı bölümün 14 çekimi yeni kodla çizildi, hepsi tek üslupta.
 
+### Diyalog yardımcısı
+
+`dialogue-writer` kullanıcı isteğinden diyalog veya mevcut satırlara düzeltme önerir; servis bölüme ya da seriye yazmaz. Kullanıcının sözü sormadan değişmez: her değişiklik (değişen, yalnız not, eklenen, çıkarılan) ayrı bir öneridir ve belge sırasında döner. Seçim (`selectedIds`) verilince yalnız o satırlar değişir, satır eklenmez; seçilmeyenler kodla korunur. Mevcut ekran metinleri değişmez, yalnız yenisi önerilir. İstekte yazılan konuşan, dil, mekân ve tempo seriden önce gelir. Süre ve sözcük bütçesi aynı konuşma hızından (`dialogueSeconds`) hesaplanır, LLM gideri ayrı kaydedilir. API, CLI ve MCP aynı servisi kullanır; kabul işlemi kullanıcıya aittir.
+
+Stüdyo'da öneri, yeni bölüm diyalog formunda ve onaydan önce Senaryo durağında gösterilir; kabul edilene kadar taslak değişmez, her öneri geri alınabilir ve öneri beklerken elle değişen replik ezilmez. Senaryo durağında yalnız söz ve not önerilir (`keepLines`; replik ekleme/çıkarma orada yoktur) ve kabul edilen replik mevcut `edit-line` yolundan eski sözle (`before`) yazılır; ekran metni öğe listesinin taslağına eklenir. Süre, gösterildiği ekranın kendi tahminiyle yazılır.
+
 ### 16.5 Diyaloglu video (adım 1: replikler ve sesler, 25 Ara 2026)
 
 İçerik hazır gelir (karar D-0001): 1–4 konuşanın replikleri sırayla verilir, fabrika yalnız videoyu üretir. Hiçbir ajan
