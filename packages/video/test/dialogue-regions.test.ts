@@ -132,6 +132,54 @@ describe("diyalog alanları", () => {
       expect(m.placed.map((pl) => pl.z)).toEqual([...m.placed.map((pl) => pl.z)].sort((a, b) => a - b));
     }
   });
+  // 26 Ara, "Kaktüs" s1-sh7: yönetmenin anlatılan eşyası kahve makinesi, replik ise demliği anlatıyor.
+  const kettle = (extra: Record<string, unknown> = {}, size = 0.36) => {
+    const thing = (id: string, width: number, height: number, realHeight: number) => VectorAsset.parse({ ...prop(id), svg: `<svg viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#468"/></svg>`, width, height, meta: { realHeight, grounded: false } });
+    const counter = VectorAsset.parse({ ...thing("counter", 500, 200, 0.9), meta: { realHeight: 0.9, grounded: true, surface: 0.97 } });
+    const stage = { ...cast, counter, machine: thing("machine", 300, 400, size), pot: thing("pot", 300, 400, 0.45), lid: thing("lid", 300, 100, 0.05) };
+    const layers = [
+      { asset: "counter", x: 1250, depth: 0.55 },
+      { asset: "machine", x: 1150, on: 0, height: 170 },
+      { asset: "pot", x: 1350, on: 0, height: 170 },
+      { asset: "a", x: 800, depth: 0.3 },
+    ];
+    const spec = VectorShot.parse({ dialogueLayout: "card_speaker", elementRoom: true, key: 1, layers, camera: { zoomFrom: 1, zoomTo: 1.1, panX: 0.1, focusX: 1100, focusY: 600 }, ...extra });
+    const m = shotModel(spec, stage, "outline", 1080, 1920, false, 3.2, [], true);
+    const box = (index: number) => {
+      const pl = m.placed.find((o) => o.index === index)!;
+      const x = (v: number) => (m.cam.focusX! * (1 - m.cam.zoomFrom) + m.cam.zoomFrom * v) * m.fit + (1080 - 1920 * m.fit) / 2;
+      const y = (v: number) => (m.cam.focusY! * (1 - m.cam.zoomFrom) + m.cam.zoomFrom * v) * m.fit + (1920 - 1080 * m.fit) / 2;
+      return { x: x(pl.x - pl.width / 2), y: y(pl.y - pl.height), w: x(pl.x + pl.width / 2) - x(pl.x - pl.width / 2), h: y(pl.y) - y(pl.y - pl.height) };
+    };
+    return { m, box, head: screenOf(m, 1080, 1920).heads[0]! };
+  };
+  const whole = (b: Rect) => b.x >= 0 && b.x + b.w <= 1080;
+  it("anlatılan eşyaya yer açmak yanındakini kadrajdan atmaz; yalnız o başın yanına geçer", () => {
+    const { box, head } = kettle();
+    const [counter, machine, pot] = [box(0), box(1), box(2)];
+    expect(whole(pot)).toBe(true);
+    expect(hits(pot, head)).toBe(0);
+    expect(whole(machine)).toBe(true);
+    expect(hits(machine, head)).toBe(0);
+    expect(hits(machine, pot)).toBe(0);
+    expect(machine.x).toBeGreaterThanOrEqual(counter.x);
+    expect(machine.x + machine.w).toBeLessThanOrEqual(counter.x + counter.w);
+  });
+  it.each([
+    ["boşluğa sığmayan anlatılan eşya", { size: 0.55 }],
+    ["üstünde başka eşya duran anlatılan eşya", { size: 0.36, lid: true }],
+  ])("%s: görünen eşya başın arkasına itilecekse hiçbiri kaydırılmaz", (_, { size, lid }: { size: number; lid?: boolean }) => {
+    const layers = [
+      { asset: "counter", x: 1250, depth: 0.55 },
+      { asset: "machine", x: 1150, on: 0, height: 170 },
+      { asset: "pot", x: 1350, on: 0, height: 170 },
+      { asset: "a", x: 800, depth: 0.3 },
+      ...(lid ? [{ asset: "lid", x: 1150, on: 1 }] : []),
+    ];
+    const { box, head } = kettle({ layers }, size);
+    expect(whole(box(1))).toBe(true);
+    expect(box(1).x).toBeGreaterThan(head.x + head.w - box(1).w / 2);
+  });
   it.each(["close", "wide"] as const)("%s: başın arkasındaki anlatılan eşya büyük başın yanına kayar", (layout) => {
     const small = (id: string) => VectorAsset.parse({ ...prop(id), meta: { realHeight: 0.18, grounded: true } });
     const counter = VectorAsset.parse({ ...prop("counter"), svg: '<svg viewBox="0 0 600 240"><rect width="600" height="240" fill="#864"/></svg>', width: 600, height: 240, meta: { realHeight: 0.9, grounded: true, surface: 1 } });
