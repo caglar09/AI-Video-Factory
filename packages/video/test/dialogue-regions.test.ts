@@ -202,6 +202,11 @@ describe("diyalog alanları", () => {
         inside(heads[0]!, m.dialogue!.safe);
         for (const text of texts) inside(text, m.dialogue!.safe);
         expect(bodies[0]!.y + bodies[0]!.h).toBeGreaterThanOrEqual(box.h);
+        // İki yarıdaki kişi aynı boydadır: alttaki ayakları görünsün diye küçültülmez.
+        const other = modelOf(panels[1 - i]!.spec, box.w, box.h, (1 - i) as 0 | 1);
+        const ratio = bodies[0]!.h / screenOf(other, box.w, box.h).bodies[0]!.h;
+        expect(ratio).toBeGreaterThan(0.9);
+        expect(ratio).toBeLessThan(1.1);
       });
     });
   });

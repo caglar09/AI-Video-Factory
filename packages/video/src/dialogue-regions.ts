@@ -8,7 +8,8 @@ import { VERTICAL_SAFE, keepShotLayers, namesMatch, type DialogueLayout, type Ti
 export interface DialogueBox { x: number; y: number; w: number; h: number }
 
 /** Bir kişinin yeri (çizimin ekran pikseli): yatay merkez, baş tepesi, kalça çizgisi ve baş genişliği üst sınırı. */
-export interface DialogueSlot { x: number; top: number; hip: number; maxHead: number; front?: boolean }
+/** knee: alt kenar dize kadar inebilir (bölünmüş ekranın alt yarısı). */
+export interface DialogueSlot { x: number; top: number; hip: number; maxHead: number; front?: boolean; knee?: boolean }
 
 export interface DialogueFrame {
   layout: DialogueLayout;
@@ -114,7 +115,9 @@ export function dialogueFrame(layout: DialogueLayout, width: number, height: num
     // Yatayda iki panelde de dış pay kadar boşluk (ortadaki çizgiye de).
     const safe = stacked ? { x: area.x, y: y0 - box.y, w: area.w, h } : { x: area.x, y: y0, w: box.w - 2 * area.x, h };
     const slot: DialogueSlot = stacked
-      ? panel === 0 ? { x: 480, top: 280, hip: 1068, maxHead: 440 } : { x: 480, top: 92, hip: 870, maxHead: 440 }
+      // İki yarıdaki kişi aynı boydadır. Alttakinin çenesi platform arayüzünün üstünde kalsın diye baş yukarıdadır;
+      // bu yüzden alt kenar dizden kesebilir (ayakları göstermek için küçültülürse üsttekinden belirgin küçük çıkar).
+      ? panel === 0 ? { x: 480, top: 280, hip: 1068, maxHead: 440 } : { x: 480, top: 92, hip: 870, maxHead: 440, knee: true }
       : { x: 480, top: 180, hip: 1058, maxHead: 460 };
     return { ...base, safe, textScale: stacked ? 2 : 1, panel: true, slots: () => [scaled(slot, sx, sy)] };
   }
@@ -153,7 +156,7 @@ export interface PersonShape {
 export function placeInSlot(slot: DialogueSlot, shape: PersonShape, bottom: number): { x: number; y: number; height: number } {
   let height = Math.min((slot.hip - slot.top) / (shape.hip - shape.top), slot.maxHead / shape.head);
   const shown = (bottom - slot.top) / height + shape.top;
-  if (shown > shape.hip + 0.07 && shown < 0.945) height = (bottom - slot.top) / (0.96 - shape.top);
+  if (shown > shape.hip + (slot.knee ? 0.14 : 0.07) && shown < 0.945) height = (bottom - slot.top) / (0.96 - shape.top);
   return { x: slot.x, y: slot.top - shape.top * height + height, height };
 }
 
