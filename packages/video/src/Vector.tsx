@@ -3461,10 +3461,12 @@ const DIALOGUE_PROPS = { margin: 0.02, body: 0.6, hair: 0.18 } as const;
  * Kişiler yerleşimin yuvalarına gider, nesneler ise yönetmenin 16:9 koordinatında kalır: dikey karede anlatılan eşya
  * kadrajın dışında ya da bir gövdenin arkasında kalıyordu (26 Ara, "Boş Demlik": demlik karenin tamamen dışında, leke ve
  * kupa konuşanın arkasında; yeniden planlar da düzeltemiyordu). Böyle bir eşya, üstünde durduğu mobilya ve yanındakilerle
- * birlikte görünen en yakın boşluğa yatay kayar; sığacak boşluk yoksa yalnız karenin içine alınır. Kareden geniş bir
- * tezgâhta yerleşimi üstündekiler belirler. Elde tutulanlar kişiyle gider, set eşyası odanın parçasıdır.
+ * birlikte görünen en yakın boşluğa yatay kayar. Büyük başlı çizimde baş gövde payından geniştir: baş hizasındaki
+ * eşya için dolu alan ölçülen baş kutusudur (26 Ara, "Kaktüs": anlatılan kaktüs saçın arkasında kaldı). Hepsi birlikte
+ * sığmıyorsa anlatılan eşyaya (key) yer açılır, ötekiler onunla kayar; o da yoksa yalnız karenin içine alınır. Kareden
+ * geniş bir tezgâhta yerleşimi üstündekiler belirler. Elde tutulanlar kişiyle gider, set eşyası odanın parçasıdır.
  */
-function keepPropsInView(placed: readonly PlacedLayer[], people: readonly PlacedLayer[], view: readonly [number, number], fixed: (pl: PlacedLayer) => boolean): void {
+function keepPropsInView(placed: readonly PlacedLayer[], people: readonly PlacedLayer[], heads: readonly Box[], view: readonly [number, number], key: number | undefined, fixed: (pl: PlacedLayer) => boolean): void {
   const byIndex = new Map(placed.map((pl) => [pl.index, pl]));
   const rootOf = (pl: PlacedLayer): PlacedLayer => {
     const base = pl.on === undefined ? undefined : byIndex.get(pl.on);
@@ -3482,30 +3484,48 @@ function keepPropsInView(placed: readonly PlacedLayer[], people: readonly Placed
   for (const [root, members] of groups) {
     // Anlatılan eşya üstte duranlardır; tek başına duranda kendisi.
     const items = members.length > 1 ? members.filter((pl) => pl !== root) : members;
-    const left = Math.min(...items.map((pl) => pl.x - pl.width / 2));
-    const right = Math.max(...items.map((pl) => pl.x + pl.width / 2));
-    const top = Math.min(...items.map((pl) => pl.y - pl.height));
-    const bottom = Math.max(...items.map((pl) => pl.y));
-    const span = right - left;
-    // Kareden geniş tek nesne (tezgâh, duvar boyu dolap) olduğu gibi kalır.
-    if (span > hi - lo) continue;
-    const centre = (left + right) / 2;
-    const bodies = people
-      .filter((pl) => bottom > pl.y - pl.height && top < pl.y)
-      .map((pl): [number, number] => [pl.x - (pl.width * DIALOGUE_PROPS.body) / 2, pl.x + (pl.width * DIALOGUE_PROPS.body) / 2]);
-    let target = centre;
-    if (left < lo || right > hi || bodies.some(([a, b]) => centre > a && centre < b)) {
-      const gaps: [number, number][] = [];
-      let from = lo;
-      for (const [a, b] of [...bodies, ...taken].sort((p, q) => p[0] - q[0])) {
-        gaps.push([from, Math.min(a, hi)]);
-        from = Math.max(from, b);
+    /** Verilen eşyalar için merkez, yeni yeri ve bir boşluğa sığıp sığmadığı; kareden geniş olan yerinde kalır. */
+    const room = (some: readonly PlacedLayer[]) => {
+      const left = Math.min(...some.map((pl) => pl.x - pl.width / 2));
+      const right = Math.max(...some.map((pl) => pl.x + pl.width / 2));
+      const top = Math.min(...some.map((pl) => pl.y - pl.height));
+      const bottom = Math.max(...some.map((pl) => pl.y));
+      const span = right - left;
+      if (span > hi - lo) return undefined;
+      const centre = (left + right) / 2;
+      const bodies = people.flatMap((pl, i): [number, number][] => {
+        if (bottom <= pl.y - pl.height || top >= pl.y) return [];
+        const half = (pl.width * DIALOGUE_PROPS.body) / 2;
+        const head = heads[i]!;
+        const level = bottom > head.y && top < head.y + head.h;
+        return [[Math.min(pl.x - half, level ? head.x : pl.x), Math.max(pl.x + half, level ? head.x + head.w : pl.x)]];
+      });
+      let target = centre;
+      let fits = true;
+      if (left < lo || right > hi || bodies.some(([a, b]) => centre > a && centre < b)) {
+        const gaps: [number, number][] = [];
+        let from = lo;
+        for (const [a, b] of [...bodies, ...taken].sort((p, q) => p[0] - q[0])) {
+          gaps.push([from, Math.min(a, hi)]);
+          from = Math.max(from, b);
+        }
+        gaps.push([from, hi]);
+        const spots = gaps.filter(([a, b]) => b - a >= span).map(([a, b]) => clampTo(centre, a + span / 2, b - span / 2));
+        spots.sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+        fits = spots.length > 0;
+        target = spots[0] ?? clampTo(centre, lo + span / 2, hi - span / 2);
       }
-      gaps.push([from, hi]);
-      const spots = gaps.filter(([a, b]) => b - a >= span).map(([a, b]) => clampTo(centre, a + span / 2, b - span / 2));
-      spots.sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
-      target = spots[0] ?? clampTo(centre, lo + span / 2, hi - span / 2);
+      return { left, right, centre, target, fits };
+    };
+    let spot = room(items);
+    if (spot?.fits === false || !spot) {
+      const lead = items.find((pl) => pl.index === key);
+      const own = lead && room([lead]);
+      if (own?.fits) spot = own;
     }
+    // Kareden geniş tek nesne (tezgâh, duvar boyu dolap) olduğu gibi kalır.
+    if (!spot) continue;
+    const { left, right, centre, target } = spot;
     for (const pl of members) pl.x += target - centre;
     taken.push([left + target - centre, right + target - centre]);
   }
@@ -3565,19 +3585,22 @@ function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, 
     heads.push({ x: x - w / 2, y: y - pl.height + (head.y / rig.height) * pl.height, w, h: (head.h / rig.height) * pl.height });
   });
   const view = [0, width].map((screen) => ((screen - (width - W * scale) / 2) / scale - tx) / zoom) as [number, number];
-  // Dışa tutulan eşya kare kenarında kesiliyorsa kişi onunla içeri kayar; başı komşusununkine binmeyecek kadar.
+  // Dışa tutulan eşya kare kenarında kesiliyorsa kişi onunla içeri kayar; başı komşusununkine binmeyecek, komşu yoksa
+  // saçıyla karenin içinde kalacak kadar (26 Ara, "Kaktüs": tek konuşan demlik sığsın diye kenara kayıp kesiliyordu).
   const drawn = heldFraming(placed, spec.layers);
   people.forEach((pl, i) => {
     const held = drawn.filter((o) => o.heldBy === pl.index);
     if (!held.length) return;
     const left = view[0] - Math.min(...held.map((o) => o.x - o.width / 2));
     const right = Math.max(...held.map((o) => o.x + o.width / 2)) - view[1];
+    const head = heads[i]!;
     const gap = (a?: Box, b?: Box) => (a && b ? Math.max(0, b.x - a.x - a.w * (1 + DIALOGUE_PROPS.hair)) : Infinity);
-    const dx = left > 0 ? Math.min(left, gap(heads[i], heads[i + 1])) : right > 0 ? -Math.min(right, gap(heads[i - 1], heads[i])) : 0;
+    const edge = (space: number) => Math.max(0, space - (head.w * DIALOGUE_PROPS.hair) / 2);
+    const dx = left > 0 ? Math.min(left, gap(head, heads[i + 1]), edge(view[1] - head.x - head.w)) : right > 0 ? -Math.min(right, gap(heads[i - 1], head), edge(head.x - view[0])) : 0;
     for (const o of placed.filter((o) => o === pl || o.heldBy === pl.index)) o.x += dx;
-    heads[i]!.x += dx;
+    head.x += dx;
   });
-  keepPropsInView(placed, people, view, (pl) => dressing.includes(spec.layers[pl.index]!.asset));
+  keepPropsInView(placed, people, heads, view, spec.key, (pl) => dressing.includes(spec.layers[pl.index]!.asset));
   const wide = frame.layout === "wide" || frame.layout === "split";
   for (const pl of placed) {
     if (pl.heldBy !== undefined || people.includes(pl) || pl.z < base) continue;
