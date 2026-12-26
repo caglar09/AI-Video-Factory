@@ -3481,53 +3481,65 @@ function keepPropsInView(placed: readonly PlacedLayer[], people: readonly Placed
   const margin = (view[1] - view[0]) * DIALOGUE_PROPS.margin;
   const [lo, hi] = [view[0] + margin, view[1] - margin];
   const taken: [number, number][] = [];
+  /** top–bottom yüksekliğinde kişilerin kapattığı yatay aralıklar (gövde; baş hizasında başın tamamı). */
+  const blocked = (top: number, bottom: number) => people.flatMap((pl, i): [number, number][] => {
+    if (bottom <= pl.y - pl.height || top >= pl.y) return [];
+    const half = (pl.width * DIALOGUE_PROPS.body) / 2;
+    const head = heads[i]!;
+    const level = bottom > head.y && top < head.y + head.h;
+    return [[Math.min(pl.x - half, level ? head.x : pl.x), Math.max(pl.x + half, level ? head.x + head.w : pl.x)]];
+  });
+  const span = (pl: PlacedLayer, move = 0): [number, number] => [pl.x + move - pl.width / 2, pl.x + move + pl.width / 2];
+  /** move kadar kayınca eşya bütün olarak karede ve merkezi kimsenin arkasında değil. */
+  const seen = (pl: PlacedLayer, move: number): boolean => {
+    const [a, b] = span(pl, move);
+    return a >= view[0] && b <= view[1] && !blocked(pl.y - pl.height, pl.y).some(([p, q]) => pl.x + move > p && pl.x + move < q);
+  };
   for (const [root, members] of groups) {
     // Anlatılan eşya üstte duranlardır; tek başına duranda kendisi.
     const items = members.length > 1 ? members.filter((pl) => pl !== root) : members;
     /** Verilen eşyalar için merkez, yeni yeri ve bir boşluğa sığıp sığmadığı; kareden geniş olan yerinde kalır. */
-    const room = (some: readonly PlacedLayer[]) => {
+    const room = (some: readonly PlacedLayer[], also: readonly (readonly [number, number])[] = []) => {
       const left = Math.min(...some.map((pl) => pl.x - pl.width / 2));
       const right = Math.max(...some.map((pl) => pl.x + pl.width / 2));
       const top = Math.min(...some.map((pl) => pl.y - pl.height));
       const bottom = Math.max(...some.map((pl) => pl.y));
-      const span = right - left;
-      if (span > hi - lo) return undefined;
+      const wide = right - left;
+      if (wide > hi - lo) return undefined;
       const centre = (left + right) / 2;
-      const bodies = people.flatMap((pl, i): [number, number][] => {
-        if (bottom <= pl.y - pl.height || top >= pl.y) return [];
-        const half = (pl.width * DIALOGUE_PROPS.body) / 2;
-        const head = heads[i]!;
-        const level = bottom > head.y && top < head.y + head.h;
-        return [[Math.min(pl.x - half, level ? head.x : pl.x), Math.max(pl.x + half, level ? head.x + head.w : pl.x)]];
-      });
+      const bodies = blocked(top, bottom);
       let target = centre;
       let fits = true;
-      if (left < lo || right > hi || bodies.some(([a, b]) => centre > a && centre < b)) {
+      if (left < lo || right > hi || bodies.some(([a, b]) => centre > a && centre < b) || also.some(([a, b]) => left < b && right > a)) {
         const gaps: [number, number][] = [];
         let from = lo;
-        for (const [a, b] of [...bodies, ...taken].sort((p, q) => p[0] - q[0])) {
+        for (const [a, b] of [...bodies, ...taken, ...also].sort((p, q) => p[0] - q[0])) {
           gaps.push([from, Math.min(a, hi)]);
           from = Math.max(from, b);
         }
         gaps.push([from, hi]);
-        const spots = gaps.filter(([a, b]) => b - a >= span).map(([a, b]) => clampTo(centre, a + span / 2, b - span / 2));
+        const spots = gaps.filter(([a, b]) => b - a >= wide).map(([a, b]) => clampTo(centre, a + wide / 2, b - wide / 2));
         spots.sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
         fits = spots.length > 0;
-        target = spots[0] ?? clampTo(centre, lo + span / 2, hi - span / 2);
+        target = spots[0] ?? clampTo(centre, lo + wide / 2, hi - wide / 2);
       }
       return { left, right, centre, target, fits };
     };
-    let spot = room(items);
-    if (spot?.fits === false || !spot) {
-      const lead = items.find((pl) => pl.index === key);
-      const own = lead && room([lead]);
-      if (own?.fits) spot = own;
-    }
+    const spot = room(items);
     // Kareden geniş tek nesne (tezgâh, duvar boyu dolap) olduğu gibi kalır.
-    if (!spot) continue;
-    const { left, right, centre, target } = spot;
-    for (const pl of members) pl.x += target - centre;
-    taken.push([left + target - centre, right + target - centre]);
+    const move = spot ? spot.target - spot.centre : 0;
+    const next = new Map(members.map((pl) => [pl, pl.x + move]));
+    // Birlikte sığmıyorlarsa yalnız anlatılan eşya, ötekilerin yanında tabanın üstünde bir boşluğa gider.
+    const lead = items.find((pl) => pl.index === key);
+    if (spot?.fits !== true && lead && items.length > 1 && !items.some((pl) => pl.on === lead.index)) {
+      const [from, to] = span(root, move);
+      const others = items.filter((pl) => pl !== lead).map((pl) => span(pl, move));
+      const own = room([lead], [...others, [lo, from], [to, hi]]);
+      if (own?.fits) next.set(lead, own.target);
+    }
+    // Görünen bir eşyayı kare dışına ya da birinin arkasına itecek kaydırma yapılmaz.
+    if (!items.some((pl) => seen(pl, 0) && !seen(pl, next.get(pl)! - pl.x))) for (const pl of members) pl.x = next.get(pl)!;
+    if (spot) taken.push(...items.map((pl) => span(pl)));
   }
 }
 
