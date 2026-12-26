@@ -162,7 +162,8 @@ function Captions({ captions, typography, lang, visuals, cuts, assets }: { capti
         lineHeight: 1.25,
         color: "white",
         textShadow: "0 3px 12px rgba(0,0,0,0.85)",
-        ...(bold ? { WebkitTextStroke: "3px #111", paintOrder: "stroke fill" } : {}),
+        // Diyalogda altyazı ellerin ve giysinin üstüne de düşer: ince koyu kontur okunur tutar.
+        ...(bold ? { WebkitTextStroke: "3px #111", paintOrder: "stroke fill" } : shown?.vector?.dialogueLayout ? { WebkitTextStroke: "7px rgba(17,17,17,0.85)", paintOrder: "stroke fill" } : {}),
         whiteSpace: "pre-wrap",
       }}
       >

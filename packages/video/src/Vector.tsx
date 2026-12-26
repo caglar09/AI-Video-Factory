@@ -2942,6 +2942,7 @@ function Text({ placed, p, t, seed, accent, dur, craft, paperColor, inkColor, ty
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const clampTo = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Rota i'nin çizilme aralığı (çekim oranı): rotalar sırayla, her biri çekimin ~%45'inde çizilir. */
 const routeWindow = (i: number) => [0.1 + i * 0.15, 0.55 + i * 0.15] as const;
@@ -3433,10 +3434,18 @@ function clearOfCounters(placed: PlacedLayer[], spec: VectorShot, assets: Assets
 function dialogueStage(spec: VectorShot, isPerson: (asset: string) => boolean): VectorShot {
   if (spec.dialogueLayout === "full_element")
     return { ...spec, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } };
+  // Eşya iskeletin sağ elinde durur (aynalanmamış kişide ekranın sağı): soldaki kişi tuttuğunu yanındakinin yüzüne
+  // uzatıyordu (26 Ara, "Boş Demlik": demlik June'un yüzünde). Uçtaki kişi eşyayı dışta tutacak yöne döner.
+  const people = spec.layers.flatMap((layer, i) => (isPerson(layer.asset) ? [i] : [])).sort((a, b) => spec.layers[a]!.x - spec.layers[b]!.x || a - b);
+  const facing = (i: number, flip: boolean) => {
+    if (people.length < 2 || !spec.layers.some((layer) => layer.heldBy === i)) return flip;
+    if (i === people[0]) return true;
+    return i === people.at(-1) ? false : flip;
+  };
   return {
     ...spec,
-    layers: spec.layers.map((layer) =>
-      isPerson(layer.asset) ? { ...layer, on: undefined, anims: layer.anims.filter((a) => a.type !== "walk" && a.type !== "move") } : layer),
+    layers: spec.layers.map((layer, i) =>
+      isPerson(layer.asset) ? { ...layer, flip: facing(i, layer.flip), on: undefined, anims: layer.anims.filter((a) => a.type !== "walk" && a.type !== "move") } : layer),
   };
 }
 
@@ -3445,11 +3454,86 @@ function dialogueCamera(frame: DialogueFrame, floorY: number): VectorShot["camer
   return { zoomFrom: frame.zoom, zoomTo: frame.zoom, panX: 0, focusX: W / 2, focusY: floorY };
 }
 
+/** Diyalogda nesnenin kare kenarından boşluğu (görünen genişliğin payı), kişinin örttüğü orta payı ve yüz kutusunun dışındaki saç. */
+const DIALOGUE_PROPS = { margin: 0.02, body: 0.6, hair: 0.18 } as const;
+
+/**
+ * Kişiler yerleşimin yuvalarına gider, nesneler ise yönetmenin 16:9 koordinatında kalır: dikey karede anlatılan eşya
+ * kadrajın dışında ya da bir gövdenin arkasında kalıyordu (26 Ara, "Boş Demlik": demlik karenin tamamen dışında, leke ve
+ * kupa konuşanın arkasında; yeniden planlar da düzeltemiyordu). Böyle bir eşya, üstünde durduğu mobilya ve yanındakilerle
+ * birlikte görünen en yakın boşluğa yatay kayar; sığacak boşluk yoksa yalnız karenin içine alınır. Kareden geniş bir
+ * tezgâhta yerleşimi üstündekiler belirler. Elde tutulanlar kişiyle gider, set eşyası odanın parçasıdır.
+ */
+function keepPropsInView(placed: readonly PlacedLayer[], people: readonly PlacedLayer[], view: readonly [number, number], fixed: (pl: PlacedLayer) => boolean): void {
+  const byIndex = new Map(placed.map((pl) => [pl.index, pl]));
+  const rootOf = (pl: PlacedLayer): PlacedLayer => {
+    const base = pl.on === undefined ? undefined : byIndex.get(pl.on);
+    return base ? rootOf(base) : pl;
+  };
+  const groups = new Map<PlacedLayer, PlacedLayer[]>();
+  for (const pl of placed) {
+    const root = rootOf(pl);
+    if (pl.heldBy !== undefined || fixed(pl) || people.includes(root)) continue;
+    groups.set(root, [...(groups.get(root) ?? []), pl]);
+  }
+  const margin = (view[1] - view[0]) * DIALOGUE_PROPS.margin;
+  const [lo, hi] = [view[0] + margin, view[1] - margin];
+  const taken: [number, number][] = [];
+  for (const [root, members] of groups) {
+    // Anlatılan eşya üstte duranlardır; tek başına duranda kendisi.
+    const items = members.length > 1 ? members.filter((pl) => pl !== root) : members;
+    const left = Math.min(...items.map((pl) => pl.x - pl.width / 2));
+    const right = Math.max(...items.map((pl) => pl.x + pl.width / 2));
+    const top = Math.min(...items.map((pl) => pl.y - pl.height));
+    const bottom = Math.max(...items.map((pl) => pl.y));
+    const span = right - left;
+    // Kareden geniş tek nesne (tezgâh, duvar boyu dolap) olduğu gibi kalır.
+    if (span > hi - lo) continue;
+    const centre = (left + right) / 2;
+    const bodies = people
+      .filter((pl) => bottom > pl.y - pl.height && top < pl.y)
+      .map((pl): [number, number] => [pl.x - (pl.width * DIALOGUE_PROPS.body) / 2, pl.x + (pl.width * DIALOGUE_PROPS.body) / 2]);
+    let target = centre;
+    if (left < lo || right > hi || bodies.some(([a, b]) => centre > a && centre < b)) {
+      const gaps: [number, number][] = [];
+      let from = lo;
+      for (const [a, b] of [...bodies, ...taken].sort((p, q) => p[0] - q[0])) {
+        gaps.push([from, Math.min(a, hi)]);
+        from = Math.max(from, b);
+      }
+      gaps.push([from, hi]);
+      const spots = gaps.filter(([a, b]) => b - a >= span).map(([a, b]) => clampTo(centre, a + span / 2, b - span / 2));
+      spots.sort((a, b) => Math.abs(a - centre) - Math.abs(b - centre));
+      target = spots[0] ?? clampTo(centre, lo + span / 2, hi - span / 2);
+    }
+    for (const pl of members) pl.x += target - centre;
+    taken.push([left + target - centre, right + target - centre]);
+  }
+}
+
+/**
+ * Bölünmüş panelde tutulan eşya ya bütün görünür ya hiç: ayraca ya da kenara taşan eşya çıkarılır (26 Ara, "Boş
+ * Demlik": demliğin yalnız kapağı görünüyordu), eli de boş sayılır. Kaldırarak gösterilen (show) eşya kalır.
+ */
+function wholeHeld(placed: PlacedLayer[], spec: VectorShot, seen: Box, cam: VectorShot["camera"], width: number, height: number): PlacedLayer[] {
+  const scale = Math.max(width / W, height / H);
+  const { tx, ty, scale: zoom } = cameraAt(cam, 0, false);
+  const x = (v: number) => (v * zoom + tx) * scale + (width - W * scale) / 2;
+  const y = (v: number) => (v * zoom + ty) * scale + (height - H * scale) / 2;
+  // Çizilen yer yerleşim koordinatı değil, tutanın elidir.
+  const drawn = heldFraming(placed, spec.layers);
+  return placed.filter((pl, i) => {
+    if (pl.heldBy === undefined || spec.layers[pl.heldBy]!.anims.some((a) => a.type === "show")) return true;
+    const o = drawn[i]!;
+    return x(o.x - o.width / 2) >= seen.x && x(o.x + o.width / 2) <= seen.x + seen.w && y(o.y - o.height) >= seen.y && y(o.y) <= seen.y + seen.h;
+  });
+}
+
 /**
  * Kişileri yerleşimin yuvalarına koyar (soldan sağa yönetmenin sırasıyla): baş tepesi ve kalça ekrandaki yerlerine gelir,
  * tuttukları nesne onlarla büyür. Yüzü örtecek nesne kişilerin arkasına geçer; yakın ve öğeli yerleşimde bütün nesneler.
  */
-function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number): void {
+function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number, dressing: readonly string[]): void {
   const people = placed
     .filter((pl) => safe[spec.layers[pl.index]!.asset]?.kind === "character")
     .sort((a, b) => spec.layers[a.index]!.x - spec.layers[b.index]!.x || a.index - b.index);
@@ -3480,6 +3564,20 @@ function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, 
     const w = (head.w / rig.width) * pl.width;
     heads.push({ x: x - w / 2, y: y - pl.height + (head.y / rig.height) * pl.height, w, h: (head.h / rig.height) * pl.height });
   });
+  const view = [0, width].map((screen) => ((screen - (width - W * scale) / 2) / scale - tx) / zoom) as [number, number];
+  // Dışa tutulan eşya kare kenarında kesiliyorsa kişi onunla içeri kayar; başı komşusununkine binmeyecek kadar.
+  const drawn = heldFraming(placed, spec.layers);
+  people.forEach((pl, i) => {
+    const held = drawn.filter((o) => o.heldBy === pl.index);
+    if (!held.length) return;
+    const left = view[0] - Math.min(...held.map((o) => o.x - o.width / 2));
+    const right = Math.max(...held.map((o) => o.x + o.width / 2)) - view[1];
+    const gap = (a?: Box, b?: Box) => (a && b ? Math.max(0, b.x - a.x - a.w * (1 + DIALOGUE_PROPS.hair)) : Infinity);
+    const dx = left > 0 ? Math.min(left, gap(heads[i], heads[i + 1])) : right > 0 ? -Math.min(right, gap(heads[i - 1], heads[i])) : 0;
+    for (const o of placed.filter((o) => o === pl || o.heldBy === pl.index)) o.x += dx;
+    heads[i]!.x += dx;
+  });
+  keepPropsInView(placed, people, view, (pl) => dressing.includes(spec.layers[pl.index]!.asset));
   const wide = frame.layout === "wide" || frame.layout === "split";
   for (const pl of placed) {
     if (pl.heldBy !== undefined || people.includes(pl) || pl.z < base) continue;
@@ -3529,10 +3627,11 @@ export function shotModel(
   const bubbled = dropEmptyBubbles(stage, safe);
   // Yönetmen planının saçma jestleri: elde tutma yerleşimi değiştirdiği için önce; işaret ve iş jesti yerleşimden sonra.
   const before = stageBefore(bubbled.spec, safe, dur);
-  const placed = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
+  const laid = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
   // Diyalogda kameranın ve kişilerin yeri yerleşimden gelir: yönetmenin koordinatı yalnız sırayı belirler.
   const fixed = dialogue ? dialogueCamera(dialogue, floorYOf(before.spec, safe)) : undefined;
-  if (dialogue && fixed) arrangeDialogue(placed, before.spec, safe, dialogue, fixed, width, height);
+  if (dialogue && fixed) arrangeDialogue(laid, before.spec, safe, dialogue, fixed, width, height, dressing);
+  const placed = dialogue?.seen && fixed ? wholeHeld(laid, before.spec, dialogue.seen, fixed, width, height) : laid;
   // Set eşyası odanın parçası: kadraja, jestin hedefine (işaret), iş yüzeyine ya da panoya sayılmaz.
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));
   const tops = (o: PlacedLayer) => workTopOf(o, safe[before.spec.layers[o.index]!.asset]);

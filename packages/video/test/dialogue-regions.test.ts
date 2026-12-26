@@ -145,7 +145,7 @@ describe("diyalog alanları", () => {
         if (tall && layout !== "card_speaker") for (const head of heads) expect(head.y + head.h).toBeLessThanOrEqual(1345);
         // Başlar birbirinin yüzünü kapatmaz; üçlüde saçlar hafifçe binebilir.
         for (let i = 0; i < heads.length; i++)
-          for (let j = i + 1; j < heads.length; j++) expect(hits(heads[i]!, heads[j]!)).toBeLessThanOrEqual(0.22 * heads[i]!.w * heads[i]!.h);
+          for (let j = i + 1; j < heads.length; j++) expect(hits(heads[i]!, heads[j]!)).toBeLessThanOrEqual((members.length === 2 ? 0 : 0.22) * heads[i]!.w * heads[i]!.h);
         for (const body of bodies) {
           // Kişinin altında boş zemin kalmaz: kutu karenin alt kenarına yakın ya da altında biter.
           // Dikey üçlüde arkadaki ikisi biraz yukarıda durur.

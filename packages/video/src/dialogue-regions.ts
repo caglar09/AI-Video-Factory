@@ -25,6 +25,8 @@ export interface DialogueFrame {
   textScale: number;
   /** Panelin içinde çiziliyor (bölünmüş ekran). */
   panel: boolean;
+  /** Panelde bir nesnenin bütün görünebildiği alan: altyazı bandı ve ayraç dışında kalan yarı. */
+  seen?: DialogueBox;
   /** Kişi sayısına göre yerler, soldan sağa. */
   slots(count: number): DialogueSlot[];
 }
@@ -71,7 +73,8 @@ const PORTRAIT: Slots = {
     count <= 1
       ? [{ x: 480, top: 660, hip: 1600, maxHead: 560 }]
       : count === 2
-        ? [{ x: 272, top: 730, hip: 1615, maxHead: 400 }, { x: 708, top: 730, hip: 1615, maxHead: 400 }]
+        // Başlar arasında eğilme ve saç payı kalır (400 px başlar 436 px aralıkta birbirine biniyordu; 360 px başta saçlar değiyordu).
+        ? [{ x: 240, top: 750, hip: 1615, maxHead: 344 }, { x: 720, top: 750, hip: 1615, maxHead: 344 }]
         // Üçlü üçgen dizilir: yandakiler arkada ve yukarıda, ortadaki önde; saçlar hafifçe biner, yüzler açık kalır.
         : [{ x: 215, top: 790, hip: 1460, maxHead: 290 }, { x: 485, top: 1000, hip: 1920, maxHead: 320, front: true }, { x: 750, top: 790, hip: 1460, maxHead: 290 }],
 };
@@ -119,7 +122,9 @@ export function dialogueFrame(layout: DialogueLayout, width: number, height: num
       // bu yüzden alt kenar dizden kesebilir (ayakları göstermek için küçültülürse üsttekinden belirgin küçük çıkar).
       ? panel === 0 ? { x: 480, top: 280, hip: 1068, maxHead: 440 } : { x: 480, top: 92, hip: 870, maxHead: 440, knee: true }
       : { x: 480, top: 180, hip: 1058, maxHead: 460 };
-    return { ...base, safe, textScale: stacked ? 2 : 1, panel: true, slots: () => [scaled(slot, sx, sy)] };
+    const top = stacked && panel === 1 ? band!.bottom - box.y : 0;
+    const seen = { x: 0, y: top, w: box.w, h: (stacked && panel === 0 ? band!.top : box.h) - top };
+    return { ...base, safe, seen, textScale: stacked ? 2 : 1, panel: true, slots: () => [scaled(slot, sx, sy)] };
   }
   const vertical = isVertical(width, height);
   const [sx, sy] = [width / (vertical ? 1080 : 1920), height / (vertical ? 1920 : 1080)];

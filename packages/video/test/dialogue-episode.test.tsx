@@ -8,7 +8,7 @@ import { dominantVisual } from "../src/cut.ts";
 import { splitPanelSpecs } from "../src/dialogue-regions.ts";
 import { lintShot } from "../src/lint.ts";
 import { dressVisuals } from "../src/setDressing.ts";
-import { shotFrame, shotModel } from "../src/Vector.tsx";
+import { cameraPoint, heldFraming, shotFrame, shotModel } from "../src/Vector.tsx";
 
 const clock = vi.hoisted(() => ({ frame: 0, width: 1080, height: 1920 }));
 vi.mock("remotion", async (orig) => ({
@@ -163,5 +163,114 @@ describe("diyalog çekiminin denetimi", () => {
     const safe = model.dialogue!.safe;
     expect(out.inset!.at[0]).toBeGreaterThan(safe.x);
     expect(out.inset!.at[0]).toBeLessThan(safe.x + safe.w);
+  });
+});
+
+describe("diyalog çekiminde nesneler karede kalır", () => {
+  const prop = (id: string, width: number, height: number, meta: object) =>
+    VectorAsset.parse({ id, kind: "prop", svg: rect, width, height, meta });
+  const all = {
+    ...assets,
+    table: prop("table", 200, 100, { realHeight: 0.9, grounded: true, surface: 1 }),
+    counter: prop("counter", 900, 100, { realHeight: 0.9, grounded: true, surface: 1 }),
+    pot: prop("pot", 100, 100, { realHeight: 0.3, grounded: true }),
+    clock: prop("clock", 100, 100, { realHeight: 0.3, grounded: false }),
+    chest: prop("chest", 100, 100, { realHeight: 0.9, grounded: true }),
+  };
+  /** Katmanın dikey karedeki yatay yeri (ekran pikseli). */
+  const onScreenX = (spec: VectorShot, dressing: string[] = []) => {
+    const model = shotModel(spec, all, "outline", 1080, 1920, false, 3, dressing, true);
+    return (asset: string) => {
+      const pl = model.placed.find((o) => model.spec.layers[o.index]!.asset === asset)!;
+      const at = (x: number) => (1080 - 1920 * model.fit) / 2 + cameraPoint(model.cam, 0, model.centre, [x, pl.y])[0] * model.fit;
+      return { left: at(pl.x - pl.width / 2), right: at(pl.x + pl.width / 2) };
+    };
+  };
+  const person = { asset: "a", x: 700, depth: 0.3 };
+
+  it("kare dışındaki masa, üstündekiyle birlikte konuşanın yanına kayar", () => {
+    const at = onScreenX(shot("card_speaker", ["a"], { layers: [person, { asset: "table", x: 1700 }, { asset: "pot", x: 1700, on: 1 }] }));
+    const pot = at("pot");
+    expect(pot.left).toBeGreaterThanOrEqual(0);
+    expect(pot.right).toBeLessThanOrEqual(1080);
+    // Konuşanın gövdesinin arkasında da kalmaz.
+    expect((pot.left + pot.right) / 2).toBeGreaterThan((at("a").left + at("a").right) / 2 + (at("a").right - at("a").left) * 0.3);
+    expect((at("table").left + at("table").right) / 2).toBeCloseTo((pot.left + pot.right) / 2, 0);
+  });
+
+  it("iki taşınan nesne üst üste binmez; boşluk yoksa nesne yalnız karenin içine alınır", () => {
+    const two = onScreenX(shot("card_speaker", ["a"], { layers: [person, { asset: "pot", x: 1700 }, { asset: "box", x: 1750 }] }));
+    expect(Math.abs(two("pot").left - two("box").left)).toBeGreaterThan(50);
+    const crowd = onScreenX(shot("wide", ["a", "b"], { layers: [person, { asset: "b", x: 1200, depth: 0.3 }, { asset: "counter", x: 1500 }, { asset: "pot", x: 1800, on: 2 }] }));
+    const pot = crowd("pot");
+    expect(pot.left).toBeGreaterThanOrEqual(0);
+    expect(pot.right).toBeLessThanOrEqual(1080);
+  });
+
+  it("kişiler arasında sığacak boşluk yoksa nesne yine karenin içine alınır", () => {
+    const at = onScreenX(shot("wide", ["a", "b"], { layers: [person, { asset: "b", x: 1200, depth: 0.3 }, { asset: "chest", x: 1900 }] }));
+    const chest = at("chest");
+    expect(chest.right).toBeLessThanOrEqual(1080);
+    expect(chest.left).toBeGreaterThanOrEqual(0);
+    // Sığacak boşluk olmadığından bir kişiyle örtüşür.
+    expect(chest.left).toBeLessThan(at("b").right);
+  });
+
+  it("başların üstündeki, elde tutulan, set eşyası ve kareden geniş nesne yerinde kalır", () => {
+    const layers = [person, { asset: "clock", x: 960, y: 120 }, { asset: "coin", x: 800, heldBy: 0 }, { asset: "shelf", x: 1800 }, { asset: "counter", x: 1500 }];
+    const spec = shot("close", ["a"], { layers });
+    const model = shotModel(spec, all, "outline", 1080, 1920, false, 3, ["shelf"], true);
+    const plain = shotModel({ ...spec, dialogueLayout: undefined }, all, "outline", 1080, 1920, false, 3, ["shelf"], true);
+    const x = (m: typeof model, asset: string) => m.placed.find((o) => m.spec.layers[o.index]!.asset === asset)!.x;
+    for (const asset of ["clock", "shelf", "counter"]) expect(x(model, asset)).toBe(x(plain, asset));
+    const coin = model.placed.find((o) => model.spec.layers[o.index]!.asset === "coin")!;
+    expect(Math.abs(coin.x - x(model, "a"))).toBeLessThan(coin.width * 6);
+  });
+});
+
+describe("diyalogda tutulan eşya ve altyazı", () => {
+  const two = [{ asset: "a", x: 700 }, { asset: "b", x: 1200 }];
+  const flips = (layers: object[]) => shotModel(shot("wide", ["a", "b"], { layers }), assets, "outline", 1080, 1920, false, 3, [], true).spec.layers.map((l) => l.flip);
+
+  it("uçtaki kişi tuttuğu eşyayı yanındakinden uzakta tutacak yöne döner", () => {
+    expect(flips([...two, { asset: "coin", x: 700, heldBy: 0 }, { asset: "coin", x: 1200, heldBy: 1 }]).slice(0, 2)).toEqual([true, false]);
+    expect(flips([{ ...two[0]!, flip: true }, { ...two[1]!, flip: true }]).slice(0, 2)).toEqual([true, true]);
+    // Üçlüde ortadaki yönetmenin yönünde kalır; tek kişi dönmez.
+    const three = shotModel(shot("wide", ["a", "b", "c"], { layers: [...two, { asset: "c", x: 960 }, { asset: "coin", x: 960, heldBy: 2 }] }), { ...assets, c: assets.a! }, "outline", 1080, 1920, false, 3, [], true);
+    expect(three.spec.layers[2]!.flip).toBe(false);
+    expect(flips([two[0]!, { asset: "coin", x: 700, heldBy: 0 }]).slice(0, 1)).toEqual([false]);
+    // Aynı x'te sıra katman sırasıdır.
+    expect(flips([two[0]!, { asset: "b", x: 700 }, { asset: "coin", x: 700, heldBy: 0 }, { asset: "coin", x: 700, heldBy: 1 }]).slice(0, 2)).toEqual([true, false]);
+  });
+
+  it("bölünmüş panelde sığmayan tutulan eşya hiç çizilmez; kaldırılıp gösterilen kalır", () => {
+    const held = (anims: object[], panel?: 0 | 1) =>
+      shotModel(shot("split", ["a"], { layers: [{ asset: "a", x: 700, anims }, { asset: "box", x: 700, heldBy: 0 }] }), assets, "outline", 1080, 960, false, 3, [], false, panel).placed.length;
+    expect(held([], 0)).toBe(1);
+    expect(held([{ type: "show" }], 0)).toBe(2);
+    expect(held([], undefined)).toBe(2);
+  });
+
+  it("kenarda kalacak eşyayı tutan kişi içeri kayar, komşusunun başına binmeden", () => {
+    // Sağdaki kişi için de taşacak kadar geniş bir eşya.
+    const big = { ...assets, coin: VectorAsset.parse({ ...assets.box!, id: "coin", width: 400 }) };
+    const build = (layers: object[], people: string[]) => shotModel(shot("wide", people, { layers }), big, "outline", 1080, 1920, false, 3, [], true);
+    const at = (model: ReturnType<typeof build>, index: number) => model.placed.find((p) => p.index === index)!.x;
+    const coin = (x: number, heldBy: number) => ({ asset: "coin", x, heldBy });
+    const bare = build(two, ["a", "b"]);
+    // Her uç kendi tarafından içeri kayar; aradaki pay saç dahil başlara yetecek kadardır.
+    const left = build([...two, coin(700, 0)], ["a", "b"]);
+    const right = build([...two, coin(1200, 1)], ["a", "b"]);
+    expect(at(left, 0)).toBeGreaterThan(at(bare, 0));
+    expect(at(left, 1)).toBe(at(bare, 1));
+    expect(at(right, 1)).toBeLessThan(at(bare, 1));
+    expect(at(right, 0)).toBe(at(bare, 0));
+    expect(at(left, 0)).toBeLessThan(at(left, 1));
+    // Eşya elde kalır: kişiyle aynı kadar kayar.
+    const drawn = heldFraming(left.placed, left.spec.layers).find((p) => p.index === 2)!;
+    expect(drawn.x).toBeLessThan(at(left, 0));
+    // Tek kişinin komşusu yoktur: eşya kare içine girene kadar kayar.
+    const solo = (layers: object[]) => shotModel(shot("wide", ["a"], { layers }), big, "outline", 300, 1920, false, 3, [], true).placed.find((p) => p.index === 0)!.x;
+    expect(solo([two[0]!, coin(700, 0)])).not.toBe(solo([two[0]!]));
   });
 });
