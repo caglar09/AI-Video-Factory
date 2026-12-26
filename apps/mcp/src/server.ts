@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  DialogueAssistSchema,
   formatText,
   LocalizedError,
   msg,
@@ -54,6 +55,7 @@ import {
   gateDigests,
 } from "@ys/pipeline/light";
 import {
+  assistDialogue,
   approveEpisodeGate,
   assertValidEpisodeId,
   createFootageEpisode,
@@ -173,6 +175,7 @@ export function createDefaultMcpDeps(
 
   return {
     rootDir,
+    dialogueAssist: (input) => assistDialogue(input, { store, ledger }),
     store,
     repo: new EpisodeRepo(store),
     ledgerSnapshot,
@@ -505,6 +508,14 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
 
   const runTool = <T extends Record<string, unknown>>(fn: () => Promise<T>) => runMcpTool(locale, fn);
   recordToolUse(server, deps.rootDir);
+
+  server.registerTool("dialogue_assist", {
+    description: "Compose or revise a dialogue proposal. The result is never saved or applied; LLM usage is billed separately.",
+    inputSchema: DialogueAssistSchema.shape,
+  }, (args) => runTool(async () => {
+    if (!deps.dialogueAssist) throw new LocalizedError(msg("err.dialogue.invalid", { what: "assist" }));
+    return { ...await deps.dialogueAssist(args) };
+  }));
 
   server.registerResource(
     "episodes",

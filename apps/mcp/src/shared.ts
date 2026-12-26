@@ -7,7 +7,7 @@ import {
   UNPRICED_LABEL,
 } from "@ys/core";
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
-import type { EpisodeRepo, EstimateContext } from "@ys/pipeline/light";
+import type { DialogueAssistResult, EpisodeRepo, EstimateContext } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
 import type { McpJobRunner } from "./jobs.ts";
 
@@ -17,6 +17,7 @@ export const DEFAULT_POLL_INTERVAL_MS = 1000;
 
 export interface McpServerDeps {
   rootDir: string;
+  dialogueAssist?: (input: unknown) => Promise<DialogueAssistResult>;
   store: AssetStore;
   repo: EpisodeRepo;
   ledgerSnapshot: () => Promise<{ entries: CostEntry[]; revision: string }>;
