@@ -69,6 +69,7 @@ export function shortTimeline(timeline: Timeline, fromMs: number, toMs: number):
     audio: timeline.audio.filter((a) => a.role === "voice").flatMap(clip),
     captions: words(timeline.captions),
     speech: words(timeline.speech),
+    ...(timeline.elements ? { elements: timeline.elements.flatMap(clip) } : {}),
     // Film: müzik aralığın kendi ritim çizelgesiyle yeniden üretilir.
     ...(timeline.motion ? { motion: { ...timeline.motion, sections: clipSections(timeline.motion.sections, timeline.motion.bpm, fromMs, toMs) } } : {}),
   };

@@ -80,6 +80,13 @@ describe("para ve sürüm", () => {
 });
 
 describe("çekim şeması", () => {
+  it("diyalog yerleşimi isteğe bağlıdır ve yalnız tanımlı biçimleri kabul eder", () => {
+    expect(VectorShot.parse({})).not.toHaveProperty("dialogueLayout");
+    for (const dialogueLayout of ["wide", "close", "split", "card_speaker", "full_element"]) {
+      expect(VectorShot.parse({ dialogueLayout }).dialogueLayout).toBe(dialogueLayout);
+    }
+    expect(VectorShot.safeParse({ dialogueLayout: "unknown" }).success).toBe(false);
+  });
   const base = { id: "s1", sceneId: "sc", kind: "still_motion", description: "d", startMs: 0, endMs: 1000, minMs: 500, maxMs: 1500 };
   it("bitiş başlangıçtan sonra, en kısa en uzundan kısa olmalı", () => {
     expect(Shot.safeParse(base).success).toBe(true);

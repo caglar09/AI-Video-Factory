@@ -207,7 +207,7 @@ export interface CreateEpisodeBody {
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
   youtube?: { url?: unknown; count?: unknown; minSec?: unknown; maxSec?: unknown; transcribe?: unknown; rights?: unknown };
   motion?: { uploads?: unknown; sec?: unknown; vertical?: unknown; colors?: unknown; narration?: unknown };
-  /** Hazır diyalog `{speakers, scenes|lines}` (`readDialogue`); yalnız çizgi videoda. */
+  /** Hazır diyalog `{speakers, scenes|lines, elements?}` (`readDialogue`); yalnız çizgi videoda. */
   dialogue?: unknown;
 }
 

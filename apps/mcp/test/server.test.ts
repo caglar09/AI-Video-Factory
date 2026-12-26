@@ -201,12 +201,13 @@ describe("apps/mcp server and jobs", () => {
           topic: "Sohbet",
           lang: "tr",
           startRun: false,
-          dialogue: { speakers: [{ name: "Anlatıcı", voice: { providerId: "fake:tts", voiceId: "nova" } }], lines: [{ text: "Merhaba.", note: "selam" }] },
+          dialogue: { speakers: [{ name: "Anlatıcı", voice: { providerId: "fake:tts", voiceId: "nova" } }], lines: [{ text: "Merhaba.", note: "selam" }], elements: [{ text: " Başlık ", kind: "card", scene: "s1", line: "l1", speaker: "Anlatıcı", note: "gizli" }] },
         },
       });
       const { episodeId: id } = made.structuredContent as { episodeId: string };
       const state = await repo.load(id);
       expect(state.input.dialogue!.scenes[0]!.lines).toEqual([{ speaker: "sp1", text: "Merhaba.", note: "selam" }]);
+      expect(state.input.dialogue!.elements).toEqual([{ id: "e1", text: " Başlık ", kind: "card", scene: "s1", line: "l1", speaker: "sp1", note: "gizli" }]);
       await repo.save({ ...state, approvals: {}, script: { title: "Sohbet", scenes: [{ id: "s1", beatId: "b1", narration: "Merhaba.", lines: [{ id: "l1", speaker: "sp1", text: "Merhaba." }] }] } } as never);
 
       const edited = await conn.client.callTool({ name: "episode_edit_narration", arguments: { episodeId: id, sceneId: "s1", lineId: "l1", narration: "Selam." } });
@@ -219,6 +220,7 @@ describe("apps/mcp server and jobs", () => {
       const set = await conn.client.callTool({ name: "episode_set_voice", arguments: { episodeId: id, speaker: "sp1", providerId: "fake:tts", voiceId: "ash" } });
       expect(set.structuredContent).toMatchObject({ ok: true });
       expect((await repo.load(id)).input.dialogue!.speakers[0]!.voice).toEqual({ providerId: "fake:tts", voiceId: "ash" });
+      expect((await repo.load(id)).input.dialogue!.elements).toEqual(state.input.dialogue!.elements);
     } finally {
       await conn.close();
     }

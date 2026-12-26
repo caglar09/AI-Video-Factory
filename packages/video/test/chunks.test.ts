@@ -67,6 +67,16 @@ describe("render parçaları: aralıklar", () => {
 });
 
 describe("render parçaları: anahtarlar", () => {
+  it("isteğe bağlı diyalog yerleşimi yalnız bulunduğu parçayı etkiler", async () => {
+    const t = base();
+    const before = await keysOf(t);
+    t.visuals[0] = { ...t.visuals[0]!, vector: { ...t.visuals[0]!.vector!, dialogueLayout: "close" } };
+    const after = await keysOf(t);
+    expect(after.map((key, i) => key !== before[i])).toEqual([true, false, false]);
+    const { dialogueLayout: _, ...oldVector } = t.visuals[0]!.vector!;
+    t.visuals[0] = { ...t.visuals[0]!, vector: oldVector };
+    expect(await keysOf(t)).toEqual(before);
+  });
   it("hashes pinned font contents only when a font selection exists", async () => {
     const t = base();
     const old = await keysOf(t);

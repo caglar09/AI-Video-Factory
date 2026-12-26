@@ -14,9 +14,11 @@ import {
   useVideoConfig,
 } from "remotion";
 import { Ambience } from "./Ambience.tsx";
-import { captionPages, cutLook, cutsOf, type Cut } from "./cut.ts";
+import { captionPages, cutLook, cutsOf, dominantVisual, type Cut } from "./cut.ts";
+import { captionBand } from "./dialogue-regions.ts";
 import { stageFit, VectorScene } from "./Vector.tsx";
 import { Overlays } from "./Overlays.tsx";
+import { ScreenElements } from "./ScreenElements.tsx";
 import { FilmScene } from "./motion-film/Film.tsx";
 
 export type EpisodeProps = { timeline: Timeline };
@@ -129,7 +131,7 @@ export function CutIn({ children, cut, id = "cut" }: { children: ReactNode; cut?
   );
 }
 
-function Captions({ captions, typography, lang }: { captions: Timeline["captions"]; typography?: Typography; lang: string }) {
+function Captions({ captions, typography, lang, visuals, cuts, assets }: { captions: Timeline["captions"]; typography?: Typography; lang: string; visuals: Visual[]; cuts: (Cut | undefined)[]; assets: Timeline["vectorAssets"] }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const nowMs = (frame / fps) * 1000;
@@ -137,37 +139,59 @@ function Captions({ captions, typography, lang }: { captions: Timeline["captions
   const pages = useMemo(() => captionPages(captions), [captions]);
 
   const page = pages.find((p) => nowMs >= p.startMs && nowMs < p.startMs + p.durationMs);
-  if (!page) return null;
+  // Diyalogda bölünmüş ve öğeli karede altyazı ortadaki banda çıkar (dialogue-regions.ts).
+  const shown = dominantVisual(visuals, cuts, frame);
+  const band = captionBand(shown?.vector, assets, width, height);
+  // Bölünmüş ekranda bant iki yarıyı ayırır: altyazı arasında da durur.
+  const strip = band && shown!.vector!.dialogueLayout === "split";
+  if (!page && !strip) return null;
   // Dikeyde altyazı platformun alt arayüzünün üstünde ve sağdaki düğmelerden uzakta (ortalı, iki yandan eşit pay).
   const tall = height > width;
   const bold = typography?.resolved?.captionLook === "bold";
   const face = typography ? typographyPair(typography).body : undefined;
 
-  return (
-    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: tall ? VERTICAL_SAFE.bottom + 20 : 90 }}>
+  const line = "3px solid rgba(255,255,255,0.85)";
+  const text = page && (
+    <div
+      style={{
+        maxWidth: tall ? width - 2 * (VERTICAL_SAFE.right + 10) : "80%",
+        textAlign: "center",
+        fontFamily: face ? fontFamily(face) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
+        fontSize: 54,
+        fontWeight: bold ? Math.max(face!.weight, 700) : face?.weight ?? 800,
+        lineHeight: 1.25,
+        color: "white",
+        textShadow: "0 3px 12px rgba(0,0,0,0.85)",
+        ...(bold ? { WebkitTextStroke: "3px #111", paintOrder: "stroke fill" } : {}),
+        whiteSpace: "pre-wrap",
+      }}
+      >
+      {page.tokens.map((t) => {
+        const active = nowMs >= t.fromMs && nowMs < t.toMs;
+        return (
+          <span key={t.fromMs} style={{ color: active ? "#FFD84D" : "white" }}>
+            {bold ? t.text.toLocaleUpperCase(lang) : t.text}
+          </span>
+        );
+      })}
+    </div>
+  );
+  if (band)
+    return (
       <div
+        data-caption-band
         style={{
-          maxWidth: tall ? width - 2 * (VERTICAL_SAFE.right + 10) : "80%",
-          textAlign: "center",
-          fontFamily: face ? fontFamily(face) : "Inter, 'Noto Sans', 'Segoe UI', sans-serif",
-          fontSize: 54,
-          fontWeight: bold ? Math.max(face!.weight, 700) : face?.weight ?? 800,
-          lineHeight: 1.25,
-          color: "white",
-          textShadow: "0 3px 12px rgba(0,0,0,0.85)",
-          ...(bold ? { WebkitTextStroke: "3px #111", paintOrder: "stroke fill" } : {}),
-          whiteSpace: "pre-wrap",
+          position: "absolute", left: band.x, top: band.y, width: band.w, height: band.h,
+          display: "flex", justifyContent: "center", alignItems: "center",
+          ...(strip ? { background: "#12141c", borderTop: line, borderBottom: line, boxSizing: "border-box" } : {}),
         }}
       >
-        {page.tokens.map((t) => {
-          const active = nowMs >= t.fromMs && nowMs < t.toMs;
-          return (
-            <span key={t.fromMs} style={{ color: active ? "#FFD84D" : "white" }}>
-              {bold ? t.text.toLocaleUpperCase(lang) : t.text}
-            </span>
-          );
-        })}
+        {text}
       </div>
+    );
+  return (
+    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: tall ? VERTICAL_SAFE.bottom + 20 : 90 }}>
+      {text}
     </AbsoluteFill>
   );
 }
@@ -233,7 +257,9 @@ export function Episode({ timeline }: EpisodeProps) {
 
       {timeline.overlays?.length ? <Overlays overlays={timeline.overlays} typography={typography} /> : null}
 
-      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} />}
+      {timeline.elements?.length ? <ScreenElements elements={timeline.elements} visuals={timeline.visuals} assets={timeline.vectorAssets} palette={timeline.palette} lineStyle={timeline.lineStyle} typography={typography} /> : null}
+
+      {timeline.captions.length > 0 && <Captions captions={timeline.captions} typography={typography} lang={timeline.lang} visuals={timeline.visuals} cuts={cuts} assets={timeline.vectorAssets} />}
     </AbsoluteFill>
   );
 }

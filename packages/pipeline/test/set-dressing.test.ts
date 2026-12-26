@@ -39,7 +39,7 @@ describe("set eşyası zaman çizelgesinde", () => {
     dress.mockReturnValue(visuals);
     const s = state({}, { sets: { l1: ["a"] }, vectorProps: { a: { description: "", key: "k/a.svg" } } });
     expect(withSets(TIMELINE, s)).toEqual({ ...TIMELINE, visuals });
-    expect(dress).toHaveBeenCalledWith(TIMELINE.visuals, TIMELINE.vectorAssets, { l1: ["a"] }, 25);
+    expect(dress).toHaveBeenCalledWith(TIMELINE.visuals, TIMELINE.vectorAssets, { l1: ["a"] }, 25, { width: 1920, height: 1080 });
     dress.mockClear();
     expect(withSets(TIMELINE, state({ setDressing: false }, { sets: { l1: ["a"] } }))).toBe(TIMELINE);
     expect(withSets(TIMELINE, state({}))).toBe(TIMELINE);

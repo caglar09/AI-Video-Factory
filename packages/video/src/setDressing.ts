@@ -93,8 +93,10 @@ function noNewIssues(before: LintIssue[], after: LintIssue[]): boolean {
   });
 }
 
-const modelOf = (visual: TimelineVisual, assets: Assets, fps: number): ShotModel =>
-  shotModel(visualVector(visual, assets, fps)!, assets, "outline", 1920, 1080, Boolean(visual.overlay), visual.durationInFrames / fps, visual.dressing);
+const modelOf = (visual: TimelineVisual, assets: Assets, fps: number, size: { width: number; height: number }): ShotModel => {
+  const frame = visual.vector?.dialogueLayout ? size : { width: 1920, height: 1080 };
+  return shotModel(visualVector(visual, assets, fps)!, assets, "outline", frame.width, frame.height, Boolean(visual.overlay), visual.durationInFrames / fps, visual.dressing, frame.height > frame.width);
+};
 
 /**
  * Eşya çekimi bozmadan bu yerde durabilir mi (öbür katmanlar, arkasında kalanlar). room: ilk konuşunda odanın çizili eşya
@@ -159,7 +161,7 @@ function dressable(visual: TimelineVisual, assets: Assets): visual is TimelineVi
  * çekimin mekânı ters açıysa (`~rev`) asıl mekânın eşyaları. Eşyalar katmanların sonuna eklenir (dizinler değişmez),
  * kimlikleri `dressing`e yazılır.
  */
-export function dressVisuals(visuals: TimelineVisual[], assets: Assets, sets: Record<string, string[]>, fps: number): TimelineVisual[] {
+export function dressVisuals(visuals: TimelineVisual[], assets: Assets, sets: Record<string, string[]>, fps: number, size = { width: 1920, height: 1080 }): TimelineVisual[] {
   // Mekân → eşya → yeri: hangi duvarda (çekimin arka planı; ters açı öbür duvar) ve x.
   const memory = new Map<string, Map<string, { view: string; x: number }>>();
   return visuals.map((visual) => {
@@ -175,8 +177,8 @@ export function dressVisuals(visuals: TimelineVisual[], assets: Assets, sets: Re
     });
     if (!pieces.length) return visual;
     let current = visual;
-    let model = modelOf(current, assets, fps);
-    let issues = lintShot(current, assets, { fps });
+    let model = modelOf(current, assets, fps, size);
+    let issues = lintShot(current, assets, { fps, ...size });
     let added = 0;
     // İlk yer yalnız seyrek karede seçilir (yönetmenin katmanları; eklenen eşyalar sayılmaz).
     const bare = visual.vector.layers.length <= SET.sparse ? fixturesOf(assets[view]!) : undefined;
@@ -188,9 +190,9 @@ export function dressVisuals(visuals: TimelineVisual[], assets: Assets, sets: Re
       for (const x of xs) {
         const layer = VectorLayer.parse({ asset: id, x, depth: SET.depth });
         const next = { ...current, vector: { ...current.vector, layers: [...current.vector.layers, layer] }, dressing: [...(current.dressing ?? []), id] };
-        const after = modelOf(next, assets, fps);
+        const after = modelOf(next, assets, fps, size);
         if (!fits(assets, model, after, current.vector.layers.length, spot ? undefined : bare)) continue;
-        const found = lintShot(next, assets, { fps });
+        const found = lintShot(next, assets, { fps, ...size });
         if (!noNewIssues(issues, found)) continue;
         current = next;
         model = after;

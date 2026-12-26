@@ -117,7 +117,7 @@ export interface EpisodeArgs {
   color?: string[];
   asset?: string[];
   narration?: boolean;
-  /** Hazır diyalog dosyası (JSON): `{topic?, lang?, speakers, scenes|lines}`. */
+  /** Hazır diyalog dosyası (JSON): `{topic?, lang?, speakers, scenes|lines, elements?}`. */
   dialogue?: string;
   /** voice: diyalogda sesi değişen konuşan. */
   speaker?: string;

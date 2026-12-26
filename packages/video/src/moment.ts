@@ -1,5 +1,6 @@
 import { ARM_GESTURES, type Timeline, type VectorAnim, type VectorAnimType } from "@ys/core";
 import { bubbleSize, sayWindow } from "./bubble.ts";
+import { ELEMENT } from "./element-layout.ts";
 import { visualVector } from "./entrance.ts";
 import { revealWindow } from "./kinetic-timing.ts";
 import { filmStill } from "./motion-film/timing.ts";
@@ -86,4 +87,24 @@ export function stillMoment(visual: Visual, assets: Assets, fps: number, bpm?: n
     const [s, b] = [score(p), score(best)];
     return s > b || (s === b && Math.abs(p - STILL.at) < Math.abs(best - STILL.at)) ? p : best;
   }, fallback);
+}
+
+/**
+ * İnceleme karesinin bölümdeki kare numarası. Çekimde ekran öğesi varsa kare onun açılışı (liste maddeleri dahil)
+ * bittikten sonra ve kapanmadan önce alınır: yoksa denetçi öğeyi hiç görmez ya da yarım görür.
+ */
+export function stillFrame(visual: Visual, assets: Assets, fps: number, bpm?: number, elements: NonNullable<Timeline["elements"]> = []): number {
+  const frame = visual.fromFrame + Math.floor(visual.durationInFrames * stillMoment(visual, assets, fps, bpm));
+  const last = visual.fromFrame + visual.durationInFrames - 1;
+  const windows = elements.flatMap((e) => {
+    const [from, to] = [Math.max(visual.fromFrame, e.fromFrame), Math.min(last, e.fromFrame + e.durationInFrames - 1)];
+    if (from > to) return [];
+    const settled = Math.max(from, e.fromFrame + Math.ceil((ELEMENT.enterSec + ELEMENT.itemsSec) * fps));
+    const leaving = Math.min(to, e.fromFrame + e.durationInFrames - 1 - Math.ceil(ELEMENT.exitSec * fps));
+    const middle = Math.floor((from + to) / 2);
+    return [settled <= leaving ? [settled, leaving] as const : [middle, middle] as const];
+  });
+  const [window] = windows;
+  if (!window || windows.some(([from, to]) => frame >= from && frame <= to)) return frame;
+  return Math.min(window[1], Math.max(window[0], frame));
 }

@@ -62,7 +62,8 @@ import { Ambience, weatherIn } from "./Ambience.tsx";
 import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure } from "./crowd.tsx";
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
-import { speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
+import { speakShare, speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
+import { captionBand, dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -292,6 +293,8 @@ interface Attention {
   board?: readonly [number, number];
   /** Konuşulana dönüş (facingOf; −1…1, iskelet yönü): önden çizimde yüz parçaları o yana kayar. 3D figürde yok (gerçekten döner). */
   facing?: number;
+  /** Diyalogda dinleme payı (Focus.listen). */
+  listen?: number;
   /** Yanındaki kişiyle arasındaki orta çizgi (iskelet x): işaret eden ve anlatan el onu geçmez (SPACE); uzatmada yok. */
   space?: number;
   rig?: Rig;
@@ -690,7 +693,10 @@ function rigPose(
   // bakar (ara ara kameraya döner): rastgele gezinen gözler karakterleri birbirinden kopuk gösteriyordu.
   const look = Math.floor(t / 2.5 + r("lk") * 3);
   const glance = random(`${seed}-look-${look}`);
-  part("eyes").tx = face.lookX ?? (attention.lookDir && glance < 0.75 ? attention.lookDir * 5 + (glance - 0.375) * 3 : (glance - 0.5) * 8);
+  const wander = attention.lookDir && glance < 0.75 ? attention.lookDir * 5 + (glance - 0.375) * 3 : (glance - 0.5) * 8;
+  // Diyalogda dinleyen gözünü konuşandan ayırmaz.
+  const { listen } = attention;
+  part("eyes").tx = face.lookX ?? (listen && attention.lookDir ? wander + (attention.lookDir * 5 - wander) * listen : wander);
   // Konuşulana dönük baş (FACING): yüz parçaları başın içinde o yana kayar, baş hafifçe o yana eğilir.
   const facing = attention.facing ?? 0;
   part("head").tx += FACING.head * facing;
@@ -703,16 +709,21 @@ function rigPose(
   // Dinleyenin dinlenme pozu (çekim boyunca): serbest, bir eli belde ya da elleri önde kavuşmuş. Bir sıra insanın hepsi
   // kollar yanda aynı pozda duruyordu (inceleme: "stiff lineup"). Jest yapan, konuşan, bir şey tutan, oturan, yürüyen
   // ya da yandan görünen için yok; pozdaki kişi kendiliğinden el hareketi yapmaz.
+  // Diyalogda konuşanların "talk"ı çekim boyu sürer: kimin dinlediğini ses söyler (listen), poz o payla girer. Dinleyene
+  // yazılmış "explain" konuşma jesti olduğundan susarken söner.
+  const busyArm = (a: VectorAnim) => ARM_GESTURES.includes(a.type) && !(a.type === "explain" && listen !== undefined);
+  const spoken = (a: VectorAnim) => (a.type === "explain" && listen !== undefined ? 1 - listen : 1);
   const rest: RestPose =
-    sitting || side || attention.holding || anims.some((a) => ARM_GESTURES.includes(a.type) || a.type === "talk" || a.type === "walk") ? "relaxed" : restPoseOf(seed, expression);
+    sitting || side || attention.holding || anims.some((a) => busyArm(a) || a.type === "walk" || (a.type === "talk" && listen === undefined)) ? "relaxed" : restPoseOf(seed, expression);
+  const restW = rest === "relaxed" ? 0 : (listen ?? 1);
   // Kolların serbestliği (0–1): yürüyüş ve kol jesti girdikçe azalır, bitince yavaşça geri gelir. Eskiden açık/kapalı bir
   // koşuldu: yürüyüş durunca ya da jestin penceresi kapanınca yarıdaki kendiliğinden el hareketi tek karede tam güçle
   // beliriyordu (3 Kas denetimi: çekimlerin %30'unda ön kol bir karede 25–70° sıçrıyordu).
-  const armWeight = Math.max(0, ...anims.filter((a) => ARM_GESTURES.includes(a.type)).map((a) => Math.min(1, Math.max(0, gestureWeight(p, a, dur)))));
+  const armWeight = Math.max(0, ...anims.filter((a) => ARM_GESTURES.includes(a.type)).map((a) => Math.min(1, Math.max(0, gestureWeight(p, a, dur))) * spoken(a)));
   // Yürüyüş de: başlamadan 1 sn önce susar, bitince 0,6 sn'de geri gelir (adım genliği hızdan gelir; yürüyüş yavaş
   // başladığı için ilk karelerde sıfırdı, kalkık el 3 karede iniyordu).
   const walking = Math.max(0, ...anims.filter((a) => a.type === "walk").map((a) => nearness(p, a, dur, 1, 0.6)));
-  const free = rest === "relaxed" ? Math.max(0, 1 - Math.max(gait.amount, walking)) * (1 - armWeight) : 0;
+  const free = Math.max(0, 1 - Math.max(gait.amount, walking)) * (1 - armWeight) * (1 - restW);
   // Konuşuyor (talk penceresinde) ve kelime zamanı var: jestler sesin vurgularına bağlanır.
   const talking = Math.max(0, ...anims.filter((a) => a.type === "talk").map((a) => Math.min(1, gestureWeight(p, a, dur))));
   const voice = talking > 0 ? attention.voice : undefined;
@@ -809,42 +820,42 @@ function rigPose(
     if (!attention.holding) part("forearm-r").rotate += STANCE.elbow * onL;
     part("forearm-l").rotate -= STANCE.elbow * onR;
   }
-  if (rest === "hip") {
+  // Dinlenme pozu restW payıyla girer (diyalog dışında 1: olduğu gibi).
+  const settle = (k: PosePart, field: keyof PartPose, target: number) => {
+    part(k)[field] += (target - part(k)[field]) * restW;
+  };
+  if (restW > 0 && rest === "hip") {
     // Bir el belde (hands_on_hips'in tek kolu); öbür kol serbest.
     const hand = random(`${seed}-rh`) < 0.5 ? "l" : "r";
     const out = hand === "r" ? -1 : 1;
-    part(`arm-${hand}`).rotate = out * 30;
-    part(`forearm-${hand}`).rotate = -out * 65;
-    part(`hand-${hand}`).rotate = 0;
-  } else if (rest === "clasped") {
+    settle(`arm-${hand}`, "rotate", out * 30);
+    settle(`forearm-${hand}`, "rotate", -out * 65);
+    settle(`hand-${hand}`, "rotate", 0);
+  } else if (restW > 0 && rest === "clasped") {
     // Eller karnın önünde kavuşur (IK: iki el de göbeğin önüne, birbirine değecek kadar yakın).
+    // Endişe: eller birbirini ovuşturur (bilekler ters yönde), omuzlar kalkık.
+    const worried = expression === "worried";
+    const wring = worried ? Math.sin(t * MOOD_POSE.wringHz * 2 * Math.PI) * MOOD_POSE.wring : 0;
     for (const hand of ["l", "r"] as const) {
       const ik = reach(RIG.pivots[`arm-${hand}`], [RIG.width / 2 + (hand === "r" ? 6 : -6), targetY(REST.clasp)], ARM.upper, ARM.reach);
-      part(`arm-${hand}`).rotate = ik.arm;
-      part(`forearm-${hand}`).rotate = ik.forearm;
-      part(`hand-${hand}`).rotate = 0;
+      settle(`arm-${hand}`, "rotate", ik.arm);
+      settle(`forearm-${hand}`, "rotate", ik.forearm);
+      settle(`hand-${hand}`, "rotate", hand === "l" ? wring : -wring);
+      if (worried) part(`arm-${hand}`).ty -= MOOD_POSE.shoulders * restW;
     }
-    if (expression === "worried") {
-      // Endişe: eller birbirini ovuşturur (bilekler ters yönde), omuzlar kalkık.
-      const wring = Math.sin(t * MOOD_POSE.wringHz * 2 * Math.PI) * MOOD_POSE.wring;
-      part("hand-l").rotate = wring;
-      part("hand-r").rotate = -wring;
-      part("arm-l").ty -= MOOD_POSE.shoulders;
-      part("arm-r").ty -= MOOD_POSE.shoulders;
-    }
-  } else if (rest === "crossed") {
+  } else if (restW > 0 && rest === "crossed") {
     // Öfke: kollar göğsün altında kavuşmuş (arms_crossed'in pozu).
-    for (const [k, field, v] of CROSSED) part(k)[field] = v;
-  } else if (rest === "slumped") {
+    for (const [k, field, v] of CROSSED) settle(k, field, v);
+  } else if (restW > 0) {
     // Üzüntü: üst gövde çöker (kalçadan kısalır), baş düşer, kollar sarkık kalır; kendiliğinden el hareketi yok.
-    part("torso").sy *= MOOD_POSE.slump;
-    part("head").ty += MOOD_POSE.head;
+    part("torso").sy *= 1 - (1 - MOOD_POSE.slump) * restW;
+    part("head").ty += MOOD_POSE.head * restW;
   }
 
   // --- Claude'un istediği jestler: hazırlık + taşmayla girer (gestureWeight), ön kol üst kolu geriden izler.
   for (const a of anims) {
-    const arm = gestureWeight(p, a, dur);
-    const fore = gestureWeight(p, a, dur, FOREARM_LAG);
+    const arm = gestureWeight(p, a, dur) * spoken(a);
+    const fore = gestureWeight(p, a, dur, FOREARM_LAG) * spoken(a);
     if (arm === 0 && fore === 0) continue;
     // Baş sallama ve konuşma genliği taşmaz.
     const w = Math.min(1, Math.max(0, arm));
@@ -1258,11 +1269,13 @@ function rigPose(
           }
         } else part("mouth").sy = Math.sign(face.mouth) * (0.35 + Math.abs(Math.sin(t * 13)) * 0.9 * w + (1 - w) * 0.65);
         if (voice) {
-          // Vurguda baş iner kalkar, öbek başında kaşlar kalkar; baş ve gövde arada yalnız hafifçe salınır.
-          part("head").ty += voice.nod * 3.5 * w;
-          part("brows").ty -= voice.brow * 3.5 * w;
-          part("head").rotate += Math.sin(t * 1.7) * 1.2 * w;
-          part("torso").rotate += (Math.sin(t * 1.3) * 0.8 + voice.nod * 0.8) * w;
+          // Vurguda baş iner kalkar, öbek başında kaşlar kalkar; baş ve gövde arada yalnız hafifçe salınır. Diyalogda
+          // dinlerken susar.
+          const say = w * (1 - (listen ?? 0));
+          part("head").ty += voice.nod * 3.5 * say;
+          part("brows").ty -= voice.brow * 3.5 * say;
+          part("head").rotate += Math.sin(t * 1.7) * 1.2 * say;
+          part("torso").rotate += (Math.sin(t * 1.3) * 0.8 + voice.nod * 0.8) * say;
         } else {
           // Kelime zamanı yok: baş, kaş ve gövde sabit ritimle oynar.
           part("brows").ty += Math.sin(t * 4) * 2 * w;
@@ -1454,6 +1467,8 @@ export interface Focus {
   gaze?: number;
   /** Diyalogda sözün bu kişideki payı (0 dinliyor, 1 konuşuyor): dinleyen tam, konuşan kısmen döner. */
   turn?: number;
+  /** Diyalogda dinleme payı (0 konuşuyor, 1 dinliyor): dinlenme pozu bu payla girer; diyalog değilse yok. */
+  listen?: number;
   /** Elinde bir şey tutuyor (nesne sağ eli izler). */
   holding?: boolean;
   /** give alıcısının göğsü (tuval). */
@@ -2160,6 +2175,7 @@ function motionOf(
     ...(focus.aimSpan ? { span: focus.aimSpan.map((y) => (y - tr.y - (placed.y - placed.height)) / k) as [number, number] } : {}),
     lookDir: focus.gaze !== undefined ? (layer.flip ? -focus.gaze : focus.gaze) : focus.lookX === undefined ? undefined : Math.sign(toRigX(focus.lookX) - RIG.width / 2),
     holding: focus.holding,
+    ...(focus.listen === undefined ? {} : { listen: focus.listen }),
     receiver: focus.receiver ? [toRigX(focus.receiver[0]), (focus.receiver[1] - tr.y - (placed.y - placed.height)) / k] : undefined,
     ...(focus.work === undefined ? {} : { workY: (focus.work - tr.y - (placed.y - placed.height)) / k }),
     ...(focus.board ? { board: [toRigX(focus.board[0]), (focus.board[1] - tr.y - (placed.y - placed.height)) / k] as const } : {}),
@@ -2686,6 +2702,15 @@ function fit(text: string, size: number, width: number): { size: number; lines: 
   return { size, lines: lines(size) };
 }
 
+/** Yazıların durabileceği alan (tuval px); top/bottom/scale yalnız diyalog yerleşiminde verilir. */
+export interface TextBounds {
+  left: number;
+  right: number;
+  top?: number;
+  bottom?: number;
+  scale?: number;
+}
+
 /**
  * Yazıları yerleştirir: bilgi kartı satırları sol üstte alt alta, kişi etiketleri kendi yerinde (altyazı bölgesinin
  * üstüne sıkıştırılır; yatayda örtüştüğü kartın ya da etiketin altına iner, birbirine binmez). En fazla iki yazı. vertical: 9:16'da kart kırpılan
@@ -2695,7 +2720,7 @@ export function layoutTexts(
   texts: VectorText[],
   vertical = false,
   anchor: (text: VectorText) => TagAnchor | undefined = (text) => ({ x: text.x, y: text.y }),
-  bounds: { left: number; right: number } = { left: 0, right: W },
+  bounds: TextBounds = { left: 0, right: W },
   /** Ekranda karakterlerin kafa ve üst gövdesi: bilgi kartı onları örtecekse karşı üst köşeye geçer. */
   occupied: Box[] = [],
   /** Kartın örtmemesi gereken yerler: yüzler ve etiketlerin kafa üstündeki yeri (cardAvoid). */
@@ -2706,13 +2731,17 @@ export function layoutTexts(
   // Dayanağı olmayan etiket (adı geçen kişi bu çekimde yok) gösterilmez ve sınırdan yer kapmaz: ayıklama sınırdan önce.
   const anchors = new Map(texts.filter((text) => text.style === "label").map((text) => [text, anchor(text)]));
   const shown = texts.filter((text) => text.style !== "label" || anchors.get(text)).slice(0, MAX_TEXTS);
-  let cardBottom = CARD.top;
-  const margin = vertical ? Math.max(CARD.verticalX, Math.ceil(bounds.left + 24)) : CARD.x;
-  const rightEdge = vertical ? Math.min(W - CARD.verticalX, Math.floor(bounds.right)) : W - CARD.x;
+  const { top: first = TEXT_TOP, bottom: last = TEXT_BOTTOM, scale = 1 } = bounds;
+  const cardTop = Math.max(CARD.top, first);
+  // Sınır verilmişse (diyalog) kart da ona sığar: yatay bölünmüş panelde sol kenar tuvalin ortasındadır.
+  const cardWidth = bounds.top === undefined ? CARD.width : Math.min(CARD.width, bounds.right - bounds.left - 48);
+  let cardBottom = cardTop;
+  const margin = Math.max(vertical ? CARD.verticalX : CARD.x, Math.ceil(bounds.left + 24));
+  const rightEdge = Math.min(vertical ? W - CARD.verticalX : W - CARD.x, Math.floor(bounds.right));
   const card = shown
     .filter((text) => text.style !== "label")
     .map((text) => {
-      const { size, lines } = fit(text.text, TEXT_SIZE[text.style], CARD.width);
+      const { size, lines } = fit(text.text, TEXT_SIZE[text.style] * scale, cardWidth);
       const y = cardBottom;
       const height = lines * size * 1.15 + size * 0.3;
       cardBottom += height + CARD.gap;
@@ -2720,15 +2749,15 @@ export function layoutTexts(
     });
   // Kart sol üstte bir karakterin başını ya da kaldırdığı kolunu örtüyorsa (3 Kas, Pascal: "1970" kartı sevinen kişinin
   // elinin üstündeydi) ve sağ üst belirgin biçimde boşsa kart sağa, sağa yaslı geçer.
-  const blockWidth = Math.max(0, ...card.map((c) => plateWidth(c.text.text, c.size, CARD.width)));
-  const block = (x: number): Box => ({ x, y: CARD.top, w: blockWidth, h: cardBottom - CARD.top });
+  const blockWidth = Math.max(0, ...card.map((c) => plateWidth(c.text.text, c.size, cardWidth)));
+  const block = (x: number): Box => ({ x, y: cardTop, w: blockWidth, h: cardBottom - cardTop });
   const covered = (b: Box) => occupied.reduce((n, o) => n + overlap(b, o), 0) * weight;
   // Solda kayda değer bir örtüşme varsa (kartın %15'i; kenara değen kol sayılmaz) ve sağ belirgin biçimde boşsa
   // (örtülen alan yarıdan az) geçer; eşitlikte yerinde kalır.
   const lo = margin;
   const hi = Math.max(lo, rightEdge - blockWidth);
   const leftCovered = covered(block(lo));
-  let right = card.length > 0 && leftCovered > blockWidth * (cardBottom - CARD.top) * 0.15 && covered(block(hi)) < leftCovered / 2;
+  let right = card.length > 0 && leftCovered > blockWidth * (cardBottom - cardTop) * 0.15 && covered(block(hi)) < leftCovered / 2;
   // Köşedeki kart bir yüzü (ya da bir etiketin kafa üstündeki yerini) örtüyorsa yüzlerin arasındaki boşluğa kayar (5 Kas:
   // iki kişilik yakın çekimde yüzler iki üst köşedeydi, kart hangi köşeye geçse birini örtüyordu; 8 text_on_face'in 7'si).
   // Adaylar iki köşe ve her yüzün iki yanı; en az yüz örten, eşitlikte en az gövde örten, sonra köşe, sonra en yakını.
@@ -2760,20 +2789,20 @@ export function layoutTexts(
   // kendi kafalarının üstünde kalır (eskiden ikincisi her durumda alta itilip yüzün üstüne düşüyordu; inceleme
   // "text_overlap", 1 Kas). Alt sınırı aşarsa etiketler birlikte yukarı kayar.
   const boxes = card.map((c) => {
-    const w = plateWidth(c.text.text, c.size, CARD.width);
+    const w = plateWidth(c.text.text, c.size, cardWidth);
     const left = right ? c.x - w : c.x;
     return { left, right: left + w, bottom: c.y + c.height };
   });
-  let bottom: number = TEXT_TOP;
+  let lowest = first;
   for (const t of tags) {
     const left = t.x - t.half;
     const right = t.x + t.half;
     for (const b of boxes) if (left < b.right + TEXT_GAP && right > b.left - TEXT_GAP) t.y = Math.max(t.y, b.bottom + TEXT_GAP + t.height / 2);
-    t.y = Math.max(t.y, TEXT_TOP + t.height / 2);
+    t.y = Math.max(t.y, first + t.height / 2);
     boxes.push({ left, right, bottom: t.y + t.height / 2 });
-    bottom = Math.max(bottom, t.y + t.height / 2);
+    lowest = Math.max(lowest, t.y + t.height / 2);
   }
-  const overflow = bottom - TEXT_BOTTOM;
+  const overflow = lowest - last;
   if (overflow > 0) for (const t of tags) t.y -= overflow;
   return [
     ...card.map(({ text, x, y, size }) => ({ text, x, y, size, card: true, ...(right ? { right } : {}) })),
@@ -2782,16 +2811,19 @@ export function layoutTexts(
 }
 
 /** Etiketin yeri (kart ve öteki etiketler itmeden önce): kafaya bağlıysa kafanın hemen üstünde, sınırların içinde. */
-function tagSpot(text: VectorText, at: TagAnchor, bounds: { left: number; right: number }) {
-  const { size, lines } = fit(text.text, TEXT_SIZE.label, TAG_WIDTH);
+function tagSpot(text: VectorText, at: TagAnchor, bounds: TextBounds) {
+  const { top = TEXT_TOP, bottom = TEXT_BOTTOM, scale = 1 } = bounds;
+  const { size, lines } = fit(text.text, TEXT_SIZE.label * scale, TAG_WIDTH);
   const height = lines * size * 1.15;
   // Kafaya bağlı etiket kafanın hemen üstünde durur (y kafanın tepesi); değilse y etiketin ortasıdır.
   const above = at.y - height / 2 - TAG_LIFT;
   // Büyük baş kadrajın üstüne dayanınca üst sınıra itilen etiket saçın üstüne biniyordu: o durumda çenenin altında durur.
-  const y = !at.head ? at.y : at.under !== undefined && above < TEXT_TOP ? at.under + height / 2 + TAG_LIFT : above;
+  const y = !at.head ? at.y : at.under !== undefined && above < top ? at.under + height / 2 + TAG_LIFT : above;
   // Kenar sınırı yazının kendi genişliğiyle: kenardaki kişinin etiketi ondan uzağa itilmesin.
   const half = plateWidth(text.text, size, TAG_WIDTH) / 2;
-  return { x: Math.min(bounds.right - half - 24, Math.max(bounds.left + half + 24, at.x)), y: Math.min(TEXT_BOTTOM, Math.max(TEXT_TOP, y)), size, height, half };
+  // Yazı plakası tümüyle sınırın içinde (diyalog): merkez üstten ve alttan yarım plaka içeri.
+  const inset = bounds.top === undefined ? 0 : Math.max(height, size * 1.4) / 2;
+  return { x: Math.min(bounds.right - half - 24, Math.max(bounds.left + half + 24, at.x)), y: Math.min(bottom - inset, Math.max(top + inset, y)), size, height, half };
 }
 
 /** Yazının ekrandaki kaba kutusu (büyütme balonu ve animasyon denetimi): sağdaki kartta x satırın sağ kenarıdır. */
@@ -3185,7 +3217,17 @@ export function VectorScene({
   const vector = useMemo(() => withTalk(visualVector(visual, assets, fps)!, assets, speakers), [visual, assets, fps, speakers]);
   const dressing = visual.dressing;
   const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical), [vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical]);
-  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), lone: speakers.length === 1 }, width, height, insets, overlay });
+  // Bölünmüş ekranın iki yarısı ayrı çizilir; her biri kendi kadrajıyla kareyi kenara kadar doldurur.
+  const panels = useMemo(() => {
+    if (vector.dialogueLayout !== "split") return [];
+    const boxes = splitPanels(width, height);
+    return splitPanelSpecs(vector, assets).map((panel, i) => {
+      const box = boxes[i]!;
+      return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, i as 0 | 1) };
+    });
+  }, [vector, assets, lineStyle, width, height, dur, dressing]);
+  const listening = (asset: string) => 1 - speakShare(turns, ms, asset);
+  const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, speech: { voiceOf, turn: turnAt(turns, ms), listening, lone: speakers.length === 1 }, width, height, insets, overlay });
   const [c0 = "#1d2433", c1 = "#3a4a66", accent = "#ffd84d"] = palette;
   const grain = useMemo(() => textureLayer(texture, `${visual.shotId}-tex`), [texture, visual.shotId]);
   const paper = paperOf(texture, palette);
@@ -3193,12 +3235,41 @@ export function VectorScene({
   const light = [...palette].sort((a, b) => lightness(b) - lightness(a))[0] ?? "#ffffff";
   // Yağmur ve kar odanın içine yağmaz (Ambience weatherIn).
   const weather = weatherIn(ambience, model.bg);
+  if (panels.length === 2) {
+    const turn = turnAt(turns, ms);
+    const tall = height > width;
+    // Ortadaki ayraç: koyu şerit, iki yanında ince açık çizgi.
+    const line = "3px solid rgba(255,255,255,0.85)";
+    const seam: CSSProperties = tall
+      ? { left: 0, width, top: height / 2 - 7, height: 8, borderTop: line, borderBottom: line }
+      : { top: 0, height, left: width / 2 - 7, width: 8, borderLeft: line, borderRight: line };
+    return (
+      <AbsoluteFill style={{ overflow: "hidden", background: c0 }}>
+        {panels.map((panel, i) => {
+          const { box, model: local } = panel;
+          const name = `${visual.shotId}-panel-${i}`;
+          // Her yarıdaki kişi ötekine bakar: dikeyde aşağı ya da yukarı, yatayda yana.
+          const gaze = tall ? { panelGaze: 0, panelGazeY: i === 0 ? 1 : -1 } : { panelGaze: i === 0 ? 1 : -1 };
+          const p = shotFrame(local, { shotId: name, frame, fps, durationInFrames: visual.durationInFrames,
+            speech: { voiceOf, turn, listening, lone: false, ...gaze }, width: box.w, height: box.h, insets, overlay: false });
+          return (
+            <div key={panel.person} data-panel={i} style={{ position: "absolute", left: box.x, top: box.y, width: box.w, height: box.h, overflow: "hidden" }}>
+              <ShotStage {...local} {...p} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} visual={{ ...visual, shotId: name }} {...{ lineStyle, grain, texture, paper, light, c0, c1, accent }} width={box.w} height={box.h} ambience={weather} />
+            </div>
+          );
+        })}
+        <div data-seam style={{ position: "absolute", background: "#12141c", boxSizing: "content-box", ...seam }} />
+      </AbsoluteFill>
+    );
+  }
   return <ShotStage {...model} {...shot} world={world} typography={typography} craft={styleCraftOf(visual.stylePack)} {...{ visual, lineStyle, grain, texture, paper, light, c0, c1, accent, width, height }} ambience={weather} />;
 }
 
 /** Çekimin kareden bağımsız kurgusu: temizlenmiş varlıklar, yerleşim ve son kamera (render ve denetim aynı sonucu görür). */
 export interface ShotModel {
   spec: VectorShot;
+  /** Diyalog yerleşimi: ekran pikselinde güvenli alan, öğe alanı ve kişi yerleri. */
+  dialogue?: DialogueFrame;
   safe: Assets;
   placed: PlacedLayer[];
   bg?: VectorAsset;
@@ -3356,6 +3427,69 @@ function clearOfCounters(placed: PlacedLayer[], spec: VectorShot, assets: Assets
 }
 
 /**
+ * Diyalog çekiminin sahnesi: tam öğe karesinde yalnız oda kalır; öteki yerleşimlerde kişiler yürümez ve bir şeyin
+ * üstünde oturmaz (yerlerini yerleşim verir).
+ */
+function dialogueStage(spec: VectorShot, isPerson: (asset: string) => boolean): VectorShot {
+  if (spec.dialogueLayout === "full_element")
+    return { ...spec, layers: [], texts: [], effects: undefined, three: undefined, math: undefined, crowd: undefined, key: undefined, callout: undefined, camera: { zoomFrom: 1, zoomTo: 1, panX: 0 } };
+  return {
+    ...spec,
+    layers: spec.layers.map((layer) =>
+      isPerson(layer.asset) ? { ...layer, on: undefined, anims: layer.anims.filter((a) => a.type !== "walk" && a.type !== "move") } : layer),
+  };
+}
+
+/** Yerleşimin kamerası: sabit, zemin çizgisi yerinde kalacak biçimde yaklaşır. */
+function dialogueCamera(frame: DialogueFrame, floorY: number): VectorShot["camera"] {
+  return { zoomFrom: frame.zoom, zoomTo: frame.zoom, panX: 0, focusX: W / 2, focusY: floorY };
+}
+
+/**
+ * Kişileri yerleşimin yuvalarına koyar (soldan sağa yönetmenin sırasıyla): baş tepesi ve kalça ekrandaki yerlerine gelir,
+ * tuttukları nesne onlarla büyür. Yüzü örtecek nesne kişilerin arkasına geçer; yakın ve öğeli yerleşimde bütün nesneler.
+ */
+function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number): void {
+  const people = placed
+    .filter((pl) => safe[spec.layers[pl.index]!.asset]?.kind === "character")
+    .sort((a, b) => spec.layers[a.index]!.x - spec.layers[b.index]!.x || a.index - b.index);
+  if (!people.length) return;
+  const slots = frame.slots(people.length);
+  const scale = Math.max(width / W, height / H);
+  const { tx, ty, scale: zoom } = cameraAt(cam, 0, false);
+  const base = Math.max(...people.map((pl) => pl.z));
+  const heads: Box[] = [];
+  people.forEach((pl, i) => {
+    const asset = safe[spec.layers[pl.index]!.asset]!;
+    const rig = rigFor(asset);
+    const { head } = faceFor(asset);
+    const slot = slots[Math.min(i, slots.length - 1)]!;
+    const at = placeInSlot(slot, {
+      top: head.y / rig.height,
+      hip: rig.pivots.body[1] / rig.height,
+      head: (head.w / rig.width) * (pl.width / pl.height),
+    }, height);
+    const x = ((at.x - (width - W * scale) / 2) / scale - tx) / zoom;
+    const y = ((at.y - (height - H * scale) / 2) / scale - ty) / zoom;
+    const grow = at.height / (scale * zoom) / pl.height;
+    const from = { x: pl.x, y: pl.y };
+    const z = base + (slot.front ? 0.001 : 0);
+    Object.assign(pl, { x, y, width: pl.width * grow, height: pl.height * grow, scale: pl.scale * grow, z, sitting: false, fixes: [] });
+    for (const held of placed.filter((o) => o.heldBy === pl.index))
+      Object.assign(held, { x: x + (held.x - from.x) * grow, y: y + (held.y - from.y) * grow, width: held.width * grow, height: held.height * grow, z: z + 0.0005 });
+    const w = (head.w / rig.width) * pl.width;
+    heads.push({ x: x - w / 2, y: y - pl.height + (head.y / rig.height) * pl.height, w, h: (head.h / rig.height) * pl.height });
+  });
+  const wide = frame.layout === "wide" || frame.layout === "split";
+  for (const pl of placed) {
+    if (pl.heldBy !== undefined || people.includes(pl) || pl.z < base) continue;
+    const box = { x: pl.x - pl.width / 2, y: pl.y - pl.height, w: pl.width, h: pl.height };
+    if (!wide || heads.some((h) => overlap(box, h) > 0)) pl.z = base - 0.001;
+  }
+  placed.sort((a, b) => a.z - b.z || a.index - b.index);
+}
+
+/**
  * dressing: koddan eklenen set eşyalarının varlık kimlikleri (TimelineVisual.dressing). Odanın parçasıdırlar: kadraj onlarsız
  * kurulur (geniş çekimin içeriğe yaklaşması, kadrajda kalacaklar, yakın çekimin çerçevesi), kesilebilirler.
  */
@@ -3369,9 +3503,13 @@ export function shotModel(
   dur: number,
   dressing: readonly string[] = [],
   vertical = false,
+  panel?: 0 | 1,
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
   const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
+  const room = unique.elementRoom ? unique.layers.filter((l) => assets[l.asset]?.kind === "character").length : undefined;
+  const dialogue = unique.dialogueLayout ? dialogueFrame(unique.dialogueLayout, width, height, panel, room) : undefined;
+  const stage = dialogue ? dialogueStage(unique, (id) => assets[id]?.kind === "character") : unique;
   // Varlıklar üretimde temizlenir; gömmeden önce bir kez daha (savunma derinliği).
   const safe: Assets = Object.fromEntries(
     Object.entries(assets).flatMap(([id, a]) => {
@@ -3388,10 +3526,13 @@ export function shotModel(
     }),
   );
   // Boş konuşma balonu nesnesi atılır (balonu kod çizer); sahne yeniden planlanır.
-  const bubbled = dropEmptyBubbles(unique, safe);
+  const bubbled = dropEmptyBubbles(stage, safe);
   // Yönetmen planının saçma jestleri: elde tutma yerleşimi değiştirdiği için önce; işaret ve iş jesti yerleşimden sonra.
   const before = stageBefore(bubbled.spec, safe, dur);
   const placed = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
+  // Diyalogda kameranın ve kişilerin yeri yerleşimden gelir: yönetmenin koordinatı yalnız sırayı belirler.
+  const fixed = dialogue ? dialogueCamera(dialogue, floorYOf(before.spec, safe)) : undefined;
+  if (dialogue && fixed) arrangeDialogue(placed, before.spec, safe, dialogue, fixed, width, height);
   // Set eşyası odanın parçası: kadraja, jestin hedefine (işaret), iş yüzeyine ya da panoya sayılmaz.
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));
   const tops = (o: PlacedLayer) => workTopOf(o, safe[before.spec.layers[o.index]!.asset]);
@@ -3421,6 +3562,7 @@ export function shotModel(
     return safe[layer.asset]!.kind === "character" || pl.width < W * 0.4;
   });
   const { cam, centre, subject } = ((): { cam: VectorShot["camera"]; centre: boolean; subject?: number } => {
+    if (fixed) return { cam: fixed, centre: false };
     const isPerson = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]!.kind === "character";
     const held = heldFraming(framing, spec.layers);
     const close = closeUpCamera(spec.camera, held, Boolean(bg?.meta.exact), (pl) => !isPerson(pl), (pl) => isPerson(pl) && !moving(pl.index), spec.key);
@@ -3453,26 +3595,26 @@ export function shotModel(
     const joint = jointSafe(framed.cam, framed.centre, people, keyed ? [...keep, key!] : keep, headTop);
     return { cam: faceSafe(joint, framed.centre, faces, false, bodies, props), centre: framed.centre, ...(keyed ? { subject: key!.index } : {}) };
   })();
-  const baseFit = stageFit(width, height, vertical);
+  const baseFit = dialogue ? Math.max(width / W, height / H) : stageFit(width, height, vertical);
   // 3D illüstrasyon kişilerin yüzünden, önündeki nesnelerden ve kadraj kenarından uzak, okunur boyda (threeSpot).
   const three = spec.three?.length && !bg?.meta.exact ? threeSpots(spec, safe, placed, cam, centre, verticalStrip(width, height, baseFit), bg) : undefined;
   // Dikey kadraj: geniş çekimde kenara düşen kişi/nesne kesilmesin diye sahne gerektiği kadar küçülür (contentFit).
   // Yakın çekim bilerek kırpar; harita tuvalin tamamıdır; tahta ekrana sabittir, sahneyle aynı ölçekte kalmalı. 3D de
   // sayılır (27 Kas: yana taşınan 3D dikey Short'ta 52 çekimin 31'inde şeridin dışında kalıyordu, plandakinde 23).
   const fit = (() => {
-    const base = overlay ? stageFit(width, height) : baseFit;
-    if (height <= width || overlay || bg?.meta.exact || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
+    const base = overlay && !dialogue ? stageFit(width, height) : baseFit;
+    if (height <= width || overlay || dialogue || bg?.meta.exact || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
     const edges = [...keep.map((pl) => [pl.x - pl.width / 2, pl.x + pl.width / 2, pl.y]), ...(three ?? []).map((t) => [contentBox(t).x, contentBox(t).x + contentBox(t).w, t.y])];
     const xs = edges.flatMap(([l, r, y]) => [0, 1].flatMap((q) => [l!, r!].map((x) => cameraPoint(cam, q, centre, [x, y!])[0])));
     return contentFit(width, base, xs);
   })();
   // Haritada ve Manim tahtalı çekimde makro yok.
   const kindOf = (i: number) => safe[spec.layers[i]!.asset]!.kind;
-  const macro = bg?.meta.exact || overlay ? undefined : macroOf(spec, placed, cam, centre, subject, (i) => kindOf(i) === "prop", (i) => kindOf(i) === "character");
+  const macro = bg?.meta.exact || overlay || dialogue ? undefined : macroOf(spec, placed, cam, centre, subject, (i) => kindOf(i) === "prop", (i) => kindOf(i) === "character");
   const staged = three ? { ...spec, three } : spec;
   const keys = keysOver(spec, placed, safe);
   const framedCrowd = crowd && { ...crowd, figures: crowdInFrame(crowd.figures, spec.crowd!, crowd.floorY, cam, centre) };
-  return { spec: staged, safe, placed, framing, ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
+  return { spec: staged, safe, placed, framing, ...(dialogue ? { dialogue } : {}), ...(bg ? { bg } : {}), keep, cam, centre, ...(subject === undefined ? {} : { subject }), fit, problems, ...(framedCrowd ? { crowd: framedCrowd } : {}), ...(macro === undefined ? {} : { macro }), ...(keys.size ? { keys } : {}) };
 }
 
 /**
@@ -3581,8 +3723,13 @@ function effectLayout(model: ShotModel, motions: Map<number, Motion>, drawnAt: M
 export interface ShotSpeech {
   voiceOf: (asset: string) => Voice | undefined;
   turn?: TurnNow;
+  /** Diyalogda bu karakterin dinleme payı (1 − speakShare). */
+  listening?: (asset: string) => number;
   /** Diyalogda tek konuşan: konuşan izleyiciye bakar. */
   lone?: boolean;
+  /** Bölünmüş ekranda öteki panelin yönü. */
+  panelGaze?: number;
+  panelGazeY?: number;
 }
 
 function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: number, fps: number, speech?: ShotSpeech): Map<number, Motion> {
@@ -3612,10 +3759,13 @@ function motionsAt(model: ShotModel, shotId: string, p: number, t: number, dur: 
           const x = other?.x ?? focus.lookX;
           return x === undefined ? 0 : Math.sign(x - pl.x);
         };
-        focus.gaze = toward(turn.from) * (1 - turn.k) + toward(turn.to) * turn.k;
+        focus.gaze = speech?.panelGaze ?? (toward(turn.from) * (1 - turn.k) + toward(turn.to) * turn.k);
         focus.turn = turnShare(turn, layer.asset);
+        focus.listen = speech.listening?.(layer.asset);
       }
+      if (!turn && asset.kind === "character" && speech?.panelGaze !== undefined) focus.gaze = speech.panelGaze;
       const motion = motionOf(layer, asset, pl, p, t, prefix, dur, focus, safe[sideAssetId(layer.asset)], speech?.voiceOf(layer.asset));
+      if (speech?.panelGazeY && motion.pose?.eyes) motion.pose.eyes.ty += speech.panelGazeY * 3;
       return [pl.index, { ...motion, shift: layerShift(layer, asset, pl, p, t, prefix, dur, 1 / fps) }] as const;
     }),
   );
@@ -3645,9 +3795,9 @@ function headsOf({ spec, safe, placed }: ShotModel, motions: Map<number, Motion>
 }
 
 /** Kişinin yüzünün ekrandaki kutusu (faceCorners; gövde eğilmesi ve katman dönüşümü dahil). */
-export function faceBox(model: ShotModel, motions: Map<number, Motion>, k: number, pl: PlacedLayer): Box {
+export function faceBox(model: ShotModel, motions: Map<number, Motion>, k: number, pl: PlacedLayer, whole = false): Box {
   const layer = model.spec.layers[pl.index]!;
-  return boxOf(faceCorners(model.safe[layer.asset]!).map((c) => cameraPoint(model.cam, k, model.centre, rigToCanvas(pl, layer, motions.get(pl.index)!, c))));
+  return boxOf(faceCorners(model.safe[layer.asset]!, whole, whole).map((c) => cameraPoint(model.cam, k, model.centre, rigToCanvas(pl, layer, motions.get(pl.index)!, c))));
 }
 
 /**
@@ -3784,7 +3934,36 @@ function keyPropsAt(model: ShotModel, motions: Map<number, Motion>, k: number): 
 /** Bir anın yazıları (bilgi kartı ve etiketler; kartın yeri çekim boyunca bir kez seçilir). */
 function textsAt(model: ShotModel, shotId: string, heads: Head[], k: number, dur: number, fps: number, width: number, height: number) {
   const avoid = cardAvoid(model, shotId, dur, fps, width, height);
-  return layoutTexts(model.spec.texts, height > width, tagAnchor(model, heads, k), tagBounds(width, height, model.fit), avoid.bodies, avoid.faces, 1 / CARD.samples.length);
+  const bounds: TextBounds = model.dialogue ? dialogueBounds(model, width, height) : tagBounds(width, height, model.fit);
+  const onHead = tagAnchor(model, heads, k);
+  // Bölünmüş panelde ad etiketi sol alt köşededir: kafanın üstünde ortadaki altyazı bandı ya da platform arayüzü var.
+  const anchor = model.dialogue?.panel
+    ? (text: VectorText) => (onHead(text) ? { x: bounds.left, y: bounds.bottom! } : undefined)
+    : onHead;
+  return layoutTexts(model.spec.texts, height > width, anchor, bounds, avoid.bodies, avoid.faces, 1 / CARD.samples.length);
+}
+
+/** Diyalog güvenli alanının tuvaldeki karşılığı (yazı ve balon katmanı kameranın dışında, sahne ölçeğiyle çizilir). */
+function dialogueBounds(model: ShotModel, width: number, height: number): Required<TextBounds> {
+  const { safe, textScale, free, layout } = model.dialogue!;
+  let { x, y } = safe;
+  const [right, bottom] = [safe.x + safe.w, safe.y + safe.h];
+  // Yazı, balon ve büyütme balonu öğe alanına (ve öğeli dikey karede altyazı bandına) girmez.
+  if (free && (model.spec.elementRoom || layout === "card_speaker")) {
+    if (free.w >= safe.w * 0.6) {
+      const band = layout === "card_speaker" ? captionBand(model.spec, model.safe, width, height) : undefined;
+      y = Math.max(y, free.y + free.h, band ? band.y + band.h : 0);
+    } else x = Math.max(x, free.x + free.w);
+  }
+  const left = (width - W * model.fit) / 2;
+  const top = (height - H * model.fit) / 2;
+  return {
+    left: (x - left) / model.fit,
+    right: (right - left) / model.fit,
+    top: (y - top) / model.fit,
+    bottom: (bottom - top) / model.fit,
+    scale: textScale,
+  };
 }
 
 /**
@@ -3798,26 +3977,52 @@ function steadyFace(model: ShotModel, motions: Map<number, Motion>, k: number, p
 }
 
 /** Balonların durabileceği alan: etiketlerin yatay bandı (dikeyde görünen kısım), yazıların üst sınırı, altyazının üstü. */
-const bubbleBounds = (model: ShotModel, width: number, height: number): BubbleBounds => ({ ...tagBounds(width, height, model.fit), top: TEXT_TOP, bottom: TEXT_BOTTOM });
+const bubbleBounds = (model: ShotModel, width: number, height: number): BubbleBounds => {
+  if (!model.dialogue) return { ...tagBounds(width, height, model.fit), top: TEXT_TOP, bottom: TEXT_BOTTOM };
+  const { left, right, top, bottom } = dialogueBounds(model, width, height);
+  return { left, right, top, bottom };
+};
 
-const sided = new WeakMap<ShotModel, Map<number, BubbleSide>>();
+/** Balonun yanı ve boyu çekim boyunca birdir. */
+type SidedBubble = { side: BubbleSide; size: NonNullable<ReturnType<typeof bubbleSizeFor>> };
+const sided = new WeakMap<ShotModel, Map<number, SidedBubble>>();
 
 /**
- * Konuşan karakterlerin balonlarının yanı, çekim başına bir kez (balonun görünme penceresinin ortasındaki an): kişi
- * yürürken ya da kamera yaklaşırken balon bir yandan öbürüne atlamaz. Yan, konuşanın yüzünü, öteki yüzleri, yazıları ve
- * önceki balonları en az örtendir.
+ * Küçük panelde de balon yazısı ekran pikselinde okunur kalır. Güvenli alana sığmayan ya da yüzlerin yanında yer
+ * bulamayan balon küçülür (shrink); panel büyütmesi olağan yazı boyunun altına inmez.
  */
-function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number, width: number, height: number): Map<number, BubbleSide> {
+function bubbleSizeFor(model: ShotModel, say: NonNullable<VectorLayer["say"]>, bounds: BubbleBounds, shrink = 1) {
+  const size = bubbleSize(say);
+  if (!size || !model.dialogue) return size;
+  const scale = Math.min(Math.max(1, model.dialogue.textScale * shrink), (bounds.right - bounds.left) / size.w, (bounds.bottom - bounds.top) / size.h);
+  return { ...size, w: size.w * scale, h: size.h * scale, size: size.size * scale };
+}
+
+/** Diyalogda balonun yazılarla ve yüzlerle çakışmayan, istenen yere en yakın yeri; yoksa balon çizilmez. */
+function freeSpot(model: ShotModel, motions: Map<number, Motion>, k: number, box: Box, bounds: BubbleBounds, texts: readonly Box[]): Box | undefined {
+  const occupied = [
+    ...texts,
+    ...model.placed.filter((pl) => model.safe[model.spec.layers[pl.index]!.asset]!.kind === "character").map((pl) => steadyFace(model, motions, k, pl, true)),
+  ];
+  const xs = [box.x, bounds.left, bounds.right - box.w, ...occupied.flatMap((b) => [b.x - box.w - 8, b.x + b.w + 8])];
+  const ys = [box.y, bounds.top, bounds.bottom - box.h, ...occupied.flatMap((b) => [b.y - box.h - 8, b.y + b.h + 8])];
+  const free = xs.flatMap((x) => ys.map((y) => ({ x, y, w: box.w, h: box.h }))).filter((b) =>
+    b.x >= bounds.left && b.x + b.w <= bounds.right && b.y >= bounds.top && b.y + b.h <= bounds.bottom && occupied.every((o) => overlap(b, o) === 0));
+  const away = (b: Box) => Math.hypot(b.x - box.x, b.y - box.y);
+  return free.length ? free.reduce((best, b) => (away(b) < away(best) ? b : best)) : undefined;
+}
+
+function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number, width: number, height: number): Map<number, SidedBubble> {
   const hit = sided.get(model);
   if (hit) return hit;
   const { spec, safe, placed } = model;
   const bounds = bubbleBounds(model, width, height);
-  const sides = new Map<number, BubbleSide>();
+  const sides = new Map<number, SidedBubble>();
   const taken: Box[] = [];
   const isPerson = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]!.kind === "character";
   for (const pl of placed.filter(isPerson)) {
     const layer = spec.layers[pl.index]!;
-    const size = layer.say && bubbleSize(layer.say);
+    let size = layer.say && bubbleSizeFor(model, layer.say, bounds);
     const win = sayWindow(layer, dur);
     if (!size || !win) continue;
     const p = (win.start + win.end) / 2;
@@ -3836,8 +4041,15 @@ function bubbleSides(model: ShotModel, shotId: string, dur: number, fps: number,
     const face = steadyFace(model, motions, k, pl);
     const head = steadyFace(model, motions, k, pl, true);
     const props = keyPropsAt(model, motions, k);
-    const side = bubbleSide(face, size.w, size.h, { faces, texts: [...texts, ...taken], bodies, props }, bounds, head);
-    sides.set(pl.index, side);
+    const around = { faces, texts: [...texts, ...taken], bodies, props };
+    let side = bubbleSide(face, size.w, size.h, around, bounds, head);
+    // Bölünmüş panelde yüz karenin çoğunu kaplar: büyük yazılı balon sığmıyorsa boş yer bulunana kadar küçülür.
+    for (const shrink of model.dialogue ? [0.75, 0.5] : []) {
+      if (freeSpot(model, motions, k, bubbleAt(side, face, size.w, size.h, bounds, head), bounds, texts)) break;
+      size = bubbleSizeFor(model, layer.say!, bounds, shrink)!;
+      side = bubbleSide(face, size.w, size.h, around, bounds, head);
+    }
+    sides.set(pl.index, { side, size });
     taken.push(bubbleAt(side, face, size.w, size.h, bounds, head));
   }
   sided.set(model, sides);
@@ -3937,25 +4149,50 @@ function insetSpot(model: ShotModel, shotId: string, dur: number, fps: number, w
   const cost = (c: readonly [number, number]) => views.reduce((n, v) => n + calloutCost(c, v.target, v.avoid, v.bodies, v.prop), 0);
   const near = Math.max(model.cam.zoomFrom, model.cam.zoomTo) >= CALLOUT.closeUp;
   // Engelli yer (yakında yüz, gövdenin çoğu, çizgisi bir yüzü kesen) hiç seçilmez; kalanların en ucuzu, yoksa balonsuz.
-  const open = CALLOUT_SPOTS.filter((c) => !views.some((v) => calloutBlocked(c, v.faces, v.bodies, near, { target: v.target, prop: v.prop })));
+  const area = model.dialogue && dialogueBounds(model, width, height);
+  const inside = ([x, y]: readonly [number, number]) =>
+    !area || (x - CALLOUT.r >= area.left && x + CALLOUT.r <= area.right && y - CALLOUT.r >= area.top && y + CALLOUT.r <= area.bottom);
+  const open = CALLOUT_SPOTS.filter((c) => inside(c) && !views.some((v) => calloutBlocked(c, v.faces, v.bodies, near, { target: v.target, prop: v.prop })));
   const chosen = open.length ? open.reduce((a, b) => (cost(b) < cost(a) ? b : a)) : null;
   cache.set(index, chosen);
   return chosen ?? undefined;
 }
 
+/** Kuyruğu y çizgisinde keser (balon o çizginin üstündeyse). */
+function cutTail(tail: NonNullable<BubbleView["tail"]>, y: number): NonNullable<BubbleView["tail"]> {
+  const [bx, by] = [(tail.base[0][0] + tail.base[1][0]) / 2, (tail.base[0][1] + tail.base[1][1]) / 2];
+  const [tx, ty] = tail.tip;
+  if (ty <= y || by >= y) return tail;
+  const q = (y - by) / (ty - by);
+  return { base: tail.base, tip: [bx + (tx - bx) * q, y] };
+}
+
 function bubblesAt(model: ShotModel, shotId: string, motions: Map<number, Motion>, k: number, t: number, dur: number, fps: number, width: number, height: number): BubbleView[] {
   const { spec, placed } = model;
   const bounds = bubbleBounds(model, width, height);
-  return [...bubbleSides(model, shotId, dur, fps, width, height)].flatMap(([index, side]) => {
+  return [...bubbleSides(model, shotId, dur, fps, width, height)].flatMap(([index, { side, size }]) => {
     const layer = spec.layers[index]!;
     const timing = bubbleTiming(sayWindow(layer, dur)!, t, dur);
     const speaker = placed.find((pl) => pl.index === index)!;
     const face = steadyFace(model, motions, k, speaker);
     const cx = face.x + face.w / 2;
     if (!timing || cx < 0 || cx > W || face.y + face.h < 0 || face.y > H) return [];
-    const size = bubbleSize(layer.say!)!;
-    const box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
-    return [{ box, tail: bubbleTail(box, face), rows: size.rows, size: size.size, kind: layer.say!.kind, ...timing }];
+    let box = bubbleAt(side, face, size.w, size.h, bounds, steadyFace(model, motions, k, speaker, true));
+    if (model.dialogue) {
+      const texts = textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf);
+      const free = freeSpot(model, motions, k, box, bounds, texts);
+      if (!free) return [];
+      box = free;
+    }
+    let tail = bubbleTail(box, face);
+    if (tail && model.dialogue) {
+      // Büyük başta kuyruk ağza uzanırsa saçtan ve alından geçer: baş tepesinde biter.
+      tail = cutTail(tail, steadyFace(model, motions, k, speaker, true).y);
+      const tailBox = boxOf([...tail.base, tail.tip]);
+      const labels = textsAt(model, shotId, headsOf(model, motions), k, dur, fps, width, height).map(textBoxOf);
+      if (labels.some((label) => overlap(tailBox, label) > 0)) tail = undefined;
+    }
+    return [{ box, tail, rows: size.rows, size: size.size, kind: layer.say!.kind, ...timing }];
   });
 }
 
@@ -4311,6 +4548,7 @@ function ShotStage({
   craft,
   typography,
   world,
+  dialogue,
 }: ShotModel &
   ShotFrame & {
     world?: boolean;
@@ -4349,7 +4587,8 @@ function ShotStage({
   // 3D sahne: WebGL açılamazsa çekim 2D çizilir (kimse kaybolmaz).
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  const live3d = Boolean(world) && !failed && !bg?.meta.exact;
+  // Diyalog yerleşimi kişileri tuval üstünde büyütüp taşır: 3D sahne kurulmaz.
+  const live3d = Boolean(world) && !failed && !bg?.meta.exact && !dialogue;
   const setup = useMemo(() => (live3d ? worldSetup({ spec, safe, placed, cam, centre, subject }, visual.shotId) : undefined), [live3d, spec, safe, placed, cam, centre, subject, visual.shotId]);
   const w3 = setup ? worldFrame(setup, { spec, safe, placed, cam, centre, keys, drawnAt, motions, k, p, dur, shotId: visual.shotId, paper, blur: dof?.layers }) : undefined;
   // Suluboyada odanın saydam boyası kâğıdın üstünde (koyu palet degradesi zemini çamur rengine çeviriyordu).
@@ -4404,9 +4643,10 @@ function ShotStage({
               // Harita bilgi taşır: renkleri olduğu gibi kalır.
               // Alan derinliğinde duvar da bulanıklaşır; kenarı saydamla karışıp açılmasın diye bulanıklık kadar büyütülür.
               style={{
-                filter: flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
+                filter: dialogue?.soften ? "blur(14px) brightness(0.78)" : flat || bg.meta.exact ? undefined : `saturate(0.78) contrast(0.86) brightness(0.94)${bgBlur ? ` blur(${bgBlur.toFixed(2)}px)` : ""}`,
                 opacity: bg.meta.globe ? clamp01((p - GLOBE_SETTLE) / 0.06) : undefined,
-                ...(bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
+                // Bulanık oda kenarda açılmasın diye biraz büyütülür.
+                ...(dialogue?.soften ? { transform: "scale(1.04)" } : bgBlur ? { transform: `scale(${(1 + (2 * bgBlur) / H).toFixed(4)})` } : {}),
               }}
               dangerouslySetInnerHTML={{ __html: prefixSvgIds(fitSvg(bg.svg, "slice"), `${visual.shotId}-bg-`) }}
             />

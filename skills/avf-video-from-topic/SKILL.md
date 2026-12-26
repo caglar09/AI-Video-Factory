@@ -89,7 +89,7 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 
 ## Dialogue video (ready lines, 1–4 speakers)
 
-For content that is already written: the lines are used word for word, no agent rewrites them. Drawn videos only. There is no Studio creation form yet; use the CLI or MCP `episode_create` with `dialogue`. In Studio the Script stop shows each line with its speaker and lets the text be edited before approval.
+For content that is already written: the lines are used word for word, no agent rewrites them. Drawn videos only. The picture follows the lines: speakers in frame (all, close-up, split screen, card with speaker, or full-screen text), listeners look at the speaker in their resting pose. There is no Studio creation form yet; use the CLI or MCP `episode_create` with `dialogue`. In Studio the Script stop shows each line with its speaker and lets the text be edited before approval.
 
 ```json
 {
@@ -109,6 +109,7 @@ For content that is already written: the lines are used word for word, no agent 
 - `character` is a bank character (`bank list`, at least 6 characters of the id); leave it out for an off-screen narrator, who then needs `voice`.
 - Without `voice`, the character's default voice for the video's language is used (`bank voice`). If there is none, creation fails: ask the user which voice, never pick one.
 - With one speaker, `speaker` may be left out of the lines. `scenes: [{ location?, lines }]` splits the dialogue into scenes; `lines` alone is one scene.
+- Optional `elements`: `[{"text":"Exact text", "kind":"card", "items":["First"], "speaker":"Ada", "scene":"s1", "line":"l1", "note":"producer only"}]`. Kinds: `card`, `strip`, `list`, `label`; kind, items and references are optional; `speaker` accepts the speaker name or ID. IDs `e1…` are assigned by the application; scene and line IDs follow input order across scenes. Text and items are kept exactly. Notes are private. They are drawn with the style's palette and line, in the free area of the shot: each appears once (at its line or scene if given), long enough to read, never over a face or the captions. The director only picks the kind (when open), shot and moment; with `speaker` the element shows who owns it. Limit: 100 elements, 1000 characters per text or item, 20 items per element.
 - Limits: 4 speakers, 40 scenes, 200 lines, 1000 characters per line. The video's length follows the lines (`--minutes` is not read).
 - `pnpm ys episode new --dialogue dialogue.json [--topic …] [--lang en] [--manual]`, then `episode run <id>`.
 - A speaker's voice: `episode voice <id> <service> [--voice <voice id>] --speaker sp1`. Only that speaker's lines are read again. Edit a line with MCP `episode_edit_narration` (`lineId`), or in Studio.

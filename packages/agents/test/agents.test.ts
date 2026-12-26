@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { AssetPlan } from "@ys/core";
 import {
   AgentError,
@@ -213,6 +214,26 @@ describe("yönetmen", () => {
     const prompt = await run([{ from: 0, to: 2, name: "Ada", asset: "c1" }, { from: 3, to: 3, name: "Anlatıcı" }]);
     expect(prompt).toContain("- words 0-2: c1 (Ada)\n- words 3-3: Anlatıcı, off-screen");
     expect(await run()).not.toContain("dialogue");
+    const base = { scene, durationSec: 4, cast, props: {}, lang: "tr" };
+    const plain = await capture((d) => vectorDirector(base, style, d));
+    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elements: [{ id: "e1", text: "Ada", from: 0, to: 2 }] }, style, d));
+    expect(JSON.stringify(plain.options.outputFormat)).not.toContain("dialogueLayout");
+    expect(JSON.stringify(dialogue.options.outputFormat)).toContain("dialogueLayout");
+    expect(dialogue.prompt).toContain('- e1 (kind: open: card, strip, list or label), words 0-2: {"text":"Ada"}');
+    expect(dialogue.prompt).toContain("Never copy, rephrase, translate");
+    expect(dialogue.prompt).toContain("card_speaker");
+    // Dikey diyalogda kişi sınırı geniş çekimde üçtür; maddeli öğe maddeleriyle, türü verilen türüyle yazılır.
+    const vertical = await capture((d) => vectorDirector({ ...base, vertical: true, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elements: [{ id: "e1", text: "Ada", kind: "list", items: ["bir"], from: 0, to: 2 }] }, style, d));
+    expect(vertical.system).toContain("at most 3 characters in wide shots and 2 in other shots");
+    expect(vertical.prompt).toContain('- e1 (kind: list), words 0-2: {"text":"Ada","items":["bir"]}');
+  });
+
+  it("diyalogsuz dikey yönetmen isteğinin metni ve şeması önceki sürümle aynıdır", async () => {
+    const input = { scene: { id: "s1", beatId: "b1", narration: "One two", visualIntent: "v", emotion: "neutral", location: "room" }, durationSec: 4, cast: { characters: [], locations: [] }, props: {}, lang: "en", vertical: true } as never;
+    const look = { artStyle: "flat", promptPrefix: "flat", negativeRules: [], palette: ["#111111"], lighting: "soft", lensLanguage: "wide" };
+    const request = await capture((d) => vectorDirector(input, look, d));
+    const bytes = JSON.stringify([request.prompt, request.system, request.options.outputFormat]);
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe("58065959c6a0e42f46b94a73c269897cfac710a1bf84375b7e52cebfb08b7276");
   });
 
   it("yapımcının eklediği üyeler yalnız kendi sahnesinin bloğuna zorunlu yazılır", async () => {
@@ -376,6 +397,8 @@ describe("görsel denetçiler", () => {
     const ask = STORY_CHECKS[2].ask;
     for (const i of STAND_INS) expect(ask.includes(i.instead)).toBe(i.uses.length > 0);
     expect(a.system).not.toContain(STAGING_LIMITS);
+    const placed = await capture((d) => storyCritic([{ ...frames[1]!, shown: ['"Ada"'] }], d));
+    expect(placed.prompt).toContain('On-screen text placed by the producer (intended; not a drawn object and not something told too early): "Ada"');
   });
 
   it("uzun videoda anlatım kısaltılır: öncesinin başı ve sonu, sonrasının başı kalır", async () => {

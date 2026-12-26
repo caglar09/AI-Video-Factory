@@ -1,5 +1,5 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { CastAddKind, ShotIntent, VideoLook, DialogueLine, DialogueSpeaker, VoicePick } from "@ys/core";
+import type { CastAddKind, ShotIntent, VideoLook, DialogueElement, DialogueLine, DialogueSpeaker, VoicePick } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
@@ -212,6 +212,7 @@ export interface DialogueSceneInput {
 export interface DialogueInput {
   speakers: DialogueSpeaker[];
   scenes: DialogueSceneInput[];
+  elements?: DialogueElement[];
 }
 
 /** Senaryo sahnesi; diyalogda `narration` repliklerin birleşimidir. */

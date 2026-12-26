@@ -254,6 +254,8 @@ export interface StoryFrame {
   place?: string;
   /** Karede çizili eşyalar ("ad: tarif"). */
   objects?: string[];
+  /** Karede görünen ekran öğesi (yapımcının metni): kasıtlıdır, anlatımdan sayılmaz. */
+  shown?: string[];
 }
 
 /** Anlatımın istemde en uzun hali (karakter): öncesinin kurulumu ve kareye yakın sonu, sonrasının başı kalır. */
@@ -275,7 +277,7 @@ export function storyCritic(frames: StoryFrame[], deps?: AgentDeps): Promise<Age
 For EVERY image answer EVERY check in "checks". For each check first write the evidence: what you see in that frame that decides it, against what the narration says (at least ${MIN_EVIDENCE} characters, never "ok" or "no issues"), then the verdict: pass, fail, or na where the check allows it. The verdict follows your own evidence: when the evidence names a mismatch, the verdict is fail. You give no score: the code counts the failed checks.
 The checks:
 ${STORY_CHECKS.map((c) => `- ${c.id}: ${c.ask}${c.always ? " (never na)" : ""}`).join("\n")}`,
-      prompt: `${frames.map((f, i) => `Image ${i + 1} = ${f.shotId}\n  Told before this frame: ${quoted(earlier(f.before), "nothing, the video starts here")}\n  Heard during this frame: ${quoted(f.during, "nothing")}\n  NOT told yet: ${quoted(later(f.after), "nothing, the video ends here")}${f.place ? `\n  Drawn background: ${JSON.stringify(f.place)}` : ""}${f.objects ? `\n  Drawn objects: ${f.objects.map((o) => JSON.stringify(o)).join("; ")}` : ""}`).join("\n")}\nAnswer all ${STORY_CHECKS.length} checks for each of the ${frames.length} image(s).`,
+      prompt: `${frames.map((f, i) => `Image ${i + 1} = ${f.shotId}\n  Told before this frame: ${quoted(earlier(f.before), "nothing, the video starts here")}\n  Heard during this frame: ${quoted(f.during, "nothing")}\n  NOT told yet: ${quoted(later(f.after), "nothing, the video ends here")}${f.place ? `\n  Drawn background: ${JSON.stringify(f.place)}` : ""}${f.objects ? `\n  Drawn objects: ${f.objects.map((o) => JSON.stringify(o)).join("; ")}` : ""}${f.shown ? `\n  On-screen text placed by the producer (intended; not a drawn object and not something told too early): ${f.shown.join("; ")}` : ""}`).join("\n")}\nAnswer all ${STORY_CHECKS.length} checks for each of the ${frames.length} image(s).`,
     },
     deps,
   );
