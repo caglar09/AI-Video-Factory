@@ -44,6 +44,7 @@ import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, Char
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { seriesCommand } from "./series.ts";
+import { dialogueCommand } from "./dialogue.ts";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
 import { episodeCommand, positive, renderDemo } from "./episode.ts";
@@ -119,6 +120,8 @@ Komutlar:
   bank fix <çizim> [--note "..."]   Kapıdan geçemeyen çizimi son denemesinden, notla yeniden çizer
                                     Konudan bağımsız karakter çizer ve kapıdan geçirir (Claude, ~$0.15–0.35)
   bank mascot <kimlik> --series "Seri" [--remove]   Serinin maskotu: serinin her bölümüne kendiliğinden girer
+  dialogue write|revise --file istek.json [--note "istek"] [--lang tr] [--sec 30] [--series id]
+                                    Diyalog önerisi JSON çıktısı (episode new --dialogue ile kullanılır)
   series [list]                     Kayıtlı seri kurulumları (kadro, sesler, görünüm, dil, en boy, mekân)
   series show <seri>                kurulum, kadro (çıkarılanlarla) ve bölümler; <seri> ad ya da kimlik
   series new --file kurulum.json    {"name":"..","cast":[{"characterId":"<banka kimliği>","name":"..",
@@ -544,6 +547,11 @@ async function main(): Promise<void> {
         console.log(`  [${l.count}] ${l.rule}`);
       }
     }
+    return;
+  }
+
+  if (command === "dialogue") {
+    await dialogueCommand({ store: createStoreFromEnv(process.env), ledger, print: (line) => console.log(line) }, positionals[1], values);
     return;
   }
 
