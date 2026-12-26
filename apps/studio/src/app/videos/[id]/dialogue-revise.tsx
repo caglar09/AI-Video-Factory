@@ -20,19 +20,21 @@ import type { useLineEdits } from "./use-narration";
 
 interface Said { text: string; note: string }
 interface Change { sceneId: string; lineId: string; n: number; speaker: string; kind: "changed" | "note"; old: Said; next: Said; reason: string; applied: boolean }
-interface Proposal { changes: Change[]; elements: ElementProposal[]; seconds: number }
+interface Proposal { changes: Change[]; elements: ElementProposal[] }
 
 const sameElement = (row: ElementDraft, element: DialogueElement) => {
   const wanted = proposedElement(element);
   return row.text === wanted.text && row.kind === wanted.kind && row.items === wanted.items && !row.speaker && !row.line && !row.note;
 };
 
-export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements }: {
+export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements, seconds }: {
   data: EpisodeResponse;
   busy: boolean;
   act: Act;
   lineEdits: ReturnType<typeof useLineEdits>;
   elements: ReturnType<typeof useElementDrafts>;
+  /** Durağın kendi süre tahmini; verilen sözler yerine konmuş haliyle. Kutu ile yan panel aynı sayıyı söyler. */
+  seconds: (texts?: ReadonlyMap<string, string>) => number;
 }) {
   const { t, locale } = useI18n();
   const assist = useAssist();
@@ -43,7 +45,6 @@ export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements }: {
   const speakers = state.input.dialogue!.speakers;
   const lines = state.script!.scenes.flatMap((scene) => scene.lines!.map((line) => ({ ...line, sceneId: scene.id })));
   const nameOf = (id: string) => speakers.find((s) => s.id === id)?.name ?? id;
-  const now = spokenSeconds(lines);
 
   const close = () => {
     assist.cancel();
@@ -61,7 +62,8 @@ export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements }: {
       speakers: speakers.map((s) => ({ id: s.id, name: s.name })),
       lang: state.input.lang,
       noteLang: locale,
-      targetSec: now,
+      // Yazarın sözcük bütçesi diyalog hızını kullanır: istenen uzunluk şimdiki uzunluktur.
+      targetSec: spokenSeconds(lines),
       lines: lines.map(({ id, speaker, text, note }) => ({ id, speaker, text, ...(note ? { note } : {}) })),
       keepLines: true,
       ...(only && only.length < lines.length ? { selectedIds: only } : {}),
@@ -75,7 +77,7 @@ export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements }: {
       const old = { text: line.text, note: line.note ?? "" };
       return [{ sceneId: line.sceneId, lineId: line.id, n: n + 1, speaker: line.speaker, kind: suggestion.kind, old, next: { text: suggestion.line.text, note: suggestion.line.note?.trim() || old.note }, reason: suggestion.reason, applied: false }];
     });
-    setProposal({ changes, elements: result.elements.map((element) => ({ id: element.id, element, applied: false })), seconds: result.seconds });
+    setProposal({ changes, elements: result.elements.map((element) => ({ id: element.id, element, applied: false })) });
     setOpen(false);
   };
 
@@ -166,7 +168,7 @@ export function DiyalogDuzelttir({ data, busy, act, lineEdits, elements }: {
       {proposal && (
         <OneriListesi
           rows={rows}
-          length={t("dialogue-assist.length", { sec: proposal.seconds, now })}
+          length={t("dialogue-assist.length", { sec: seconds(new Map(proposal.changes.map((change) => [change.lineId, change.next.text]))), now: seconds() })}
           hint={proposal.elements.length ? t("dialogue-assist.elementHint") : undefined}
           onAccept={(key) => void toggle(key)}
           onUndo={(key) => void toggle(key)}

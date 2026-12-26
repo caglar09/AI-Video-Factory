@@ -158,6 +158,11 @@ export function OneriListesi({ rows, length, hint, onAccept, onUndo, onAcceptAll
       <h3 ref={heading} tabIndex={-1} className="kit-focus rounded font-semibold">{t("dialogue-assist.title")}</h3>
       {rows.length ? <p className="text-kit-small text-kit-soft">{length}</p> : <p>{t("dialogue-assist.none")}</p>}
       {hint && <p className="text-kit-small text-kit-soft">{hint}</p>}
+      {/* Listenin üstünde: uzun bir öneride "Hepsini kabul" ekranın altında kalmasın. */}
+      <div className="flex flex-wrap gap-2">
+        {rows.length > 0 && <Dugme look="primary" size={40} disabled={working || !open.length} onClick={onAcceptAll}>{t("dialogue-assist.acceptAll")}</Dugme>}
+        <Dugme look="ghost" size={40} disabled={working} onClick={onClose}>{t(rows.some((row) => row.applied) || !rows.length ? "dialogue-assist.close" : "dialogue-assist.discard")}</Dugme>
+      </div>
       <ol className="flex flex-col gap-2">
         {rows.map((row) => (
           <li key={row.key} data-part="oneri-satiri" data-kind={row.kind} className="flex flex-col gap-1.5 rounded-xl border border-kit-line bg-kit-field p-2.5">
@@ -169,7 +174,8 @@ export function OneriListesi({ rows, length, hint, onAccept, onUndo, onAcceptAll
               <p className="text-kit-small break-words text-kit-soft"><span className="font-medium">{t("dialogue-assist.old")}: </span><span className={row.kind === "removed" ? "line-through" : ""}>{row.before}</span></p>
             )}
             {row.after !== undefined && (
-              <p className="break-words"><span className="text-kit-small font-medium text-kit-soft">{t("dialogue-assist.new")}: </span>{row.after}</p>
+              /* Yalnız not önerisinde söz değişmez; "Yeni" etiketi değişti sanılmasına yol açardı. */
+              <p className="break-words">{row.kind !== "note" && <span className="text-kit-small font-medium text-kit-soft">{t("dialogue-assist.new")}: </span>}{row.after}</p>
             )}
             {row.oldNote && <p className="text-kit-small break-words text-kit-soft"><span className="font-medium">{t("dialogue-assist.oldNote")}: </span>{row.oldNote}</p>}
             {row.note && <p className="border-l-2 border-kit-line pl-2 text-kit-small break-words text-kit-soft"><span className="font-medium">{t("dialogue-assist.note")}: </span>{row.note}</p>}
@@ -186,10 +192,6 @@ export function OneriListesi({ rows, length, hint, onAccept, onUndo, onAcceptAll
           </li>
         ))}
       </ol>
-      <div className="flex flex-wrap gap-2">
-        {rows.length > 0 && <Dugme look="primary" size={40} disabled={working || !open.length} onClick={onAcceptAll}>{t("dialogue-assist.acceptAll")}</Dugme>}
-        <Dugme look="ghost" size={40} disabled={working} onClick={onClose}>{t(rows.some((row) => row.applied) || !rows.length ? "dialogue-assist.close" : "dialogue-assist.discard")}</Dugme>
-      </div>
     </section>
   );
 }

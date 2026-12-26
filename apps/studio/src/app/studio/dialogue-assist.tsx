@@ -48,13 +48,19 @@ export function DiyalogYardimcisi({ value, onChange, choices }: {
     setProposal(step.proposal);
   };
 
-  const rowOf = (entry: LineProposal, index: number, sentNumber: number): ProposalRow => {
+  // Hiç eski replik yoksa yeni replikler sıradan numaralanır; varsa yeninin nereye gireceği yazılır.
+  const fresh = !proposal?.lines.some((entry) => entry.old);
+  const placeOf = (entry: LineProposal, number: number) => (entry.kind !== "added" || fresh
+    ? t("dialogue-assist.line", { n: number })
+    : number ? t("dialogue-assist.after", { n: number }) : t("dialogue-assist.atStart"));
+
+  const rowOf = (entry: LineProposal, index: number, number: number): ProposalRow => {
     const said = entry.next ?? entry.old!;
     const speaker = proposal!.names[said.speaker]!;
     return {
       key: `line-${index}`,
       kind: entry.kind as ProposalRow["kind"],
-      title: `${entry.kind === "added" ? t("dialogue-assist.kind.added") : t("dialogue-assist.line", { n: sentNumber })} · ${speaker}`,
+      title: `${placeOf(entry, number)} · ${speaker}`,
       before: entry.kind === "changed" || entry.kind === "removed" ? entry.old!.text : undefined,
       after: entry.kind === "changed" || entry.kind === "added" ? entry.next!.text : entry.kind === "note" ? entry.old!.text : undefined,
       oldNote: entry.next && entry.old && entry.old.note !== entry.next.note ? entry.old.note : undefined,
@@ -69,7 +75,7 @@ export function DiyalogYardimcisi({ value, onChange, choices }: {
   if (proposal) {
     let number = 0;
     proposal.lines.forEach((entry, index) => {
-      if (entry.old) number++;
+      if (entry.old || fresh) number++;
       if (entry.kind !== "unchanged") rows.push(rowOf(entry, index, number));
     });
     proposal.elements.forEach((entry, index) => {

@@ -82,7 +82,7 @@ describe("boş taslak", () => {
     expect(panel()!.textContent).toContain("kısa");
     expect(rows().map((r) => r.dataset.kind)).toEqual(["added", "added", "element"]);
 
-    const first = `${tr("dialogue-assist.kind.added")} · Ada`;
+    const first = `${tr("dialogue-assist.line", { n: 1 })} · Ada`;
     await press(tr("dialogue-assist.acceptNamed", { what: first }));
     expect(value.text).toBe("Ada: Merhaba.");
     await press(tr("dialogue-assist.undoNamed", { what: first }));
@@ -151,6 +151,19 @@ describe("yazılmış diyalog", () => {
     expect(value.text).toBe("Ada: Bir!\nBo: İki.\nAda: Üç.");
     await press(tr("dialogue-assist.close"));
     expect(value.text).toBe("Ada: Bir!\nBo: İki.\nAda: Üç.");
+  });
+
+  it("eklenen repliğin yeri adında yazar: en başa ya da bir replikten sonra", async () => {
+    answer = result([
+      { kind: "added", line: { id: "l2", speaker: "sp2", text: "Önce." }, reason: "" },
+      { kind: "unchanged", line: { id: "l1", speaker: "sp1", text: "Bir." } },
+      { kind: "added", line: { id: "l3", speaker: "sp2", text: "Sonra." }, reason: "" },
+    ]);
+    show({ text: "Ada: Bir." });
+    await ask("revise", "ekle");
+    expect(button(tr("dialogue-assist.acceptNamed", { what: `${tr("dialogue-assist.atStart")} · Bo` }))).toBeTruthy();
+    await press(tr("dialogue-assist.acceptNamed", { what: `${tr("dialogue-assist.after", { n: 1 })} · Bo` }));
+    expect(value.text).toBe("Ada: Bir.\nBo: Sonra.");
   });
 
   it("değişiklik yoksa söyler; hiçbiri kabul edilmeden vazgeçilir", async () => {

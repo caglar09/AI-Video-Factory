@@ -19,7 +19,7 @@ type Line = { id: string; speaker: string; text: string; note?: string };
 const start: Line[] = [{ id: "l1", speaker: "sp1", text: "Merhaba herkese.", note: "selam demek" }, { id: "l2", speaker: "sp2", text: "Selam." }];
 const story = { title: "S", logline: "x", premise: "", hook: "x", beats: [] };
 const make = (lines: Line[] = start, elements: unknown[] = [], over: Partial<EpisodeState> = {}) => makeData(makeState({
-  script: { title: "S", scenes: [{ id: "s1", beatId: "b1", narration: "x", visualIntent: "", emotion: "calm", location: "", lines }] } as never,
+  script: { title: "S", scenes: [{ id: "s1", beatId: "b1", narration: lines.map((line) => line.text).join(" "), visualIntent: "", emotion: "calm", location: "", lines }] } as never,
   story, done: { style: "x", story: "x", script: "x" } as EpisodeState["done"], ...over,
 }, { dialogue: { speakers, scenes: [], elements } } as never));
 
@@ -81,7 +81,9 @@ describe("Senaryo durağında düzelttirme", () => {
       speakers: [{ id: "sp1", name: "Ada" }, { id: "sp2", name: "Bo" }],
       lines: [{ id: "l1", speaker: "sp1", text: "Merhaba herkese.", note: "selam demek" }, { id: "l2", speaker: "sp2", text: "Selam." }],
     });
-    expect(panel()!.textContent).toContain(tr("dialogue-assist.length", { sec: 9, now: 5 }));
+    // Kutu durağın kendi tahminini kullanır (yan panelle aynı sayı): 3 sözcük 2 sn, önerilen 2 sözcük 1 sn.
+    expect(panel()!.textContent).toContain(tr("dialogue-assist.length", { sec: 1, now: 2 }));
+    expect(screen.getByText(tr("video-stops.script.statsOne", { sec: 2 }))).toBeTruthy();
     expect(send).not.toHaveBeenCalled();
 
     await accept(what(1, "Ada"));
@@ -169,6 +171,6 @@ describe("Senaryo durağında düzelttirme", () => {
 
   it("tek sahneli senaryoda \"sahne\" tekil yazılır", async () => {
     await show();
-    expect(screen.getByText(tr("video-stops.script.statsOne", { sec: 1 }))).toBeTruthy();
+    expect(screen.getByText(tr("video-stops.script.statsOne", { sec: 2 }))).toBeTruthy();
   });
 });

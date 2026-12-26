@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { narrationOf } from "@ys/core/dialogue";
 import { langWordsPerMinute } from "@ys/core/rules";
 import type { EstimateRow } from "@ys/pipeline/light";
 import type { Locale } from "../../../lib/i18n";
@@ -227,7 +228,8 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   // Replikler video boyunca numaralanır (ekran okuyucu ve öğe listesi aynı sırayı söyler).
   const lineIds = scenes.flatMap((scene) => (scene.lines ?? []).map((line) => line.id));
   const lineNumber = (id: string) => lineIds.indexOf(id) + 1;
-  const total = scenes.reduce((n, scene) => n + sceneSeconds(state, scene), 0);
+  const totalWith = (texts?: ReadonlyMap<string, string>) => scenes.reduce((n, scene) => n + sceneSeconds(state, texts ? { ...scene, narration: narrationOf(scene.lines!.map((line) => ({ text: texts.get(line.id) ?? line.text }))) } : scene), 0);
+  const total = totalWith();
   const stats = scenes.length === 1 ? t("video-stops.script.statsOne", { sec: total }) : t("video-stops.script.stats", { n: scenes.length, sec: total });
   const knownVoice = VOICES.some((voice) => voice.id === state.input.voiceId);
   const sample = Object.values(state.voice ?? {})[0];
@@ -242,7 +244,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
             <h2 className="text-[20px]/[29px] font-semibold">{t(heading)}</h2>
             <p className="text-kit-soft">{t(sub)}</p>
           </div>
-          {speakers && state.script && !locked && !unwritten && <DiyalogDuzelttir data={data} busy={busy} act={act} lineEdits={lineEdits} elements={elements} />}
+          {speakers && state.script && !locked && !unwritten && <DiyalogDuzelttir data={data} busy={busy} act={act} lineEdits={lineEdits} elements={elements} seconds={totalWith} />}
           {scenes.length > 0 && (
             <ol className="flex flex-col gap-2.5">
               {scenes.map((scene, index) => {
