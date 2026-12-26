@@ -132,6 +132,46 @@ describe("diyalog alanları", () => {
       expect(m.placed.map((pl) => pl.z)).toEqual([...m.placed.map((pl) => pl.z)].sort((a, b) => a - b));
     }
   });
+  it.each(["close", "wide"] as const)("%s: başın arkasındaki anlatılan eşya büyük başın yanına kayar", (layout) => {
+    const small = (id: string) => VectorAsset.parse({ ...prop(id), meta: { realHeight: 0.18, grounded: true } });
+    const counter = VectorAsset.parse({ ...prop("counter"), svg: '<svg viewBox="0 0 600 240"><rect width="600" height="240" fill="#864"/></svg>', width: 600, height: 240, meta: { realHeight: 0.9, grounded: true, surface: 1 } });
+    const stage = { ...cast, counter, cup: small("cup"), pot: small("pot") };
+    const model = (layers: unknown[], key?: number) => shotModel(VectorShot.parse({ dialogueLayout: layout, layers, key }), stage, "outline", 1080, 1920, false, 5, [], true);
+    /** Eşyanın ekrandaki kutusu ve konuşanın baş kutusu. */
+    const seen = (m: ShotModel, index: number) => {
+      const zoom = m.cam.zoomFrom;
+      const pl = m.placed.find((o) => o.index === index)!;
+      const x = (v: number) => (m.cam.focusX! * (1 - zoom) + zoom * v) * m.fit + (1080 - 1920 * m.fit) / 2;
+      const y = (v: number) => (m.cam.focusY! * (1 - zoom) + zoom * v) * m.fit + (1920 - 1080 * m.fit) / 2;
+      return { x: x(pl.x - pl.width / 2), y: y(pl.y - pl.height), w: x(pl.x + pl.width / 2) - x(pl.x - pl.width / 2), h: y(pl.y) - y(pl.y - pl.height) };
+    };
+    const clear = (m: ShotModel, index: number) => {
+      const box = seen(m, index);
+      expect(hits(box, screenOf(m, 1080, 1920).heads[0]!)).toBe(0);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.w).toBeLessThanOrEqual(1080);
+    };
+    const speaker = { asset: "a", x: 960, depth: 0.3 };
+    const base = { asset: "counter", x: 960, depth: 0.7 };
+    // Gövde payının dışında ama saçın arkasında kalan tek eşya.
+    const alone = modelOf(VectorShot.parse({ dialogueLayout: layout, layers: [speaker] }), 1080, 1920);
+    const [head] = screenOf(alone, 1080, 1920).heads;
+    const zoom = alone.cam.zoomFrom;
+    const stageX = (screen: number) => ((screen - (1080 - 1920 * alone.fit) / 2) / alone.fit - alone.cam.focusX! * (1 - zoom)) / zoom;
+    const hair = stageX(head!.x + head!.w) - 8;
+    clear(model([speaker, base, { asset: "cup", x: hair, on: 1 }]), 2);
+    // İki eşya birlikte sığmıyorsa anlatılan (key) eşya görünür.
+    const both = [speaker, base, { asset: "cup", x: 700, on: 1 }, { asset: "pot", x: 960, on: 1 }];
+    clear(model(both, 3), 3);
+  });
+  it("tek konuşan, elindeki büyük eşya sığsın diye başı kesilecek kadar kaydırılmaz", () => {
+    const urn = VectorAsset.parse({ ...prop("urn"), meta: { realHeight: 1.1, grounded: true } });
+    const stage = { ...cast, urn };
+    const m = shotModel(VectorShot.parse({ dialogueLayout: "close", layers: [{ asset: "a", x: 960, depth: 0.3 }, { asset: "urn", x: 960, heldBy: 0 }] }), stage, "outline", 1080, 1920, false, 5, [], true);
+    const [head] = screenOf(m, 1080, 1920).heads;
+    expect(head!.x).toBeGreaterThan(0);
+    expect(head!.x + head!.w).toBeLessThan(1080);
+  });
   describe.each(SIZES)("%s × %s", (width, height) => {
     const tall = height > width;
     const frame = { x: 0, y: 0, w: width, h: height };
