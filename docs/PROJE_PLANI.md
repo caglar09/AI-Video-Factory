@@ -730,8 +730,16 @@ metni yazmaz ya da değiştirmez. Biçim genel bloktur (D-0002): şema, ad ve me
   konuşan değişince biter. Repliği olmayan eski bölümlerin istekleri, önbelleği ve sürümleri değişmez.
 - **Karakter:** hazır iskeletli SVG `bank import` ile temizleyici ve normal kalite kapısından geçerek bankaya girer;
   karakterin dil başına varsayılan sesi vardır (dil → ses). Videonun dilinde sesi yoksa istek reddedilir.
-- **Sıradaki adımlar:** dikey yerleşim ve kart/şerit/liste bileşenleri (2), diyaloğu yapay zekâyla yazma/düzeltme (4).
-  Aynı sohbette 4'ten fazla konuşan ve aynı karede 4 kişi yok.
+- **Yerleşim (adım 2, 26 Ara):** yerleşimi (herkes, yakın, bölünmüş ekran, kart ve konuşan, tam ekran öğe) yönetmen
+  önerir, kod düzeltir (`dialogue-layout.ts`). Ekran alanları tek yerden gelir (`video/src/dialogue-regions.ts`):
+  güvenli alan yalnız yüz, yazı ve altyazı içindir; gövde ve oda gerçek kare kenarına kadar sürer. Aynı karede en çok
+  3 kişi (yalnız herkes görünümünde).
+- **Ekran öğeleri:** yapımcının metni kelimesi kelimesine kart, şerit, liste ya da etiket olur. Yönetmen metni veri
+  olarak görür, yalnız tür (boşsa), çekim ve an seçer; kod her öğeyi bir kez, okunacak kadar gösterir
+  (`pipeline/src/dialogue-elements.ts`), yüzün ve altyazının üstüne bindirmez, geçiş bitmeden açmaz.
+- **Dinleme:** susan konuşana bakar ve ifadesinin dinlenme pozuna yumuşakça geçer.
+- **Sıradaki adımlar:** diyaloğu yapay zekâyla yazma/düzeltme (4). Aynı sohbette 4'ten fazla konuşan ve aynı karede
+  4 kişi yok.
 
 ### 16.6 Seri kaydı ve ekranları (adım 3, 26 Ara 2026)
 

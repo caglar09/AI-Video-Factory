@@ -234,9 +234,9 @@ A drawn video from a dialogue you already have: 1 to 4 speakers, each with their
 
 - **You give:** the speakers (a character from the bank, or an off-screen narrator), their lines in order, and optionally scenes and a private note per line (what it means; never spoken or shown).
 - **Voices:** each character can keep a default voice per language (`bank voice`). The episode keeps its own copy. A speaker without a voice for the video's language stops the creation; no other voice is picked.
-- **In the video:** only the speaker's mouth moves, the others turn toward the speaker, and captions change with the speaker. Changing one line or one speaker's voice reads only those lines again.
+- **In the video:** only the speaker's mouth moves, the others listen and look at the speaker, and captions change with the speaker. Changing one line or one speaker's voice reads only those lines again. In 9:16 and 16:9 the framing follows the lines (all speakers, close-up, split screen, card with speaker, full-screen text).
+- **On-screen text (optional `elements`):** cards, strips, lists and labels with your exact words. The director only picks the kind (if you left it open), the shot and the moment; each element appears once, long enough to read, and never over a face or the captions.
 - **Entry points:** Studio (**Video** tool, source **Dialogue**, or `/?tool=video&source=dialogue`), CLI and MCP (`episode_create` with `dialogue`). In Studio you paste or type `Name: words` lines; a name it does not know is asked, never guessed. Before approving, the Script stop lets you edit lines, change a line's speaker or note, pick a voice per speaker (with a listen button) and edit the on-screen texts.
-- **On-screen texts** (card, strip, list, label) are saved with the episode but not drawn in the video yet.
 
 #### Series
 

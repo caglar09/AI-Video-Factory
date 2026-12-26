@@ -1,6 +1,6 @@
 import { VectorShot, type DialogueElement, type DialogueLayout } from "@ys/core";
 import { describe, expect, it } from "vitest";
-import { elementMoments, layoutDialoguePlan, layoutShots, type LayoutLine } from "../src/dialogue-layout.ts";
+import { layoutDialoguePlan, sceneElements, layoutShots, type LayoutLine } from "../src/dialogue-layout.ts";
 import type { EpisodeState } from "../src/state.ts";
 
 const people = ["c1", "c2", "c3", "c4"];
@@ -102,10 +102,10 @@ describe("diyalog çekim yerleşimleri", () => {
 
   it("anlatıcı görünmez; öğe düzenleri yalnız doğru çekimde ve geçerli kişi sayısıyla seçilir", () => {
     const narration = [{ id: "l1", from: 0, to: 1 }, { id: "l2", from: 2, to: 3, asset: "c1" }];
-    const moments = elementMoments([{ id: "e1", text: "x", scene: "s1", line: "l2" }, { id: "e2", text: "y", scene: "s2" }, { id: "e3", text: "z", line: "unknown" }] as DialogueElement[], "s1", narration);
-    expect(moments).toEqual([{ from: 2, to: 3 }]);
-    expect(elementMoments([{ id: "e1", text: "x" }], "s1", narration)).toEqual([{ from: 0, to: 3 }]);
-    expect(elementMoments([{ id: "e1", text: "x" }], "s1", [])).toEqual([{ from: 0, to: 0 }]);
+    const moments = sceneElements([{ id: "e1", text: "x", scene: "s1", line: "l2" }, { id: "e2", text: "y", scene: "s2" }, { id: "e3", text: "z", line: "unknown" }] as DialogueElement[], "s1", narration);
+    expect(moments).toEqual([{ id: "e1", text: "x", from: 2, to: 3 }]);
+    expect(sceneElements([{ id: "e1", text: "x", kind: "list", items: ["a"], note: "gizli" }], "s1", narration)).toEqual([{ id: "e1", text: "x", kind: "list", items: ["a"], from: 0, to: 3 }]);
+    expect(sceneElements([{ id: "e1", text: "x" }], "s1", [])).toEqual([{ id: "e1", text: "x", from: 0, to: 0 }]);
     const out = layoutShots([shot(0, ["c2"], "card_speaker"), shot(2, ["c1", "c2"], "card_speaker")], people, narration, moments, true);
     expect(out.map((s) => s.vector.dialogueLayout)).toEqual(["wide", "card_speaker"]);
     expect(out[1]!.characterIds).toEqual(["c1"]);
@@ -130,6 +130,32 @@ describe("diyalog çekim yerleşimleri", () => {
     expect(layoutShots(out, people, l, [], true)).toEqual(out);
     const still = layoutShots([shot(0, people.slice(0, 3), "wide"), shot(2, people.slice(0, 3), "wide")], people, lines.slice(0, 3), [], true);
     expect(still[0]!.vector.dialogueLayout).toBe("wide");
+  });
+
+  it("repliksiz sahnede tek çekim kalır; geçersiz ya da kişi olmayan işaret hedefi kişi sayılmaz", () => {
+    const vector = VectorShot.parse({ layers: [
+      { asset: "c1", x: 1, anims: [{ type: "point", target: 9 }, { type: "point", target: 1 }, { type: "point" }] },
+      { asset: "p-desk", x: 2 },
+    ] });
+    const out = layoutShots([{ startWord: 0, characterIds: ["c1"], vector }], people, lines.slice(0, 1), [], true);
+    expect(out[0]!.characterIds).toEqual(["c1"]);
+    expect(layoutShots([shot(0, ["c1"]), shot(3, ["c1"])], people, [], [], true).map((s) => s.startWord)).toEqual([0]);
+  });
+
+  it("sahnedeki çekimlerin zamanı öğe için kelimeden bulunur; başka sahnenin öğesi ve çekimsiz sahne atlanır", () => {
+    const voice = (n: number) => ({ key: "v.wav", durationMs: n * 1000, words: Array.from({ length: n }, (_, i) => ({ text: "a", startMs: i * 1000, endMs: i * 1000 + 800 })) });
+    const text = Array(8).fill("a").join(" ");
+    const state = {
+      input: { width: 1080, height: 1920, dialogue: { speakers: [{ id: "sp1", name: "A", characterId: "bank1", voice: { providerId: "local:say" } }], scenes: [], elements: [{ id: "e1", text: "x", scene: "s1" }] } },
+      cast: { characters: [{ id: "c1", reuse: "bank1" }] },
+      script: { scenes: ["s1", "s2", "s3"].map((id, i) => ({ id, narration: text, lines: [{ id: `l${i + 1}`, speaker: "sp1", text }] })) },
+      voice: { s1: voice(8), s2: voice(8), s3: voice(8) },
+      shotPlan: { scenes: [{ sceneId: "s1", shots: [shot(0, ["c1"]), shot(4, ["c1"])] }, { sceneId: "s2", shots: [shot(0, ["c1"])] }, { sceneId: "s3", shots: [] }] },
+    } as unknown as EpisodeState;
+    layoutDialoguePlan(state);
+    const planned = state.shotPlan!.scenes.map((s) => s.shots.map((x) => (x as unknown as ReturnType<typeof shot>).vector));
+    expect(planned.flat().flatMap((v) => (v.elements ?? []).map((e) => e.id))).toEqual(["e1"]);
+    expect(planned[2]).toEqual([]);
   });
 
   it("bozuk kelime başlangıçlarını zamanlama koduyla aynı sıraya getirir", () => {

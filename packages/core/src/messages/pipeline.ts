@@ -272,6 +272,10 @@ export const PIPELINE_MESSAGES = {
     tr: "  {id} {n} çekimde geçiyor ve kalite kapısından geçemedi: daha sade, ikon gibi bir çizimle bir kez daha deneniyor",
     en: "  {id} appears in {n} shots and failed the quality gate: trying once more with a simpler, iconic drawing",
   },
+  "log.lint.smallElements": {
+    tr: "Ekran öğesi küçük yazıyla sığdı, telefonda zor okunabilir: {ids}. Metni kısaltın ya da öğeyi ikiye bölün.",
+    en: "An on-screen element only fits in small type and may be hard to read on a phone: {ids}. Shorten its text or split it in two.",
+  },
   "log.lint.summary": {
     tr: "  animasyon denetimi: {shots} çekim; görünür hata {issues}, kodun düzelttiği {fixed}; yeniden planlanacak sahne: {scenes}",
     en: "  animation check: {shots} shots; visible defects {issues}, fixed in code {fixed}; scenes to replan: {scenes}",

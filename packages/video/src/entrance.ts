@@ -24,6 +24,7 @@ const OWN = new Set<VectorAnimType>(["fade_in", "slide_in", "pop", "draw_on", "w
  * başlıyordu). Geçişte oda boş gelir; önce üstünde bir şey duran eşya (masa), sonra öteki nesneler (küçükse yerinde büyüyerek, pop),
  * en son kişiler (solarak) belirir; aynı türde arkadan öne, soldan sağa. Elde tutulan nesne tutanla birlikte solarak gelir.
  * Kendi girişi olan katmana dokunulmaz. Set eşyası (fixed, varlık kimlikleri) odanın parçasıdır: odayla birlikte gelir.
+ * Diyalog karesinde kişiler belirmez: konuşma sahneyle birlikte başlar, boş odada duyulmasın.
  */
 export function buildIn(spec: VectorShot, assets: Assets, dur: number, fps: number, fixed: readonly string[] = [], craft?: StyleCraft): VectorShot {
   const kind = (i: number) => assets[spec.layers[i]!.asset]?.kind;
@@ -32,7 +33,7 @@ export function buildIn(spec: VectorShot, assets: Assets, dur: number, fps: numb
   const own = (i: number) => spec.layers[i]!.anims.some((a) => OWN.has(a.type));
   const order = spec.layers
     .map((_, i) => i)
-    .filter((i) => kind(i) !== undefined && spec.layers[i]!.heldBy === undefined && !own(i) && !fixed.includes(spec.layers[i]!.asset))
+    .filter((i) => kind(i) !== undefined && !(spec.dialogueLayout && kind(i) === "character") && spec.layers[i]!.heldBy === undefined && !own(i) && !fixed.includes(spec.layers[i]!.asset))
     .sort((a, b) => rank(a) - rank(b) || (spec.layers[b]!.depth ?? 0) - (spec.layers[a]!.depth ?? 0) || spec.layers[a]!.x - spec.layers[b]!.x);
   if (!order.length) return spec;
   const length = craft?.entranceSec ?? ENTER.length;

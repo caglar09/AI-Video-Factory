@@ -216,11 +216,16 @@ describe("yönetmen", () => {
     expect(await run()).not.toContain("dialogue");
     const base = { scene, durationSec: 4, cast, props: {}, lang: "tr" };
     const plain = await capture((d) => vectorDirector(base, style, d));
-    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elementMoments: [{ from: 0, to: 2 }] }, style, d));
+    const dialogue = await capture((d) => vectorDirector({ ...base, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elements: [{ id: "e1", text: "Ada", from: 0, to: 2 }] }, style, d));
     expect(JSON.stringify(plain.options.outputFormat)).not.toContain("dialogueLayout");
     expect(JSON.stringify(dialogue.options.outputFormat)).toContain("dialogueLayout");
-    expect(dialogue.prompt).toContain("Element availability: words 0-2");
+    expect(dialogue.prompt).toContain('- e1 (kind: open: card, strip, list or label), words 0-2: {"text":"Ada"}');
+    expect(dialogue.prompt).toContain("Never copy, rephrase, translate");
     expect(dialogue.prompt).toContain("card_speaker");
+    // Dikey diyalogda kişi sınırı geniş çekimde üçtür; maddeli öğe maddeleriyle, türü verilen türüyle yazılır.
+    const vertical = await capture((d) => vectorDirector({ ...base, vertical: true, lines: [{ from: 0, to: 2, name: "Ada", asset: "c1" }], elements: [{ id: "e1", text: "Ada", kind: "list", items: ["bir"], from: 0, to: 2 }] }, style, d));
+    expect(vertical.system).toContain("at most 3 characters in wide shots and 2 in other shots");
+    expect(vertical.prompt).toContain('- e1 (kind: list), words 0-2: {"text":"Ada","items":["bir"]}');
   });
 
   it("diyalogsuz dikey yönetmen isteğinin metni ve şeması önceki sürümle aynıdır", async () => {
@@ -392,6 +397,8 @@ describe("görsel denetçiler", () => {
     const ask = STORY_CHECKS[2].ask;
     for (const i of STAND_INS) expect(ask.includes(i.instead)).toBe(i.uses.length > 0);
     expect(a.system).not.toContain(STAGING_LIMITS);
+    const placed = await capture((d) => storyCritic([{ ...frames[1]!, shown: ['"Ada"'] }], d));
+    expect(placed.prompt).toContain('On-screen text placed by the producer (intended; not a drawn object and not something told too early): "Ada"');
   });
 
   it("uzun videoda anlatım kısaltılır: öncesinin başı ve sonu, sonrasının başı kalır", async () => {

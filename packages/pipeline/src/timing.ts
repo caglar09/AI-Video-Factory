@@ -1,10 +1,12 @@
 import type { ShotPlanOut } from "@ys/agents";
 import { typographyForStyle } from "@ys/core";
-import { carriedObjects, styleCraftOf, LocalizedError, msg, stylePackOf, type Timeline, type VectorAsset, type VectorShot, type WordTiming } from "@ys/core";
+import { carriedObjects, styleCraftOf, LocalizedError, msg, stylePackOf, type Timeline, type TimelineElement, type VectorAsset, type VectorShot, type WordTiming } from "@ys/core";
 import type { EpisodeState, PlannedShotState, SceneVoice } from "./state.ts";
 import { lineStyleOf } from "./state.ts";
 import { spokenTexts } from "./text-timing.ts";
-import { speakerAssets } from "./dialogue.ts";
+import { speakerAssets, speakerOf } from "./dialogue.ts";
+import { elementScenes, scheduleElements } from "./dialogue-elements.ts";
+import { cutsOf } from "@ys/video/transitions";
 
 /** Sahneler arasında bırakılan nefes payı. */
 export const SCENE_GAP_MS = 400;
@@ -138,6 +140,52 @@ export function toSrt(words: WordTiming[]): string {
     .join("\n");
 }
 
+/** Diyaloğun ekran öğeleri, kare zamanında (dialogue-elements.ts; plan da aynı hesabı kullanır). */
+function dialogueElements(state: EpisodeState, offsets: Record<string, number>, totalMs: number, toFrame: (ms: number) => number): TimelineElement[] {
+  const content = state.input.dialogue?.elements;
+  if (!content?.length) return [];
+  const shots = state.shots!.map((s) => ({ scene: s.sceneId, startMs: s.startMs, endMs: s.endMs, choices: s.vector?.elements ?? [] }));
+  return scheduleElements(content, elementScenes(state, offsets), shots, totalMs).map(({ speaker, scene: _scene, word: _word, startMs, endMs, ...element }) => {
+    const fromFrame = toFrame(startMs);
+    const owner = speaker ? speakerOf(state, speaker)?.name : undefined;
+    return { ...element, ...(owner ? { owner } : {}), fromFrame, durationInFrames: Math.max(1, toFrame(endMs) - fromFrame) };
+  });
+}
+
+/** Çekimle birlikte açılan öğe geçişin bitmesini bekler: yoksa giden çekimdeki yüzün üstüne binerdi. */
+function afterCuts(elements: TimelineElement[], visuals: Timeline["visuals"], seed: string): void {
+  const cuts = cutsOf(visuals, seed);
+  for (const element of elements) {
+    const i = visuals.findIndex((v, i) => element.fromFrame >= v.fromFrame && element.fromFrame < v.fromFrame + (cuts[i]?.frames ?? 0));
+    if (i < 0) continue;
+    const from = visuals[i]!.fromFrame + cuts[i]!.frames;
+    const left = element.fromFrame + element.durationInFrames - from;
+    if (left > cuts[i]!.frames) Object.assign(element, { fromFrame: from, durationInFrames: left });
+  }
+}
+
+/**
+ * Öğenin göründüğü çekimlerde kişiler ona yer bırakır (@ys/video dialogue-regions.ts): bölünmüş ekran geniş olur, tek
+ * kişi öğeli yerleşime geçer, yönetmenin kendi yazıları (ad etiketi dışında) ve ortayı kaplayan süsler kalkar. Öğesi
+ * kalmayan öğeli çekim boş alan bırakmaz.
+ */
+function reserveRoom(visuals: Timeline["visuals"], elements: readonly TimelineElement[], assets: Record<string, VectorAsset>): void {
+  for (const v of visuals) {
+    const layout = v.vector?.dialogueLayout;
+    if (!v.vector || !layout) continue;
+    const shown = elements.some((e) => e.fromFrame < v.fromFrame + v.durationInFrames && e.fromFrame + e.durationInFrames > v.fromFrame);
+    const alone = v.vector.layers.filter((l) => assets[l.asset]?.kind === "character").length <= 1;
+    if (!shown) {
+      if (layout === "card_speaker") v.vector = { ...v.vector, dialogueLayout: alone ? "close" : "wide" };
+      continue;
+    }
+    const next = layout === "full_element" ? layout : layout === "wide" || layout === "split" || !alone ? "wide" : "card_speaker";
+    const { three: _three, math: _math, callout: _callout, ...vector } = v.vector;
+    v.vector = { ...vector, dialogueLayout: next, elementRoom: true, texts: vector.texts.filter((t) => t.style === "label") };
+    delete v.overlay;
+  }
+}
+
 export function buildTimeline(
   state: EpisodeState,
   assetPath: (key: string) => string,
@@ -252,14 +300,22 @@ export function buildTimeline(
     ];
   });
 
+  const durationInFrames = Math.max(1, toFrame(totalMs));
+  const elements = dialogueElements(state, offsets, totalMs, toFrame);
+  if (elements.length) {
+    afterCuts(elements, visuals, state.id);
+    reserveRoom(visuals, elements, vectorAssets);
+  }
+
   return {
     episodeId: state.id,
     lang: input.lang,
     fps,
     width: input.width,
     height: input.height,
-    durationInFrames: Math.max(1, toFrame(totalMs)),
+    durationInFrames,
     visuals,
+    ...(elements.length ? { elements } : {}),
     audio,
     captions,
     speech: captions,

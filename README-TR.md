@@ -234,9 +234,9 @@ Elinizdeki bir diyalogdan çizgi video: 1–4 konuşan, her biri kendi sesiyle. 
 
 - **Verdiğiniz:** konuşanlar (bankadaki bir karakter ya da görünmeyen anlatıcı), sırayla replikleri ve isterseniz sahneler ile replik başına size özel bir not (ne demek istediği; seslendirilmez, gösterilmez).
 - **Sesler:** her karakter dil başına varsayılan ses tutabilir (`bank voice`). Bölüm sesin kendi kopyasını saklar. Videonun dilinde sesi olmayan konuşan bölümün açılmasını durdurur; başka ses seçilmez.
-- **Videoda:** yalnız konuşanın ağzı oynar, ötekiler ona döner, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur.
-- **Giriş:** Stüdyo (**Video** aracında **Diyalog** kaynağı ya da `/?tool=video&source=dialogue`), CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da `Ad: söz` satırlarını yapıştırır ya da yazarsınız; tanımadığı adı tahmin etmez, sorar. Onaylamadan önce Senaryo durağında replikleri, repliğin konuşanını ve notunu, konuşan başına sesi (dinleme düğmesiyle) ve ekran yazılarını düzeltebilirsiniz.
-- **Ekran yazıları** (kart, şerit, liste, etiket) bölümle saklanır ama videoda henüz çizilmez.
+- **Videoda:** yalnız konuşanın ağzı oynar, ötekiler dinler ve konuşana bakar, altyazı konuşanla değişir. Bir repliği ya da bir konuşanın sesini değiştirmek yalnız o replikleri yeniden okutur. 9:16 ve 16:9'da kadraj repliklere göre kurulur (herkes, yakın, bölünmüş ekran, kart ve konuşan, tam ekran metin).
+- **Ekran metinleri (isteğe bağlı `elements`):** kendi kelimelerinizle kart, şerit, liste ve etiket. Yönetmen yalnız türü (boş bıraktıysanız), çekimi ve anı seçer; her öğe bir kez, okunacak kadar görünür ve yüzün ya da altyazının üstüne binmez.
+- **Giriş:** Stüdyo (**Video** aracında **Diyalog** kaynağı ya da `/?tool=video&source=dialogue`), CLI ve MCP (`dialogue` ile `episode_create`). Stüdyo'da `Ad: söz` satırlarını yapıştırır ya da yazarsınız; tanımadığı adı tahmin etmez, sorar. Onaylamadan önce Senaryo durağında replikleri, repliğin konuşanını ve notunu, konuşan başına sesi (dinleme düğmesiyle) ve ekran metinlerini düzeltebilirsiniz.
 
 #### Seriler
 

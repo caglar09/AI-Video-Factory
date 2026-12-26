@@ -350,7 +350,7 @@ const DIALOGUE = z.object({
   elements: z.array(z.object({
     text: z.string(), kind: z.enum(["card", "strip", "list", "label"]).optional(), items: z.array(z.string()).optional(),
     speaker: z.string().optional().describe("Owner's speaker name or ID"), scene: z.string().optional(), line: z.string().optional(), note: z.string().optional(),
-  })).optional().describe("Ready on-screen text, preserved verbatim; not drawn yet. Scene and line use s1 and l1 identifiers."),
+  })).optional().describe("Ready on-screen text, preserved verbatim and drawn in the video. Scene and line use s1 and l1 identifiers."),
 });
 
 function buildCreateDeps(deps: McpServerDeps) {

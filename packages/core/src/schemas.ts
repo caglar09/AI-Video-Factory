@@ -210,6 +210,24 @@ export const TimelineOverlay = z.object({
 });
 export type TimelineOverlay = z.infer<typeof TimelineOverlay>;
 
+/**
+ * Diyaloğun ekran öğesi (yapımcının metni, kelimesi kelimesine): kare aralığı ve aynı anda görünenler arasındaki sırası.
+ * Çekimlerin üstünde ayrı katman olarak çizilir, kesmede yeniden açılmaz.
+ */
+export const TimelineElement = z.object({
+  id: z.string(),
+  kind: z.enum(["card", "strip", "list", "label"]),
+  text: z.string().min(1),
+  items: z.array(z.string()).optional(),
+  /** Öğe kimin: konuşanın adı. */
+  owner: z.string().optional(),
+  fromFrame: z.number().int().nonnegative(),
+  durationInFrames: z.number().int().positive(),
+  lane: z.number().int().nonnegative(),
+  lanes: z.number().int().positive(),
+});
+export type TimelineElement = z.infer<typeof TimelineElement>;
+
 export const Timeline = z.object({
   /** Absent on older timelines: retain their original system-font rendering. */
   typography: Typography.optional(),
@@ -232,6 +250,8 @@ export const Timeline = z.object({
   lineStyle: LineStyle.default("outline"),
   /** Stil paketinin dokusu (vektör sahnelerin üstüne); eski timeline'da yok. */
   texture: Texture.default("none"),
+  /** Diyaloğun ekran öğeleri; yalnız öğeli diyalogda. */
+  elements: z.array(TimelineElement).optional(),
   /** Vektör sahnesi dışındaki ekran yazıları (footage modu); eski timeline'da yok. */
   overlays: z.array(TimelineOverlay).optional(),
   /** Hareketli grafik filminin tempo, palet, yazı ve görselleri (motion modu); eski timeline'da yok. */

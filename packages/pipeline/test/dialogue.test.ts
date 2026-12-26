@@ -305,7 +305,34 @@ it("yönetmenin öğeli yerleşimi yalnız bağlı replikte kullanılabilir", as
   const { state } = await produced(h, [{ speaker: "Ada", text: "Merhaba." }], undefined, [{ text: "öğe", scene: "s1", line: "l1" }]);
   expect(state.shots![0]!.vector!.dialogueLayout).toBe("card_speaker");
   expect(state.shots![0]!.characterIds).toHaveLength(1);
-  expect((callsOf("vectorDirector")[0]!.args[0] as { elementMoments: unknown }).elementMoments).toEqual([{ from: 0, to: 0 }]);
+  expect((callsOf("vectorDirector")[0]!.args[0] as { elements: unknown }).elements).toEqual([{ id: "e1", text: "öğe", from: 0, to: 0 }]);
+});
+
+it("maddesiz ekran metni denetçiye tek satır olarak verilir", async () => {
+  const h = harness();
+  const { adaId } = await bank(h);
+  speak(h);
+  const id = await open(h, { speakers: [{ character: adaId }], lines: [{ speaker: "Ada", text: "Merhaba nasılsın bugün." }], elements: [{ text: "kısa not" }] }, { qa: true });
+  await h.pipeline.run(id, { until: "timeline" });
+  const [frames] = callsOf("storyCritic").at(-1)!.args as [{ shown?: string[] }[]];
+  expect(frames.flatMap((f) => f.shown ?? [])).toContain(JSON.stringify("kısa not"));
+});
+
+it("taslak denetçileri karedeki yapımcı metnini kasıtlı bilir; okunmayacak kadar küçülen öğe bildirilir", async () => {
+  const h = harness();
+  const { adaId } = await bank(h);
+  speak(h);
+  const long = "uzun bir açıklama ".repeat(50).trim();
+  const items = Array.from({ length: 12 }, (_, i) => `madde ${i + 1}`);
+  const id = await open(h, { speakers: [{ character: adaId }], lines: [{ speaker: "Ada", text: "Merhaba nasılsın bugün." }], elements: [{ text: long, items }] }, { qa: true });
+  const state = await h.pipeline.run(id, { until: "timeline" });
+  const [asked] = callsOf("sceneCritic")[0]!.args as [{ intent: string }[]];
+  const shown = JSON.stringify([long, ...items].join(" · "));
+  expect(asked[0]!.intent).toContain("On-screen element drawn by code on purpose");
+  expect(asked[0]!.intent).toContain(shown);
+  const [frames] = callsOf("storyCritic")[0]!.args as [{ shown?: string[] }[]];
+  expect(frames[0]!.shown).toEqual([shown]);
+  expect(JSON.stringify(state.activity)).toContain("log.lint.smallElements");
 });
 
 describe("replik seslerini birleştirme", () => {

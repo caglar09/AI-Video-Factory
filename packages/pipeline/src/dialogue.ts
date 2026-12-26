@@ -130,7 +130,8 @@ export function readElements(
         scene: msg("err.dialogue.elementScene", { row }),
         line: msg("err.dialogue.elementLine", { row }),
       };
-      return badElement(errors[String(parsed.error.issues[0]?.path[0])] ?? msg("err.dialogue.elementRow", { row }));
+      // Şemanın bütün alanları yukarıda; id koddan, speaker ayrıca denetlenir.
+      return badElement(errors[String(parsed.error.issues[0]!.path[0])]!);
     }
     const element = parsed.data;
     const who = typeof data.speaker === "string" ? data.speaker.trim() : "";

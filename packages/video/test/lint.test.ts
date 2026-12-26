@@ -58,7 +58,24 @@ const issues = (v: Partial<View>) => {
   return out;
 };
 
+it("bölünmüş çekimi iki panelde ayrı denetler; aynı sahne konumları yüz örtüşmesi sayılmaz", () => {
+  const v = visual({ dialogueLayout: "split", background: "room", layers: [{ asset: "hero", x: 960, depth: 0.3 }, { asset: "pal", x: 960, depth: 0.3 }] });
+  const found = lintShot(v, ASSETS, { width: 1080, height: 1920 });
+  expect(found.filter((i) => i.code === "face_covered")).toEqual([]);
+  expect(found.filter((i) => i.code === "face_cut")).toEqual([]);
+});
+
+it.each([[1080, 1920], [1920, 1080]])("kart ve konuşan çekimini kendi panelinde denetler (%s × %s)", (width, height) => {
+  const v = visual({ dialogueLayout: "card_speaker", background: "room", layers: [{ asset: "hero", x: 960, depth: 0.3 }] });
+  const found = lintShot(v, ASSETS, { width, height });
+  expect(found.filter((i) => i.code === "face_cut")).toEqual([]);
+});
+
 describe("denetim: kare kuralları", () => {
+  it("panel sınırı verilince tamamen dışarıdaki yüz de kesilmiş sayılır", () => {
+    expect(issues({ screen: { x: 500, y: 200, w: 200, h: 300 }, layers: [person({ face: { x: 100, y: 250, w: 100, h: 100 } })] })).toEqual([["face_cut", 0]]);
+    expect(issues({ screen: { x: 500, y: 200, w: 200, h: 300 }, layers: [person({ face: { x: 100, y: 250, w: 100, h: 100 }, opacity: 0 })] })).toEqual([]);
+  });
   it("yarım yüz: kadrajın kenarında kısmen görünen yüz; tamamı dışarıdaki, kadraja giren ve neredeyse tamamı görünen değil", () => {
     expect(issues({ layers: [person({ face: { x: -50, y: 250, w: 100, h: 100 } })] })).toEqual([["face_cut", 0]]);
     expect(issues({ layers: [person({ face: { x: -50, y: 250, w: 100, h: 100 }, moving: true })] })).toEqual([]);

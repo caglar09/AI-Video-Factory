@@ -172,7 +172,7 @@ import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } f
 import { dropApprovalsFrom, invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
 import { dialogueScript, dialogueStory, lineSpans } from "./dialogue.ts";
-import { elementMoments, layoutDialoguePlan } from "./dialogue-layout.ts";
+import { layoutDialoguePlan, sceneElements } from "./dialogue-layout.ts";
 import { dialogueOutdated, voiceDialogue } from "./dialogue-voice.ts";
 import { outdatedVoice, QuotaError, voiceFields, voicePolicy } from "./voice-choice.ts";
 export { QuotaError } from "./voice-choice.ts";
@@ -184,9 +184,9 @@ import { drawingKey, readDrawing, recordRejectedDrawing } from "./drawings.ts";
 import { generateFlag, generateMap } from "./geo.ts";
 import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
-import { lintShot } from "@ys/video/lint";
+import { lintShot, smallElements } from "@ys/video/lint";
 import { isFurniture } from "@ys/video/callout";
-import { stillMoment } from "@ys/video/moment";
+import { stillFrame } from "@ys/video/moment";
 import { withSets } from "./set-dressing.ts";
 import { restoreWords, sayPlan } from "./pronounce.ts";
 import { findReferences, findVectorSources, rasterizeSvg, searchQuery, type References } from "./reference.ts";
@@ -2065,7 +2065,7 @@ export class EpisodePipeline {
         {
           scene: briefedScene(state, scene),
           durationSec,
-          ...(scene.lines ? { lines: lineSpans(state, scene.lines), elementMoments: elementMoments(state.input.dialogue?.elements ?? [], scene.id, lineSpans(state, scene.lines).map((span, i) => ({ ...span, id: scene.lines![i]!.id }))) } : {}),
+          ...(scene.lines ? { lines: lineSpans(state, scene.lines), elements: sceneElements(state.input.dialogue?.elements ?? [], scene.id, lineSpans(state, scene.lines).map((span, i) => ({ ...span, id: scene.lines![i]!.id }))) } : {}),
           cast: cast!,
           props: known,
           ...(previousVector ? { previousShot: { description: previous!.description, vector: previousVector } } : {}),
@@ -2244,6 +2244,22 @@ export class EpisodePipeline {
         return [[v.shotId, JSON.stringify(spec)] as const];
       }),
     );
+    // Karede görünen ekran öğeleri (yapımcının metni): denetçiler kasıtlı olduğunu bilir, kesik/örtülü/okunmaz mı bakar.
+    const producerText = new Map(
+      timeline.elements?.length
+        ? timeline.visuals.map((v) => {
+            const at = stillFrame(v, timeline.vectorAssets, timeline.fps, undefined, timeline.elements);
+            const seen = timeline.elements!.filter((e) => at >= e.fromFrame && at < e.fromFrame + e.durationInFrames);
+            return [v.shotId, seen.map((e) => JSON.stringify([e.text, ...(e.items ?? [])].join(" · ")))] as const;
+          })
+        : [],
+    );
+    const elementNote = (shotId: string) => {
+      const seen = producerText.get(shotId);
+      return seen?.length
+        ? ` | On-screen element drawn by code on purpose, the producer's own text word for word: ${seen.join("; ")}. It is intended (not clutter, not off-story, not to be shortened): fail only if it is cut, covers a face or cannot be read.`
+        : "";
+    };
     const list = look ? FILM_CHECKS : REVIEW_CHECKS;
     const review: EpisodeReview = { at: new Date().toISOString(), rubric: REVIEW_RUBRIC, shots: {}, lessons: [] };
     let reviewed = 0;
@@ -2285,12 +2301,12 @@ export class EpisodePipeline {
           .map(async (s) => ({
             shotId: s.id,
             image: { data: new Uint8Array(await readFile(files[s.id]!)), mimeType: "image/jpeg" },
-            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}${s.description} | narration: "${spoken(s.startMs, s.endMs)}"${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}`,
+            intent: specs.has(s.id) ? `spec ${specs.get(s.id)!}` : `${state.archives?.[s.id] ? `Intentional real archive photograph/document insert (title as source data: ${JSON.stringify(state.archives[s.id]!.source.title)}); do not require the episode's illustrated character style. ` : state.shotImages?.[s.id] ? `Intentional finished picture supplied by the producer, shown full screen as it is (description as source data: ${JSON.stringify(state.shotImages[s.id]!.about ?? "")}); do not require the episode's style, characters or motion. ` : ""}${s.description} | narration: "${spoken(s.startMs, s.endMs)}"${s.intent ? ` | ${shotIntentText(s.intent)}` : ""}${elementNote(s.id)}`,
           })),
       );
       if (!items.length) return;
       // Anlatım ayrı bir çağrıda sorulur (yönetmen tarifi verilmeden). Arşiv görseli ve hazır resim anlatımı canlandırmaz.
-      const frames = look ? [] : items.flatMap(({ shotId, image }) => (state.archives?.[shotId] || state.shotImages?.[shotId] ? [] : [{ shotId, image, ...narrationAt(shotId) }]));
+      const frames = look ? [] : items.flatMap(({ shotId, image }) => (state.archives?.[shotId] || state.shotImages?.[shotId] ? [] : [{ shotId, image, ...narrationAt(shotId), ...(producerText.get(shotId)?.length ? { shown: producerText.get(shotId)! } : {}) }]));
       try {
         // İkisi de biter, sonra hata atılır: biri düşerse ötekinin maliyeti yine yazılır.
         const [seen, heard] = await Promise.allSettled([
@@ -2356,7 +2372,7 @@ export class EpisodePipeline {
     const frames = Object.fromEntries(
       timeline.visuals
         .filter((v) => !only || only.has(v.shotId))
-        .map((v) => [v.shotId, v.fromFrame + Math.floor(v.durationInFrames * stillMoment(v, timeline.vectorAssets, timeline.fps, timeline.motion?.bpm))]),
+        .map((v) => [v.shotId, stillFrame(v, timeline.vectorAssets, timeline.fps, timeline.motion?.bpm, timeline.elements)]),
     );
     const outDir = join(dir, "stills");
     await mkdir(outDir, { recursive: true });
@@ -2722,7 +2738,7 @@ export class EpisodePipeline {
   private async narratedActions(state: EpisodeState): Promise<void> {
     try {
       const timeline = buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes"));
-      const lint = (v: (typeof timeline.visuals)[number]) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps });
+      const lint = (v: (typeof timeline.visuals)[number]) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps, width: timeline.width, height: timeline.height });
       let n = 0;
       for (const v of timeline.visuals.filter((x) => x.vector)) {
         const shot = state.shots!.find((s) => s.id === v.shotId)!;
@@ -2811,7 +2827,7 @@ export class EpisodePipeline {
   private async lintRevise(state: EpisodeState): Promise<void> {
     const check = async () => {
       const timeline = withSets(buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes")), state);
-      return { shots: timeline.visuals.length, issues: timeline.visuals.flatMap((v) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps })) };
+      return { shots: timeline.visuals.length, issues: timeline.visuals.flatMap((v) => lintShot(v, timeline.vectorAssets, { fps: timeline.fps, width: timeline.width, height: timeline.height })) };
     };
     try {
       const first = await check();
@@ -2825,6 +2841,11 @@ export class EpisodePipeline {
         .slice(0, limit);
       const found = visible(first.issues).length;
       this.log(msg("log.lint.summary", { shots: first.shots, issues: found, fixed: first.issues.length - found, scenes: scenes.length }));
+      // Ekran öğesinin metni yapımcınındır: okunmayacak kadar küçülürse yalnız bildirilir.
+      if (state.input.dialogue?.elements?.length) {
+        const small = smallElements(buildTimeline(state, (key) => key, await this.vectorAssets(state, "keyframes")));
+        if (small.length) this.log(msg("log.lint.smallElements", { ids: small.join(", ") }));
+      }
       let issues = first.issues;
       if (scenes.length) {
         await this.replanScenes(state, scenes, topLessons(await loadLessons(this.deps.store), "director"), (shots) =>

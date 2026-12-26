@@ -6,7 +6,8 @@ type Assets = Timeline["vectorAssets"];
  * döner. Tek konuşanlı diyalogda konuşan izleyiciye bakar. Konuşanı olmayan (tek anlatıcılı) zaman çizelgesinde
  * hiçbiri devreye girmez.
  */
-export const DIALOGUE = { turnSec: 0.25 } as const;
+/** turnSec: bakışın dönüşü; restSec: dinleme duruşunun girişi ve çıkışı (kollar yavaş yer değiştirir). */
+export const DIALOGUE = { turnSec: 0.25, restSec: 0.8 } as const;
 
 export interface Turn {
   speaker: string;
@@ -44,6 +45,20 @@ export function turnAt(turns: readonly Turn[], ms: number): TurnNow | undefined 
 
 /** Sözün bu karakterdeki payı (0–1): konuşan 1, dinleyen 0, söz geçerken ikisi arası. */
 export const turnShare = (turn: TurnNow, asset: string): number => (turn.from === asset ? 1 - turn.k : 0) + (turn.to === asset ? turn.k : 0);
+
+/**
+ * Karakterin bu anki konuşma payı (0 dinliyor, 1 konuşuyor): söz değiştikçe DIALOGUE.restSec içinde yumuşakça yükselir ya
+ * da iner. Her söz bir öncekinin vardığı yerden devam eder: geçiş süresinden kısa sözler art arda gelse de sıçrama olmaz.
+ */
+export function speakShare(turns: readonly Turn[], ms: number, asset: string): number {
+  const half = DIALOGUE.restSec * 500;
+  let share = turns[0]?.speaker === asset ? 1 : 0;
+  for (const turn of turns.slice(1)) {
+    const k = Math.min(1, Math.max(0, (ms - (turn.startMs - half)) / (2 * half)));
+    share += ((turn.speaker === asset ? 1 : 0) - share) * k * k * (3 - 2 * k);
+  }
+  return share;
+}
 
 /**
  * Diyalogda ağzı kimin oynatacağına ses karar verir, yönetmen değil: konuşanların katmanına çekim boyu "talk" eklenir

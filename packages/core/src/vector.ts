@@ -503,8 +503,19 @@ export type VectorCrowd = z.infer<typeof VectorCrowd>;
 export const DialogueLayout = z.enum(["wide", "close", "split", "card_speaker", "full_element"]);
 export type DialogueLayout = z.infer<typeof DialogueLayout>;
 
+/** Yapımcının ekran öğesi için yönetmenin seçimi: kimlik, tür (yapımcı vermediyse) ve görüneceği anlatım kelimesi. */
+export const ShotElement = z.object({
+  id: z.string(),
+  kind: z.enum(["card", "strip", "list", "label"]).optional(),
+  word: z.number().int().nonnegative().optional(),
+});
+export type ShotElement = z.infer<typeof ShotElement>;
+
 export const VectorShot = z.object({
   dialogueLayout: DialogueLayout.optional().describe("Dialogue only: wide, close, split, card_speaker or full_element"),
+  elements: z.array(ShotElement).optional().describe("Dialogue only: the producer's on-screen elements that appear in this shot"),
+  /** Zaman çizelgesinde kod yazar: bu çekimde ekran öğesi var, kişiler ona yer bırakır. */
+  elementRoom: z.boolean().optional(),
   effects: z.array(SceneEffect).max(3).optional().describe("Timed PixiJS and compositing accents; keep titles and faces readable"),
   three: z.array(SceneThree).max(2).optional().describe("Procedural Three.js illustrations, staged beside characters"),
   /** Arka plan varlığı; yoksa paletten degrade. */

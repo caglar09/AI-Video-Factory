@@ -39,6 +39,8 @@ const easeOut = (k: number) => 1 - (1 - k) ** 3;
 /** Timeline'daki vektör çekimlerinin animasyonlarından ses olayları (kare sırasıyla). */
 export function sfxEvents(timeline: Timeline): SfxEvent[] {
   const out: SfxEvent[] = [];
+  // Ekran öğesi açılırken: şerit kayar, ötekiler belirir.
+  for (const e of timeline.elements ?? []) out.push({ frame: e.fromFrame, sound: e.kind === "strip" ? "whoosh" : "pop" });
   for (const v of timeline.visuals) {
     if (v.film && timeline.motion) out.push(...filmSounds(v.film, v.fromFrame, v.durationInFrames, timeline.motion.bpm, timeline.fps));
     if (!v.vector) continue;

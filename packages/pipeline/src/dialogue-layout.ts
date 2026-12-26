@@ -1,6 +1,9 @@
+import type { SceneElementBrief } from "@ys/agents";
 import { DialogueLayout, VectorLayer, VectorShot, keepShotLayers, type DialogueElement } from "@ys/core";
+import { elementScenes, scheduleElements, type ElementShot, type ScheduledElement } from "./dialogue-elements.ts";
 import { lineSpans } from "./dialogue.ts";
 import type { EpisodeState } from "./state.ts";
+import { sceneOffsets } from "./timing.ts";
 
 export interface LayoutLine {
   id: string;
@@ -15,13 +18,14 @@ export interface LayoutShot {
   characterIds: string[];
 }
 
-/** Sahneye bağlanan öğelerin replik aralıkları; anı seçilmemiş öğe her çekimde kullanılabilir. */
-export function elementMoments(elements: readonly DialogueElement[], scene: string, lines: readonly LayoutLine[]): { from: number; to: number }[] {
+/** Yönetmene: bu sahnede gösterilebilecek öğeler (yapımcının metni, açıklaması olmadan) ve kelime aralıkları. */
+export function sceneElements(elements: readonly DialogueElement[], scene: string, lines: readonly LayoutLine[]): SceneElementBrief[] {
   return elements.flatMap((element) => {
     if (element.scene && element.scene !== scene) return [];
-    if (!element.line) return [{ from: 0, to: lines.at(-1)?.to ?? 0 }];
-    const line = lines.find((l) => l.id === element.line);
-    return line ? [{ from: line.from, to: line.to }] : [];
+    const line = element.line ? lines.find((l) => l.id === element.line) : undefined;
+    if (element.line && !line) return [];
+    const { id, kind, text, items } = element;
+    return [{ id, ...(kind ? { kind } : {}), text, ...(items ? { items } : {}), from: line?.from ?? 0, to: line?.to ?? lines.at(-1)?.to ?? 0 }];
   });
 }
 
@@ -90,15 +94,51 @@ export function layoutShots<T extends LayoutShot>(
 export function layoutDialoguePlan(state: EpisodeState): void {
   if (!state.input.dialogue || !state.shotPlan || !state.script || !state.cast) return;
   const people = state.cast.characters.map((c) => c.id);
+  const voice = state.voice ?? {};
+  const sceneIds = state.script.scenes.map((s) => s.id);
+  const offsets = sceneOffsets(sceneIds, voice);
+  const scenes = elementScenes(state, offsets);
+  const planned = state.shotPlan.scenes.map((entry) => ({
+    entry,
+    shots: entry.shots.map((s) => ({ ...s, vector: "vector" in s && s.vector ? s.vector as VectorShot : VectorShot.parse({}) })),
+  }));
+  // Öğelerin zamanı çekim sınırlarından hesaplanır (zaman çizelgesiyle aynı hesap).
+  const timed = planned.flatMap(({ entry, shots }) => {
+    const scene = scenes.find((s) => s.id === entry.sceneId);
+    if (!scene) return [];
+    const at = (word: number) => scene.words[Math.min(word, scene.words.length - 1)]!.startMs;
+    const end = offsets[scene.id]! + voice[scene.id]!.durationMs;
+    return shots.map((shot, i): ElementShot => ({
+      scene: scene.id,
+      startMs: i === 0 ? offsets[scene.id]! : at(shot.startWord),
+      endMs: shots[i + 1] ? at(shots[i + 1]!.startWord) : end,
+      choices: shot.vector.elements ?? [],
+    }));
+  });
+  const schedule = scheduleElements(state.input.dialogue.elements ?? [], scenes, timed, Math.max(0, ...timed.map((s) => s.endMs)));
   let previous: DialogueLayout | undefined;
-  for (const planned of state.shotPlan.scenes) {
-    const scene = state.script.scenes.find((s) => s.id === planned.sceneId);
+  for (const { entry, shots: source } of planned) {
+    const scene = state.script.scenes.find((s) => s.id === entry.sceneId);
     if (!scene?.lines) continue;
     const lines = lineSpans(state, scene.lines).map((span, i) => ({ ...span, id: scene.lines![i]!.id }));
-    const moments = elementMoments(state.input.dialogue.elements ?? [], scene.id, lines);
-    const source = planned.shots.map((s) => ({ ...s, vector: "vector" in s && s.vector ? s.vector as VectorShot : VectorShot.parse({}) }));
+    // Sahnede öğenin göründüğü kelimeler (başka sahneden taşan öğe de sayılır).
+    const words = scenes.find((s) => s.id === scene.id)?.words ?? [];
+    const moments = schedule.flatMap((element) => {
+      const covered = words.flatMap((w, i) => (w.endMs > element.startMs && w.startMs < element.endMs ? [i] : []));
+      return covered.length ? [{ from: covered[0]!, to: covered.at(-1)! }] : [];
+    });
     const shots = layoutShots(source, people, lines, moments, state.input.height > state.input.width, previous);
-    planned.shots = shots;
+    entry.shots = placeChoices(shots, schedule.filter((e) => e.scene === scene.id));
     previous = shots.at(-1)?.vector.dialogueLayout ?? previous;
   }
+}
+
+/** Her öğe göründüğü çekime yazılır (tek yerde); yönetmenin geçersiz ya da yinelenen seçimleri silinir. */
+function placeChoices<T extends LayoutShot>(shots: readonly T[], elements: readonly ScheduledElement[]): T[] {
+  const owner = (element: ScheduledElement) => Math.max(0, shots.findLastIndex((s) => s.startWord <= element.word));
+  return shots.map((shot, index) => {
+    const mine = elements.filter((e) => owner(e) === index).map((e) => ({ id: e.id, kind: e.kind, word: e.word }));
+    const { elements: _dropped, ...vector } = shot.vector;
+    return { ...shot, vector: { ...vector, ...(mine.length ? { elements: mine } : {}) } };
+  });
 }
