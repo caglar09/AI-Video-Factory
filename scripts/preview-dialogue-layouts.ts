@@ -43,9 +43,7 @@ const layouts: Entry[] = [
   { name: "close", kind: "close", members: ["a"] },
   { name: "close-bubble", kind: "close", members: ["b"], bubble: true },
   { name: "split", kind: "split", members: ["a", "b"], label: true },
-  { name: "card-speaker", kind: "card_speaker", members: ["a"] },
-  { name: "full-element", kind: "full_element", members: [] },
-  // Ekran öğeli kareler (zaman çizelgesinin verdiği yerleşimlerle).
+  // Ekran öğeli kareler (zaman çizelgesinin verdiği yerleşimlerle). card_speaker ve full_element yalnız öğeyle vardır.
   { name: "el-wide-1-strip", kind: "wide", members: ["a"], label: true, elements: [strip] },
   { name: "el-wide-2-card", kind: "wide", members: ["a", "b"], label: true, elements: [card] },
   { name: "el-wide-2-list", kind: "wide", members: ["a", "b"], elements: [list] },

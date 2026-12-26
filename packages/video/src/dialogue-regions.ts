@@ -71,8 +71,8 @@ const PORTRAIT: Slots = {
       ? [{ x: 480, top: 660, hip: 1600, maxHead: 560 }]
       : count === 2
         ? [{ x: 272, top: 730, hip: 1615, maxHead: 400 }, { x: 708, top: 730, hip: 1615, maxHead: 400 }]
-        // Üçlü üçgen dizilir: yandakiler arkada ve yukarıda, ortadaki önde; başlar hafifçe biner, yüzler açık kalır.
-        : [{ x: 216, top: 770, hip: 1460, maxHead: 320 }, { x: 480, top: 920, hip: 1900, maxHead: 370, front: true }, { x: 736, top: 770, hip: 1460, maxHead: 320 }],
+        // Üçlü üçgen dizilir: yandakiler arkada ve yukarıda, ortadaki önde; saçlar hafifçe biner, yüzler açık kalır.
+        : [{ x: 215, top: 790, hip: 1460, maxHead: 290 }, { x: 485, top: 1000, hip: 1920, maxHead: 320, front: true }, { x: 750, top: 790, hip: 1460, maxHead: 290 }],
 };
 
 const LANDSCAPE: Slots = {
