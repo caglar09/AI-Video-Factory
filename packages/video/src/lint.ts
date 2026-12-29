@@ -119,7 +119,7 @@ function drawingCover(m: ShotModel, f: ShotFrame, pl: PlacedLayer): ((r: Box) =>
 }
 
 /** Bir çekimin bütün nesnel hataları (her tür ve katman için bir kez, ilk görüldüğü kareyle). */
-export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number; width?: number; height?: number; panel?: 0 | 1 } = {}): LintIssue[] {
+export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step?: number; width?: number; height?: number; panel?: 0 | 1; tallest?: Assets[string] } = {}): LintIssue[] {
   if (!visual.vector) return [];
   const fps = o.fps ?? 30;
   const step = o.step ?? LINT.step;
@@ -131,11 +131,11 @@ export function lintShot(visual: Visual, assets: Assets, o: { fps?: number; step
     if (panels.length === 2) {
       const boxes = splitPanels(width, height);
       return panels.flatMap((panel, i) => lintShot({ ...visual, vector: panel.spec, enter: false }, assets,
-        { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: i as 0 | 1 }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
+        { ...o, width: boxes[i]!.w, height: boxes[i]!.h, panel: i as 0 | 1, tallest: panel.tallest }).map((issue) => ({ ...issue, ...(issue.layer === undefined ? {} : { layer: panel.indices[issue.layer] }) })));
     }
   }
   const dur = visual.durationInFrames / fps;
-  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, o.panel);
+  const model = shotModel(visualVector(visual, assets, fps)!, assets, "outline", width, height, Boolean(visual.overlay), dur, visual.dressing, height > width, o.panel, o.tallest);
   const { spec, safe, placed } = model;
   const safeArea = model.dialogue?.safe;
   const onCanvas = (b: Box) => ({ x: (b.x - (width - 1920 * model.fit) / 2) / model.fit, y: (b.y - (height - 1080 * model.fit) / 2) / model.fit, w: b.w / model.fit, h: b.h / model.fit });

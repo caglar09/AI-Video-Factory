@@ -20,7 +20,7 @@ export const STAGE = {
   farScale: 0.5,
 } as const;
 
-const DEFAULT_REAL_HEIGHT: Record<VectorAsset["kind"], number> = { character: 1.7, prop: 0.8, background: 0 };
+export const DEFAULT_REAL_HEIGHT: Record<VectorAsset["kind"], number> = { character: 1.7, prop: 0.8, background: 0 };
 /** Elde tutulan nesnenin varsayılan boyu (m). */
 const HELD_REAL_HEIGHT = 0.3;
 /**
