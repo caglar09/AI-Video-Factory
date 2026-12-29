@@ -202,7 +202,7 @@ Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, 
 | People, *Animated* and *Realistic* | Up to 4 characters with a realistic look: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the panel shows a warning because the character may vary between frames. Approval is optional |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (panel default 1, CLI default 3) |
-| Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
+| Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say`. With VoysLity connected, choose it as the voice's service (or first under Task models → Narrator voice) and type the voice ID |
 | Fonts | The planner picks a heading and a caption font (Google Fonts catalogue; a series keeps them). To choose: Studio *Change* on the *Font* row, CLI `--heading-font`, `--caption-font`, `--caption-look plain\|bold`, MCP `fontChoice`; only catalogue names are accepted |
 | Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
 | Budget cap ($) | Paid image/voice/video only. Production stops at the cap |
@@ -494,7 +494,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 
 ## Agents vs providers
 - **Agents** (LLM roles: screenwriter, director, vector-designer, asset-gate, scene-critic, packager…) run on Claude (Agent SDK, uses Claude Code login or `ANTHROPIC_API_KEY`), on an **ACP agent** (`acp:<backend>:<model>`: Antigravity `agy acp`, Codex CLI app server, OpenCode, claude-code-acp), or on an OpenAI-compatible chat model (`openai:<instance>:<model>`). Tiers: `YS_MODEL_CREATIVE/FAST/CHEAP`.
-- **Media providers** produce pixels/audio: fal (FLUX, Kontext, Seedream, Kling, MiniMax, Seedance…), Gemini (image, TTS), ElevenLabs (voice, sfx, music, Scribe STT), local ComfyUI, Codex CLI image (`YS_IMAGE_CLI=codex`, subscription quota, up to 4 refs), local macOS `say` TTS (`YS_TTS_LOCAL=say`), local whisper.cpp STT, OpenAI-compatible instances (t2i, i2i `/v1/images/edits`, tts, video). A provider without a key is disabled.
+- **Media providers** produce pixels/audio: fal (FLUX, Kontext, Seedream, Kling, MiniMax, Seedance…), Gemini (image, TTS), ElevenLabs (voice, sfx, music, Scribe STT), VoysLity (narration only: `voyslity:<model>`, ElevenLabs voices on lira credit packages; one key `VOYSLITY_API_KEY`, one account per person; typed voice ID, no word timings; `VOYSLITY_USD_PER_1K_CHARS` sets your package's price; unverified), local ComfyUI, Codex CLI image (`YS_IMAGE_CLI=codex`, subscription quota, up to 4 refs), local macOS `say` TTS (`YS_TTS_LOCAL=say`), local whisper.cpp STT, OpenAI-compatible instances (t2i, i2i `/v1/images/edits`, tts, video). A provider without a key is disabled.
 - Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
 
 ## Connections
@@ -519,7 +519,7 @@ Precedence: the job's own choice > one agent's model (*Expert*) > the task's ord
 
 ## Budget thinking
 - Free: vector video agents on ACP, motion film without narration on ACP, game-asset/photo only through subscription or local providers priced 0, music/sfx/Short/thumbnail/render.
-- Paid: ElevenLabs voice, fal/Gemini images and clips, STT via Scribe.
+- Paid: ElevenLabs and VoysLity voice, fal/Gemini images and clips, STT via Scribe.
 - `pnpm ys plan --cap t2i|i2i_multiref|i2v|tts|stt --duration 5` shows router ranking without spending.
 - Costs are integer micro-dollars; the budget cap blocks only paid media; agent usage never stops a call.
 - A spending limit is optional. Without one, a priced media call is never made: the job stops with `waitingFor: "cost"` and asks once ("about $0.40, continue?"). Approval sets a ceiling of 1.25× the estimate (rounded up); going over it asks again. A written limit is itself the approval. A service that does not report its price (`priceKnown: false`, listed in `unknownProviders`) is never called without an approval, with or without a written limit: the job stops with `waitingFor: "cost"`, names it and says the price is unknown (never $0). One approval covers the named services for that job; a newly chosen one asks again. This covers images, speech, transcription and clips; text (LLM) calls are not asked.
@@ -572,7 +572,7 @@ pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|of
 pnpm ys episode versions <id>
 pnpm ys episode restore-version|pin-version|unpin-version <id> <version>
 pnpm ys episode use-voice <id> <version>  # switch to the voice already produced for that version (free, no voice or agent call; the preview waits for approval, no render starts). Version numbers: Studio GET /api/episodes/<id>/versions
-pnpm ys episode voice <id> <service|auto> [--voice <name>] [--speaker <id>] [--copy]   # --speaker: dialogue videos, and required there. change the video's voice (service = the voice provider id, e.g. openai:<id>:<model>, elevenlabs:tts, local:say). Before voicing it only saves the choice; after it, the video is read again and runs on (drawings stay); changes in place; --copy creates a copy and the copy's id is printed
+pnpm ys episode voice <id> <service|auto> [--voice <name>] [--speaker <id>] [--copy]   # --speaker: dialogue videos, and required there. change the video's voice (service = the voice provider id, e.g. openai:<id>:<model>, elevenlabs:tts, voyslity:eleven_v4, local:say). Before voicing it only saves the choice; after it, the video is read again and runs on (drawings stay); changes in place; --copy creates a copy and the copy's id is printed
 pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip (motion notes require separate clip cost approval)
 pnpm ys episode redraw-cast <id> <cast id> [--note "…"]   # cast stop: only that person, place or thing
 pnpm ys episode add-cast <id> person|place|thing --name "…" --desc "…"   # or: character --character <card id or library key>

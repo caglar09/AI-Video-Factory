@@ -115,14 +115,15 @@ describe("doctor environment report", () => {
       FAL_KEY: "fal-secret",
       GEMINI_API_KEY: "gemini-secret",
       ELEVENLABS_API_KEY: "eleven-secret",
+      VOYSLITY_API_KEY: "voys-secret",
       ANTHROPIC_API_KEY: "anthropic-secret",
       OMNIROUTE_IMAGE_MODEL: "private-model",
       OMNIROUTE_URL: "https://private.example",
       OMNIROUTE_KEY: "private-key",
       YS_IMAGE_CLI: "codex",
     });
-    expect(JSON.stringify(report)).not.toMatch(/fal-secret|gemini-secret|eleven-secret|anthropic-secret|private-model|private\.example|private-key/);
-    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("fal, gemini, elevenlabs, claude, omniroute, cli-image:codex");
+    expect(JSON.stringify(report)).not.toMatch(/fal-secret|gemini-secret|eleven-secret|voys-secret|anthropic-secret|private-model|private\.example|private-key/);
+    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("fal, gemini, elevenlabs, voyslity, claude, omniroute, cli-image:codex");
     expect(report.checks.find(c => c.id === "providers")?.status).toBe("skipped");
   });
 

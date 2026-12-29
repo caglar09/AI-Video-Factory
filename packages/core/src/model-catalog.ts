@@ -54,6 +54,7 @@ const MEDIA_GROUPS: Record<string, { label: string; probe?: string }> = {
   fal: { label: "fal.ai" },
   gemini: { label: "Google Gemini" },
   elevenlabs: { label: "ElevenLabs", probe: "elevenlabs" },
+  voyslity: { label: "VoysLity", probe: "voyslity" },
   local: { label: "Yerel (macOS say)", probe: "say" },
   "cli-image": { label: "Codex CLI", probe: "codex" },
   comfy: { label: "ComfyUI", probe: "comfyui" },

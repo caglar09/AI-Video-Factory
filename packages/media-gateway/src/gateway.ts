@@ -311,6 +311,95 @@ export class MediaGateway {
     return failurePrompts.run([req.prompt, req.negativePrompt, req.text], () => this.generateScoped(req, run));
   }
 
+  /** Üretim sonucunu dosyaya ve önbellek indeksine yazar. */
+  private async keep(
+    requestHash: string,
+    adapter: ProviderAdapter,
+    voicePinned: true | undefined,
+    result: Awaited<ReturnType<ProviderAdapter["generate"]>>,
+  ): Promise<CacheEntry> {
+    const { store } = this.opts;
+    // Her üretim kendi klasörüne yazılır: başka sağlayıcının veya önceki üretimin
+    // (başka bir bölümün referans verdiği) dosyası asla ezilmez.
+    const generationDir = `assets/${requestHash}/${providerSlug(adapter.id)}-${randomBytes(4).toString("hex")}`;
+    const files: StoredFile[] = [];
+    for (const [i, file] of result.files.entries()) {
+      const key = `${generationDir}/${i}.${EXTENSIONS[file.mimeType] ?? "bin"}`;
+      files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
+    }
+    const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
+    try {
+      await addCacheEntry(store, `cache/${requestHash}.json`, cacheEntryKey(adapter, voicePinned), entry);
+    } catch (e) {
+      // Üretim ödendi ve dosyaları yazıldı: indeks hatası sonucu düşürüp yeniden istek göndertmesin.
+      this.log(`önbellek indeksi yazılamadı: ${requestHash.slice(0, 12)} (${adapter.id}): ${trText(safeErrorText(e))}`);
+    }
+    return entry;
+  }
+
+  /**
+   * Açık "Devam et": bu isteğin kabul edilmiş işi sorulabiliyorsa (`resume`) önce sonucu alınır; para yeniden
+   * harcanmaz (ücret ilk denemede deftere yazıldı). İş sürüyorsa ya da sorulamıyorsa kayıt durur ve hata döner.
+   * Servis "hata" ya da "iş yok" derse kayıt silinir ve undefined döner: olağan yol yeni istek gönderir. Metni, sesi
+   * ya da servisi değişmiş istek başka bir istektir.
+   */
+  private async resumeHeld(
+    req: GenerationRequest,
+    policy: RoutePolicy,
+    run: RunOptions,
+    requestHash: string,
+    emit: (event: GatewayEvent) => void,
+  ): Promise<GeneratedAsset | undefined> {
+    if (!run.holdUnknown || !run.episodeId || !retryUnknown.getStore()) return undefined;
+    const { store, ledger } = this.opts;
+    const key = unknownKey(run.episodeId, run.stage ?? "", run.refId ?? "");
+    const held = await readUnknown(store, key);
+    if (!held?.jobId || held.requestHash !== requestHash) return undefined;
+    // Bu isteğin artık kullanamayacağı servisin işi sorulmaz (kullanıcı başka servis seçti).
+    const usable = rankProviders(this.opts.providers, req, { ...policy, paidFallback: undefined });
+    const adapter = usable.find((r) => r.adapter.id === held.providerId)?.adapter;
+    if (!adapter?.resume) return undefined;
+    const startedAt = Date.now();
+    const event = { providerId: adapter.id, capability: req.capability, stage: run.stage, refId: run.refId };
+    let result: Awaited<ReturnType<ProviderAdapter["generate"]>> | undefined;
+    try {
+      run.signal?.throwIfAborted();
+      this.log(`yarım kalan iş soruluyor: ${adapter.id}: ${held.jobId}`);
+      result = await adapter.resume(held.jobId, {
+        fetch: this.fetchFn,
+        signal: run.signal,
+        onProgress: (m) => this.log(`${adapter.id}: ${safeFailureRaw(m)}`),
+      });
+    } catch (error) {
+      if (run.signal?.aborted) throw error;
+      const reason = errorText(error);
+      emit({ type: "failure", ...event, durationMs: Date.now() - startedAt, error: reason, ...failureDiagnostic(error), billed: false, fallback: false, costMicros: 0 });
+      throw new UnknownResultError(held, reason);
+    }
+    if (!result) {
+      this.log(`önceki iş sonuçsuz (hata ya da bulunamadı), yeniden gönderilecek: ${adapter.id}: ${held.jobId}`);
+      await store.delete(key);
+      return undefined;
+    }
+    const durationMs = Date.now() - startedAt;
+    await ledger.record({
+      at: new Date().toISOString(),
+      episodeId: run.episodeId,
+      stage: run.stage,
+      refId: run.refId,
+      providerId: adapter.id,
+      capability: req.capability,
+      estimateMicros: 0,
+      cacheHit: false,
+      requestHash,
+      durationMs,
+    });
+    const entry = await this.keep(requestHash, adapter, req.voicePinned, result);
+    await store.delete(key);
+    emit({ type: "success", ...event, costMicros: 0, durationMs });
+    return { requestHash, ...entry, costMicros: 0, cacheHit: false };
+  }
+
   private async generateScoped(input: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
     const { req, policy, route } = await this.routedPolicy(input, run.policy, run.fallbackProviderIds);
     const emit = (event: GatewayEvent) => {
@@ -363,6 +452,9 @@ export class MediaGateway {
       }
     }
 
+    const resumed = await this.resumeHeld(req, policy, run, requestHash, emit);
+    if (resumed) return resumed;
+
     const candidates = this.plan(req, policy);
     if (candidates.length === 0) {
       const reason = noCandidateReason(this.opts.providers, req, policy, route);
@@ -386,7 +478,10 @@ export class MediaGateway {
       const paid = !priceKnown(adapter.price) || estimateMicros > 0;
       const heldKey = run.holdUnknown && episode && paid ? unknownKey(episode, run.stage ?? "", run.refId ?? "") : undefined;
       const pending = heldKey ? await readUnknown(store, heldKey) : undefined;
-      if (pending && !retryUnknown.getStore()) throw new UnknownResultError(pending);
+      if (pending && !retryUnknown.getStore()) {
+        const resumable = this.opts.providers.some((p) => p.id === pending.providerId && p.resume);
+        throw new UnknownResultError(pending, resumable ? msg("gw.notAsked") : undefined);
+      }
       const fits = await this.budgetTurn(episode, async () => {
         // Fiyat bildirmeyen servisi ne sınır ne onay tavanı durdurur: adıyla onaylanmadıysa hiç çağrılmaz.
         if (!priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
@@ -466,8 +561,10 @@ export class MediaGateway {
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
           // Kayıt defterden önce yazılır: sonraki bir hata yeniden göndermeye yol açmasın.
+          // İşi sonradan sorulabilen serviste "Devam et" önce bunu kullanır (resumeHeld): kimin, hangi isteğin işi.
+          const later = adapter.resume && error instanceof SubmittedJobError && error.jobId ? { providerId: adapter.id, requestHash } : undefined;
           const unknown = heldKey && error instanceof SubmittedJobError
-            ? { stage: run.stage ?? "", refId: run.refId ?? "", ...(error.jobId ? { jobId: error.jobId } : {}), at: new Date().toISOString() }
+            ? { stage: run.stage ?? "", refId: run.refId ?? "", ...(error.jobId ? { jobId: error.jobId } : {}), at: new Date().toISOString(), ...later }
             : undefined;
           if (unknown) await writeUnknown(store, heldKey!, unknown);
           const durationMs = Date.now() - startedAt;
@@ -507,7 +604,7 @@ export class MediaGateway {
           } finally {
             release();
           }
-          throw unknown ? new UnknownResultError(unknown) : error;
+          throw unknown ? new UnknownResultError(unknown, later ? errorText((error as SubmittedJobError).cause ?? error) : undefined) : error;
         }
         // Çıktı filtreye takıldı ama üretim ücretlendi (ör. fal NSFW → siyah görsel): tahmin deftere yazılır, rezervasyon
         // kayıtla aynı sırada bırakılır; yine de başka sağlayıcı denenir (içerik reddi sağlayıcı arızası değil).
@@ -593,21 +690,7 @@ export class MediaGateway {
           });
           release();
         });
-        // Her üretim kendi klasörüne yazılır: başka sağlayıcının veya önceki üretimin
-        // (başka bir bölümün referans verdiği) dosyası asla ezilmez.
-        const generationDir = `assets/${requestHash}/${providerSlug(adapter.id)}-${randomBytes(4).toString("hex")}`;
-        const files: StoredFile[] = [];
-        for (const [i, file] of result.files.entries()) {
-          const key = `${generationDir}/${i}.${EXTENSIONS[file.mimeType] ?? "bin"}`;
-          files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
-        }
-        const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
-        try {
-          await addCacheEntry(store, manifestKey, cacheEntryKey(adapter, req.voicePinned), entry);
-        } catch (e) {
-          // Üretim ödendi ve dosyaları yazıldı: indeks hatası sonucu düşürüp yeniden istek göndertmesin.
-          this.log(`önbellek indeksi yazılamadı: ${requestHash.slice(0, 12)} (${adapter.id}): ${trText(safeErrorText(e))}`);
-        }
+        const entry = await this.keep(requestHash, adapter, req.voicePinned, result);
         emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId, ...unpriced });
         return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false, ...unpriced };
       } finally {

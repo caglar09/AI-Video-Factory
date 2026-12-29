@@ -20,7 +20,7 @@ export type DialogTarget = { id: string; focus?: "key" | "address" | "price" } |
 
 /** Uyarıdan gelince odaklanacak ayar alanı. */
 const FOCUS_FIELD: Partial<Record<BuiltIn, { key?: string; address?: string }>> = {
-  claude: { key: "ANTHROPIC_API_KEY" }, gemini: { key: "GEMINI_API_KEY" }, fal: { key: "FAL_KEY" }, elevenlabs: { key: "ELEVENLABS_API_KEY" },
+  claude: { key: "ANTHROPIC_API_KEY" }, gemini: { key: "GEMINI_API_KEY" }, fal: { key: "FAL_KEY" }, elevenlabs: { key: "ELEVENLABS_API_KEY" }, voyslity: { key: "VOYSLITY_API_KEY" },
   omniroute: { key: "OMNIROUTE_KEY", address: "OMNIROUTE_URL" }, comfy: { address: "COMFYUI_URL" },
 };
 
@@ -174,7 +174,7 @@ function Ekle({ desk, onTarget, onClose, onRemoved }: DialogProps) {
   const kinds: { kind: AddKind; label: string; sub: string }[] = [
     { kind: "omniroute", label: template("omniroute").label, sub: t("connections.purpose.gemini") },
     { kind: "openai", label: template("openai").label, sub: t("connections.purpose.gemini") },
-    ...(["fal", "elevenlabs", "gemini", "comfy", "codex", "say", "whisper"] as const).filter(missing).map((one) => ({ kind: one, label: t(`connections.name.${one}`), sub: t(`connections.purpose.${one}` as MessageKey) })),
+    ...(["fal", "elevenlabs", "voyslity", "gemini", "comfy", "codex", "say", "whisper"] as const).filter(missing).map((one) => ({ kind: one, label: t(`connections.name.${one}`), sub: t(`connections.purpose.${one}` as MessageKey) })),
     { kind: "other", label: t("connections.kind.other"), sub: t("connections.kind.otherSub") },
     { kind: "program", label: t("connections.kind.program"), sub: t("connections.kind.programSub") },
   ];

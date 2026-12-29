@@ -80,6 +80,15 @@ Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden yapay zek�
 - **Ücretsiz bağlantıyı test et & ComfyUI workflow'ları:** Test düğmeleri ücretli medya çağrısı yapmadan dosya varlığı, sürüm ve ücretsiz loopback/metadata uç noktalarını doğrular. Özel `t2i`/`i2i`/`t2v`/`i2v`/`depth`/`upscale` ComfyUI API workflow JSON dosyalarını doğrudan panelden yükleyebilir veya paket varsayılanına döndürebilirsiniz (`YS_COMFY_WORKFLOWS_DIR` ile de geçersiz kılınabilir).
 - **`pnpm ys doctor` uyumu:** `pnpm ys doctor` etkili ortamı (`kabuk > panel > .env > varsayılanlar`) okuyarak panelde kaydedilen sağlayıcıları ve araç yollarını gizli değerleri sızdırmadan denetler.
 
+### VoysLity (Türkiye'deki ElevenLabs satıcısı)
+
+VoysLity yalnız seslendirme yapan yerleşik bir servistir: ElevenLabs modelleri (v4, v4 Turbo, v3, Multilingual v2, Turbo v2.5, Flash v2.5), Türk lirasıyla alınan kredi paketleriyle. **Gerçek bir çağrıyla doğrulanmadı**; [API belgesinden](https://voyslity.com/docs.php) yazıldı.
+
+- **Tek anahtar.** `VOYSLITY_API_KEY` değerini **Ayarlar → Bağlantılar**'dan (ya da `.env`'den) ekleyin. Kullanım koşulları kişi başına tek hesaba izin verir; anahtar listesi ya da hesap değiştirme yoktur. *Dene* ücretsiz ses listesini okur, kredi harcamaz.
+- **Seçmek.** Videonun sesinde servis olarak seçin ya da **Ayarlar → Görev modelleri → Anlatıcı sesi**'nde ilk sıraya koyun ve ses kimliğini yazın. Kelime zamanı vermez (zamanlar sesten hizalanır); bu yüzden ElevenLabs de bağlı ve aynı sıradaysa ElevenLabs kullanılır.
+- **Fiyat.** 1 karakter = 1 kredi. Varsayılan 1000 karakterde 0,068 $'dır (en küçük paket); kendi paketinizin fiyatını aynı pencereye yazın. Ücretli servistir: harcama onayı ister ve ücretli yedek kapalıyken yedek olarak kullanılmaz.
+- **İki kez ödenmez.** Bir istek en çok 5000 karakterdir; uzunu reddedilir, kesilmez. Yalnız servis isteği almadığını söylediğinde (429) yeniden gönderilir. Sonuç gelmezse iş bekletilir: **Devam et** (CLI `--retry-unknown`) önce o işin sonucunu sorar, yalnız servis hata ya da “iş yok” derse yeni ücretli istek yollar. Geciken iş 48 saate kadar sürebilir, sonuçlar 24 saat saklanır.
+
 ### OpenAI uyumlu sağlayıcılar
 
 Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI uyumlu uç noktalar **Bağlantılar** sayfasından (`/settings/connections`) ya da `YS_OPENAI_PROVIDERS` ortam değişkeniyle (`kabuk > panel > .env > varsayılanlar` önceliğiyle) tanımlanabilir:

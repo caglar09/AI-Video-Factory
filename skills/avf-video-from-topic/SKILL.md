@@ -38,7 +38,7 @@ Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, 
 | People, *Animated* and *Realistic* | Up to 4 characters with a realistic look: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the panel shows a warning because the character may vary between frames. Approval is optional |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (panel default 1, CLI default 3) |
-| Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
+| Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say`. With VoysLity connected, choose it as the voice's service (or first under Task models → Narrator voice) and type the voice ID |
 | Fonts | The planner picks a heading and a caption font (Google Fonts catalogue; a series keeps them). To choose: Studio *Change* on the *Font* row, CLI `--heading-font`, `--caption-font`, `--caption-look plain\|bold`, MCP `fontChoice`; only catalogue names are accepted |
 | Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
 | Budget cap ($) | Paid image/voice/video only. Production stops at the cap |

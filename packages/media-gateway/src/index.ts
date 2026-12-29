@@ -10,6 +10,7 @@ export * from "./types.ts";
 export { forgetUnknown, hasUnknown, UnknownResultError, type UnknownRequest } from "./unknown.ts";
 export { ComfyUiAdapter, fillPlaceholders, type ComfyWorkflowSpec } from "./providers/comfyui.ts";
 export { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
+export { VOYSLITY_MODELS, VOYSLITY_USD_PER_1K_CHARS, VoysLityError, VoysLityTtsAdapter, voyslityUsdPer1k, type VoysLityModel, type VoysLityTiming } from "./providers/voyslity.ts";
 export { FalAdapter, type FalModelSpec } from "./providers/fal.ts";
 export { FAL_MODELS } from "./providers/fal-models.ts";
 export { OmniRouteImageAdapter, OmniRouteI2IAdapter, omniRouteRoot } from "./providers/omniroute.ts";

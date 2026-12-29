@@ -88,6 +88,7 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
     env.FAL_KEY && "fal",
     env.GEMINI_API_KEY && "gemini",
     env.ELEVENLABS_API_KEY && "elevenlabs",
+    env.VOYSLITY_API_KEY && "voyslity",
     env.ANTHROPIC_API_KEY && "claude",
     env.OMNIROUTE_IMAGE_MODEL && "omniroute",
     env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex") && "cli-image:codex",

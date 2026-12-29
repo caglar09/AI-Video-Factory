@@ -8,14 +8,14 @@ import type { OpenAiProviderView, StudioConfigSnapshot } from "./config-types";
 import { legacyOmniRouteCovered, omnirouteMigration } from "./openai-draft";
 
 /** Yerleşik servisler: ayarları `settings/config.json` ve anahtar dosyasında durur. */
-export const BUILT_IN = ["claude", "omniroute", "codex", "gemini", "fal", "elevenlabs", "say", "whisper", "comfy"] as const;
+export const BUILT_IN = ["claude", "omniroute", "codex", "gemini", "fal", "elevenlabs", "voyslity", "say", "whisper", "comfy"] as const;
 export type BuiltIn = (typeof BUILT_IN)[number];
 export type ServiceKind = BuiltIn | "openai" | "acp";
 
 /** Bu bilgisayardaki programlar: hata anahtar ya da adres değiştirerek düzelmez. */
 const LOCAL: readonly ServiceKind[] = ["claude", "codex", "say", "whisper", "acp"];
 /** Adresi sabit servisler: bağlanamama adres değiştirerek düzelmez, yeniden denenir. */
-const HOSTED: readonly ServiceKind[] = ["gemini", "fal", "elevenlabs"];
+const HOSTED: readonly ServiceKind[] = ["gemini", "fal", "elevenlabs", "voyslity"];
 
 export interface ServiceHealth {
   /** Bugün en son başarılı çağrının zamanı (ISO). */
@@ -46,11 +46,11 @@ export interface ServiceRow {
 }
 
 const TARGETS: Record<BuiltIn, string> = {
-  claude: "anthropic", omniroute: "omniroute", codex: "codex", gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", say: "say", whisper: "whisper", comfy: "comfyui",
+  claude: "anthropic", omniroute: "omniroute", codex: "codex", gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", voyslity: "voyslity", say: "say", whisper: "whisper", comfy: "comfyui",
 };
 const HEADS: Record<string, BuiltIn> = {
   claude: "claude", omniroute: "omniroute", "omniroute-i2i": "omniroute", "cli-image": "codex", codex: "codex",
-  gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", comfy: "comfy", comfyui: "comfy", say: "say", whisper: "whisper",
+  gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", voyslity: "voyslity", comfy: "comfy", comfyui: "comfy", say: "say", whisper: "whisper",
 };
 
 /**
@@ -75,6 +75,7 @@ export function isConfigured(kind: BuiltIn, config: StudioConfigSnapshot, acp: r
     case "gemini": return Boolean(secrets.GEMINI_API_KEY?.configured);
     case "fal": return Boolean(secrets.FAL_KEY?.configured);
     case "elevenlabs": return Boolean(secrets.ELEVENLABS_API_KEY?.configured);
+    case "voyslity": return Boolean(secrets.VOYSLITY_API_KEY?.configured);
     case "say": return values.YS_TTS_LOCAL === "say";
     case "whisper": return Boolean(values.YS_WHISPER?.trim() || values.YS_WHISPER_MODEL?.trim());
     case "comfy": return Boolean(values.COMFYUI_URL?.trim());
@@ -93,7 +94,7 @@ export function probeOf(id: string): ServiceProbe {
   return { type: "target", target: TARGETS[head as BuiltIn] };
 }
 
-const PREFIX: Partial<Record<BuiltIn, string>> = { gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", say: "local:say", whisper: "local:whisper", comfy: "comfy", omniroute: "omniroute" };
+const PREFIX: Partial<Record<BuiltIn, string>> = { gemini: "gemini", fal: "fal", elevenlabs: "elevenlabs", voyslity: "voyslity", say: "local:say", whisper: "local:whisper", comfy: "comfy", omniroute: "omniroute" };
 
 function builtInReady(kind: BuiltIn, config: StudioConfigSnapshot, acp: readonly AcpBackend[]): boolean {
   const has = (prefix: string) => config.catalog.providers.some((p) => p.id === prefix || p.id.startsWith(`${prefix}:`));
@@ -113,7 +114,7 @@ function billingOf(kind: BuiltIn, config: StudioConfigSnapshot): Billing {
 export const failing = (health: ServiceHealth | undefined): boolean => Boolean(health?.error && !(health.ok && health.ok > health.error.at));
 
 /** Denemesi anahtarı gerçekten sınayan servisler; ötekilerin denemesi yalnız programın ya da adresin yerinde olduğunu gösterir. */
-const CHECKS_KEY: readonly ServiceKind[] = ["gemini", "elevenlabs", "acp"];
+const CHECKS_KEY: readonly ServiceKind[] = ["gemini", "elevenlabs", "voyslity", "acp"];
 
 /**
  * Başarılı denemeden sonra satırın durumu. Deneme ücretli üretim yapmadığı için yalnız gösterdiği şeyi düzeltir: bağlantı hatası silinir,
@@ -234,6 +235,10 @@ export const SERVICE_FIELDS: Record<BuiltIn, { main: FieldSpec[]; more: FieldSpe
   elevenlabs: {
     main: [{ key: "ELEVENLABS_API_KEY", type: "secret" }],
     more: [{ key: "ELEVENLABS_TTS_MODEL", type: "text" }, { key: "ELEVENLABS_MUSIC_MODEL", type: "text" }, { key: "ELEVENLABS_STT_MODEL", type: "text" }],
+  },
+  voyslity: {
+    main: [{ key: "VOYSLITY_API_KEY", type: "secret" }],
+    more: [{ key: "VOYSLITY_USD_PER_1K_CHARS", type: "number", example: "0.068" }],
   },
   say: {
     main: [{ key: "YS_TTS_LOCAL", type: "switch", on: "say", off: "" }],

@@ -42,6 +42,7 @@ export const COSTS_MESSAGES = {
     tr: "Abonelikte karakter kotasından düşer; ücretsiz plan ticari kullanıma izin vermez",
     en: "Deducted from the subscription's character quota; the free plan does not allow commercial use",
   },
+  "price.note.voyslity": { tr: "Kredi paketinden düşer (1 karakter = 1 kredi). Varsayılan en küçük paketin fiyatıdır; kendi paketinizinkini Bağlantılar'da yazabilirsiniz", en: "Deducted from a credit package (1 character = 1 credit). The default is the smallest package's price; you can enter your own under Connections" },
   "price.note.subscriptionQuota": { tr: "API ücreti yok; abonelik kotasından düşer", en: "No API charge; uses subscription quota" },
   "price.note.sfx": { tr: "Ses efekti; 0.5–30 sn", en: "Sound effects; 0.5–30 s" },
   "price.note.stt": { tr: "Konuşmadan metin (Scribe), kelime zamanlı; doğrulanmadı", en: "Speech to text (Scribe), word timed; unverified" },

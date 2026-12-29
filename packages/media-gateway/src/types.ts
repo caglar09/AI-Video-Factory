@@ -129,6 +129,11 @@ export interface ProviderAdapter {
   readonly price: PriceRule;
   readonly priceSource?: PriceSource;
   generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult>;
+  /**
+   * Kabul edilmiş ama sonucu alınamamış işin sonucunu yeni ücretli istek göndermeden sorar. undefined: servis işi
+   * başarısız (iade) ya da bilinmiyor saydı, yeni istek gönderilebilir. Sürüyorsa ya da sorulamıyorsa hata fırlatır.
+   */
+  resume?(jobId: string, ctx: GenerateContext): Promise<GenerationResult | undefined>;
   /** Kalan hesap kotası; işe başlamadan önce yetip yetmeyeceği kontrol edilir. */
   quota?(ctx: GenerateContext): Promise<Quota>;
 }

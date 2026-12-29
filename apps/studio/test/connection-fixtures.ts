@@ -9,7 +9,7 @@ export function snapshot(over: Partial<StudioConfigSnapshot> = {}): StudioConfig
     values: {},
     effectiveValues: { YS_IMAGE_CLI: "", YS_TTS_LOCAL: "", YS_RENDER_GL: "angle", OMNIROUTE_I2I_ENABLED: "0", YS_UPDATE_CHECK: "1" },
     sources: {},
-    secrets: { GEMINI_API_KEY: none, FAL_KEY: none, ELEVENLABS_API_KEY: none, ANTHROPIC_API_KEY: none, OMNIROUTE_KEY: none },
+    secrets: { GEMINI_API_KEY: none, FAL_KEY: none, ELEVENLABS_API_KEY: none, VOYSLITY_API_KEY: none, ANTHROPIC_API_KEY: none, OMNIROUTE_KEY: none },
     bootstrap: [],
     flags: { allowSecrets: true, allowExecPaths: false, allowRemoteUrls: false, studioHostsConfigured: false, platform: "darwin" },
     execCandidates: { YS_WHISPER: [], YS_WHISPER_MODEL: [], YS_BROWSER_EXECUTABLE: [], YS_MANIM: [], YS_LATEX_BIN: [], YS_YTDLP: [] },

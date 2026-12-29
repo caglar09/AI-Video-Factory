@@ -40,7 +40,7 @@ pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|of
 pnpm ys episode versions <id>
 pnpm ys episode restore-version|pin-version|unpin-version <id> <version>
 pnpm ys episode use-voice <id> <version>  # switch to the voice already produced for that version (free, no voice or agent call; the preview waits for approval, no render starts). Version numbers: Studio GET /api/episodes/<id>/versions
-pnpm ys episode voice <id> <service|auto> [--voice <name>] [--speaker <id>] [--copy]   # --speaker: dialogue videos, and required there. change the video's voice (service = the voice provider id, e.g. openai:<id>:<model>, elevenlabs:tts, local:say). Before voicing it only saves the choice; after it, the video is read again and runs on (drawings stay); changes in place; --copy creates a copy and the copy's id is printed
+pnpm ys episode voice <id> <service|auto> [--voice <name>] [--speaker <id>] [--copy]   # --speaker: dialogue videos, and required there. change the video's voice (service = the voice provider id, e.g. openai:<id>:<model>, elevenlabs:tts, voyslity:eleven_v4, local:say). Before voicing it only saves the choice; after it, the video is read again and runs on (drawings stay); changes in place; --copy creates a copy and the copy's id is printed
 pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip (motion notes require separate clip cost approval)
 pnpm ys episode redraw-cast <id> <cast id> [--note "…"]   # cast stop: only that person, place or thing
 pnpm ys episode add-cast <id> person|place|thing --name "…" --desc "…"   # or: character --character <card id or library key>

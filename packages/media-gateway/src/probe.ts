@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { msg, redactSecrets, validateServiceUrl, type Msg } from "@ys/core";
 import { omniRouteRoot } from "./providers/omniroute.ts";
+import { voyslityVoicesUrl } from "./providers/voyslity.ts";
 
 export const PROBE_TARGETS = [
   "codex",
@@ -13,6 +14,7 @@ export const PROBE_TARGETS = [
   "comfyui",
   "omniroute",
   "elevenlabs",
+  "voyslity",
   "gemini",
   "fal",
   "anthropic",
@@ -167,6 +169,17 @@ export async function probeProvider(
       const used = Number(sub.character_count ?? 0);
       return ok(target, msg("probe.elevenlabsOk", { plan: sub.tier ?? "?", remaining: Math.max(0, limit - used) }));
     });
+  }
+
+  if (target === "voyslity") {
+    const key = env.VOYSLITY_API_KEY?.trim();
+    if (!key) return fail(target, msg("gw.skip.noKey", { scope: "voyslity:*", key: "VOYSLITY_API_KEY" }));
+    // Ses listesi kredi harcamaz (dakikalık 20 istek sınırına sayılır); gövdesi okunmaz, yalnız "status" alınır.
+    return probeHttp(target, voyslityVoicesUrl, { Authorization: `Bearer ${key}` }, fetchFn, (res, body) =>
+      (body as { status?: unknown }).status === "success"
+        ? ok(target, msg("probe.voyslityOk"))
+        : fail(target, msg("probe.httpFail", { detail: `HTTP ${res.status}, status != success` })),
+    );
   }
 
   if (target === "gemini") {

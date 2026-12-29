@@ -21,7 +21,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 
 ## Agents vs providers
 - **Agents** (LLM roles: screenwriter, director, vector-designer, asset-gate, scene-critic, packager…) run on Claude (Agent SDK, uses Claude Code login or `ANTHROPIC_API_KEY`), on an **ACP agent** (`acp:<backend>:<model>`: Antigravity `agy acp`, Codex CLI app server, OpenCode, claude-code-acp), or on an OpenAI-compatible chat model (`openai:<instance>:<model>`). Tiers: `YS_MODEL_CREATIVE/FAST/CHEAP`.
-- **Media providers** produce pixels/audio: fal (FLUX, Kontext, Seedream, Kling, MiniMax, Seedance…), Gemini (image, TTS), ElevenLabs (voice, sfx, music, Scribe STT), local ComfyUI, Codex CLI image (`YS_IMAGE_CLI=codex`, subscription quota, up to 4 refs), local macOS `say` TTS (`YS_TTS_LOCAL=say`), local whisper.cpp STT, OpenAI-compatible instances (t2i, i2i `/v1/images/edits`, tts, video). A provider without a key is disabled.
+- **Media providers** produce pixels/audio: fal (FLUX, Kontext, Seedream, Kling, MiniMax, Seedance…), Gemini (image, TTS), ElevenLabs (voice, sfx, music, Scribe STT), VoysLity (narration only: `voyslity:<model>`, ElevenLabs voices on lira credit packages; one key `VOYSLITY_API_KEY`, one account per person; typed voice ID, no word timings; `VOYSLITY_USD_PER_1K_CHARS` sets your package's price; unverified), local ComfyUI, Codex CLI image (`YS_IMAGE_CLI=codex`, subscription quota, up to 4 refs), local macOS `say` TTS (`YS_TTS_LOCAL=say`), local whisper.cpp STT, OpenAI-compatible instances (t2i, i2i `/v1/images/edits`, tts, video). A provider without a key is disabled.
 - Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
 
 ## Connections
@@ -46,7 +46,7 @@ Precedence: the job's own choice > one agent's model (*Expert*) > the task's ord
 
 ## Budget thinking
 - Free: vector video agents on ACP, motion film without narration on ACP, game-asset/photo only through subscription or local providers priced 0, music/sfx/Short/thumbnail/render.
-- Paid: ElevenLabs voice, fal/Gemini images and clips, STT via Scribe.
+- Paid: ElevenLabs and VoysLity voice, fal/Gemini images and clips, STT via Scribe.
 - `pnpm ys plan --cap t2i|i2i_multiref|i2v|tts|stt --duration 5` shows router ranking without spending.
 - Costs are integer micro-dollars; the budget cap blocks only paid media; agent usage never stops a call.
 - A spending limit is optional. Without one, a priced media call is never made: the job stops with `waitingFor: "cost"` and asks once ("about $0.40, continue?"). Approval sets a ceiling of 1.25× the estimate (rounded up); going over it asks again. A written limit is itself the approval. A service that does not report its price (`priceKnown: false`, listed in `unknownProviders`) is never called without an approval, with or without a written limit: the job stops with `waitingFor: "cost"`, names it and says the price is unknown (never $0). One approval covers the named services for that job; a newly chosen one asks again. This covers images, speech, transcription and clips; text (LLM) calls are not asked.
