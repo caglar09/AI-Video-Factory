@@ -76,6 +76,22 @@ describe("diyalog bölümünün çizimi", () => {
     else expect(band).toBeNull();
   });
 
+  it("yatay bölünmüş ekranın panelleri gerçek boy oranıyla çizilir", () => {
+    [clock.width, clock.height] = [1920, 1080];
+    const sized = (id: "a" | "b", realHeight: number) => ({ ...assets[id], meta: { ...assets[id].meta, realHeight } });
+    // Kişi çiziminin ekrandaki yüksekliği: kişi katmanının kutusu (panel başına bir kişi).
+    const heights = (b: number) => {
+      const view = draw(15, timeline({ vectorAssets: { ...assets, a: sized("a", 1.72), b: sized("b", b) } }));
+      const found = [...view.querySelectorAll("[data-panel]")].map((panel) =>
+        parseFloat(panel.querySelector('svg[viewBox="0 0 400 800"]')!.parentElement!.parentElement!.style.height));
+      cleanup();
+      return found;
+    };
+    const [even, uneven] = [heights(1.72), heights(1.4)];
+    expect(uneven[0]).toBeCloseTo(even[0]!, 3);
+    expect(uneven[1]! / uneven[0]!).toBeCloseTo(1.4 / 1.72, 3);
+  });
+
   it("dikey bölünmüş ekranın bandı altyazı arasında da durur", () => {
     const band = draw(3, timeline()).querySelector<HTMLElement>("[data-caption-band]")!;
     expect(band.textContent).toBe("");

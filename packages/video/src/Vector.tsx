@@ -63,7 +63,7 @@ import { Crowd, crowdFigures, crowdZ, figureAt, type CrowdAt, type CrowdFigure }
 import { CROWD } from "./crowd-timing.ts";
 import { armBeats, BEAT, pulseAt, speechBeats, strokeAt } from "./beats.ts";
 import { speakShare, speakersOf, turnAt, turnShare, turnsOf, withTalk, type TurnNow } from "./dialogue.ts";
-import { captionBand, dialogueFrame, placeInSlot, splitPanels, splitPanelSpecs, type DialogueFrame } from "./dialogue-regions.ts";
+import { captionBand, dialogueFrame, placeInSlot, realHeightOf, splitPanels, splitPanelSpecs, tallestOf, type DialogueFrame, type DialogueSlot } from "./dialogue-regions.ts";
 import { CALLOUT, CALLOUT_SPOTS, calloutBlocked, calloutCost, calloutScale, calloutTarget, isFurniture, leaderTip, overlap, type Box } from "./callout.ts";
 import { Figure3D } from "./Figure3D.tsx";
 import { WorldRoom, WorldStage, type FigureState } from "./World3D.tsx";
@@ -3224,7 +3224,7 @@ export function VectorScene({
     const boxes = splitPanels(width, height);
     return splitPanelSpecs(vector, assets).map((panel, i) => {
       const box = boxes[i]!;
-      return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, i as 0 | 1) };
+      return { ...panel, box, model: shotModel(panel.spec, assets, lineStyle, box.w, box.h, false, dur, dressing, false, i as 0 | 1, panel.tallest) };
     });
   }, [vector, assets, lineStyle, width, height, dur, dressing]);
   const listening = (asset: string) => 1 - speakShare(turns, ms, asset);
@@ -3561,11 +3561,19 @@ function wholeHeld(placed: PlacedLayer[], spec: VectorShot, seen: Box, cam: Vect
   });
 }
 
+/** Ayak tabanının çizim kutusunun altından payı ve karenin ayakları gösterdiği en az görünen pay (placeInSlot). */
+const FEET = { sole: 0.04, cut: 0.015 } as const;
+
 /**
  * Kişileri yerleşimin yuvalarına koyar (soldan sağa yönetmenin sırasıyla): baş tepesi ve kalça ekrandaki yerlerine gelir,
  * tuttukları nesne onlarla büyür. Yüzü örtecek nesne kişilerin arkasına geçer; yakın ve öğeli yerleşimde bütün nesneler.
+ *
+ * Boyları (meta.realHeight) farklıysa her yuvada önce en uzun kişinin yeri hesaplanır: öbürü onun boyuna oranla kısalır ve
+ * aynı zemine basar (üçlü üçgende her yuva kendi derinliğini korur). Yüz kuralı orandan önce gelir: baş yuvanın baş
+ * sınırını aşmaz, çene faceFloor'un altına inmez. tallest: panelde öteki yarıdaki kişiyle karşılaştırmak için. Üst üste
+ * panellerde boy farkı uygulanmaz: paneller ayrı kadrajdır ve ortak zemin çizgisi yoktur, iki yarıdaki kişi aynı boydadır.
  */
-function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number, dressing: readonly string[]): void {
+function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, frame: DialogueFrame, cam: VectorShot["camera"], width: number, height: number, dressing: readonly string[], tallest?: VectorAsset): void {
   const people = placed
     .filter((pl) => safe[spec.layers[pl.index]!.asset]?.kind === "character")
     .sort((a, b) => spec.layers[a.index]!.x - spec.layers[b.index]!.x || a.index - b.index);
@@ -3575,16 +3583,33 @@ function arrangeDialogue(placed: PlacedLayer[], spec: VectorShot, safe: Assets, 
   const { tx, ty, scale: zoom } = cameraAt(cam, 0, false);
   const base = Math.max(...people.map((pl) => pl.z));
   const heads: Box[] = [];
+  const stacked = frame.panel && width > height;
+  const assetOf = (pl: PlacedLayer) => safe[spec.layers[pl.index]!.asset]!;
+  const longest = tallestOf([...people.map(assetOf), ...(tallest ? [tallest] : [])]);
+  const uneven = !stacked && [...people.map(assetOf), longest].some((a) => realHeightOf(a) !== realHeightOf(longest));
+  /** Çizimin yuvadaki yeri (baş tepesi ve kalça). */
+  const fit = (asset: VectorAsset, slot: DialogueSlot) => {
+    const rig = rigFor(asset);
+    const { head } = faceFor(asset);
+    return placeInSlot(slot, { top: head.y / rig.height, hip: rig.pivots.body[1] / rig.height, head: (head.w / rig.width) * (asset.width / asset.height) }, height);
+  };
   people.forEach((pl, i) => {
     const asset = safe[spec.layers[pl.index]!.asset]!;
     const rig = rigFor(asset);
     const { head } = faceFor(asset);
     const slot = slots[Math.min(i, slots.length - 1)]!;
-    const at = placeInSlot(slot, {
-      top: head.y / rig.height,
-      hip: rig.pivots.body[1] / rig.height,
-      head: (head.w / rig.width) * (pl.width / pl.height),
-    }, height);
+    let at = fit(asset, slot);
+    if (uneven) {
+      const ref = fit(longest, slot);
+      const scaled = Math.min(ref.height * (realHeightOf(asset) / realHeightOf(longest)), slot.maxHead / ((head.w / rig.width) * (asset.width / asset.height)));
+      // Çene zeminden (1 - çene payı) × boy kadar yukarıdadır: sınırın altına inecekse boy orana rağmen büyür.
+      const chin = faceFor(asset).chin[1] / rig.height;
+      const tall = Math.max(scaled, Math.min(ref.height, (ref.y - frame.faceFloor) / (1 - chin)));
+      // Kare en uzunun ayaklarını gösteriyorsa (kutusunun altı az taşar) kısanın tabanı da aynı çizgiye gelir: kutu altları
+      // eşit kalsa kısanın ayağı karenin birkaç piksel altında, bileğinden kesilirdi.
+      const feet = ref.y > height && ref.y - height < (1 - FEET.sole - FEET.cut) * ref.height;
+      at = { ...ref, y: feet ? ref.y - FEET.sole * (ref.height - tall) : ref.y, height: tall };
+    }
     const x = ((at.x - (width - W * scale) / 2) / scale - tx) / zoom;
     const y = ((at.y - (height - H * scale) / 2) / scale - ty) / zoom;
     const grow = at.height / (scale * zoom) / pl.height;
@@ -3637,6 +3662,8 @@ export function shotModel(
   dressing: readonly string[] = [],
   vertical = false,
   panel?: 0 | 1,
+  /** Panelde: çekimin en uzun kişisi (splitPanelSpecs); kişi ona oranla çizilir. */
+  tallest?: VectorAsset,
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
   const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
@@ -3665,7 +3692,7 @@ export function shotModel(
   const laid = clearOfCounters(resolveLayout(before.spec, safe), before.spec, safe);
   // Diyalogda kameranın ve kişilerin yeri yerleşimden gelir: yönetmenin koordinatı yalnız sırayı belirler.
   const fixed = dialogue ? dialogueCamera(dialogue, floorYOf(before.spec, safe)) : undefined;
-  if (dialogue && fixed) arrangeDialogue(laid, before.spec, safe, dialogue, fixed, width, height, dressing);
+  if (dialogue && fixed) arrangeDialogue(laid, before.spec, safe, dialogue, fixed, width, height, dressing, tallest);
   const placed = dialogue?.seen && fixed ? wholeHeld(laid, before.spec, dialogue.seen, fixed, width, height) : laid;
   // Set eşyası odanın parçası: kadraja, jestin hedefine (işaret), iş yüzeyine ya da panoya sayılmaz.
   const framing = placed.filter((pl) => !dressing.includes(before.spec.layers[pl.index]!.asset));

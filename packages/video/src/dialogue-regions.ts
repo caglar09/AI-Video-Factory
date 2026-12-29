@@ -1,4 +1,4 @@
-import { VERTICAL_SAFE, keepShotLayers, namesMatch, type DialogueLayout, type Timeline, type VectorShot } from "@ys/core";
+import { DEFAULT_REAL_HEIGHT, VERTICAL_SAFE, keepShotLayers, namesMatch, type DialogueLayout, type Timeline, type VectorShot } from "@ys/core";
 
 /**
  * Diyalog yerleşimlerinin tek geometri kaynağı: paneller, yüz/yazı/balon alanı, öğe alanı, altyazı bandı ve kişilerin
@@ -15,6 +15,8 @@ export interface DialogueFrame {
   layout: DialogueLayout;
   /** Yüzlerin, yazıların ve balonların kalacağı alan (platform arayüzü dışında). */
   safe: DialogueBox;
+  /** Boyu yüzünden kısalan kişinin çenesinin inebileceği en alt çizgi: güvenli alanın altı ve iki satır altyazının üstü. */
+  faceFloor: number;
   /** Ekran öğesine ayrılan boş alan (kart, şerit, liste). */
   free?: DialogueBox;
   /** Kameranın zemin çizgisine yaklaşması (oda büyür; kişiler yerlerine göre ayrıca yerleşir). */
@@ -38,6 +40,13 @@ function safeArea(width: number, height: number): DialogueBox {
   return isVertical(width, height)
     ? { x: 30, y: VERTICAL_SAFE.top, w: width - VERTICAL_SAFE.right - 30, h: height - VERTICAL_SAFE.top - VERTICAL_SAFE.bottom }
     : { x: Math.round(width * 0.05), y: Math.round(height * 0.06), w: Math.round(width * 0.9), h: Math.round(height * 0.76) };
+}
+
+/** Yüzün inebileceği en alt çizgi. Altyazı (Episode.tsx) alttan boşlukla durur ve iki satırda 135 px tutar. */
+function faceFloor(width: number, height: number): number {
+  const safe = safeArea(width, height);
+  // 10 px: baş eğilip nefes aldıkça çene biraz iner.
+  return Math.min(safe.y + safe.h, height - (isVertical(width, height) ? VERTICAL_SAFE.bottom + 20 : 90) - 145);
 }
 
 /** Bölünmüş ekranın iki paneli: karenin tamamını doldurur (dikeyde üst üste, yatayda yan yana). */
@@ -124,7 +133,8 @@ export function dialogueFrame(layout: DialogueLayout, width: number, height: num
       : { x: 480, top: 180, hip: 1058, maxHead: 460 };
     const top = stacked && panel === 1 ? band!.bottom - box.y : 0;
     const seen = { x: 0, y: top, w: box.w, h: (stacked && panel === 0 ? band!.top : box.h) - top };
-    return { ...base, safe, seen, textScale: stacked ? 2 : 1, panel: true, slots: () => [scaled(slot, sx, sy)] };
+    // Yan yana panelde yüz sınırı tam karedekiyle aynıdır; üst üste panellerde boy farkı uygulanmaz.
+    return { ...base, safe, seen, faceFloor: stacked ? safe.y + safe.h : faceFloor(full.w, full.h), textScale: stacked ? 2 : 1, panel: true, slots: () => [scaled(slot, sx, sy)] };
   }
   const vertical = isVertical(width, height);
   const [sx, sy] = [width / (vertical ? 1080 : 1920), height / (vertical ? 1920 : 1080)];
@@ -141,8 +151,14 @@ export function dialogueFrame(layout: DialogueLayout, width: number, height: num
   const table = vertical ? PORTRAIT : LANDSCAPE;
   const people = (count: number) =>
     layout === "full_element" ? [] : wide && count === room ? wide.slots : table[layout === "split" || count > 1 ? "wide" : layout](count);
-  return { ...base, safe: safeArea(width, height), ...(free ? { free } : {}), textScale: 1, panel: false, slots: (count) => people(count).map((slot) => scaled(slot, sx, sy)) };
+  return { ...base, safe: safeArea(width, height), faceFloor: faceFloor(width, height), ...(free ? { free } : {}), textScale: 1, panel: false, slots: (count) => people(count).map((slot) => scaled(slot, sx, sy)) };
 }
+
+/** Kişinin gerçek boyu (m); yazılmamışsa yetişkin boyu. */
+export const realHeightOf = (asset: Timeline["vectorAssets"][string]): number => asset.meta?.realHeight ?? DEFAULT_REAL_HEIGHT.character;
+
+/** Verilenlerin en uzunu (eşitlikte ilki). */
+export const tallestOf = (people: Timeline["vectorAssets"][string][]) => people.reduce((a, b) => (realHeightOf(b) > realHeightOf(a) ? b : a));
 
 /** Kişinin çiziminden gereken ölçüler (kutunun yüksekliğine oranla). */
 export interface PersonShape {
@@ -165,10 +181,14 @@ export function placeInSlot(slot: DialogueSlot, shape: PersonShape, bottom: numb
   return { x: slot.x, y: slot.top - shape.top * height + height, height };
 }
 
-/** Bölünmüş ekrandaki iki bağımsız sahne; kalan katmanların başvuruları yeniden eşlenir. */
-export function splitPanelSpecs(spec: VectorShot, assets: Timeline["vectorAssets"]): { spec: VectorShot; indices: number[]; person: string }[] {
+/**
+ * Bölünmüş ekrandaki iki bağımsız sahne; kalan katmanların başvuruları yeniden eşlenir. tallest: çekimin en uzun kişisi;
+ * her panel tek kişiyle çizildiği için öteki yarının boyu başka yoldan bilinemez.
+ */
+export function splitPanelSpecs(spec: VectorShot, assets: Timeline["vectorAssets"]): { spec: VectorShot; indices: number[]; person: string; tallest: Timeline["vectorAssets"][string] }[] {
   const people = spec.layers.flatMap((layer, i) => assets[layer.asset]?.kind === "character" ? [i] : []);
   if (people.length !== 2) return [];
+  const tallest = tallestOf(people.map((i) => assets[spec.layers[i]!.asset]!));
   return people.map((person) => {
     const keep = spec.layers.map((layer, i) => {
       if (assets[layer.asset]?.kind === "character") return i === person;
@@ -181,6 +201,6 @@ export function splitPanelSpecs(spec: VectorShot, assets: Timeline["vectorAssets
       const nearest = [...people].sort((a, b) => Math.abs(spec.layers[a]!.x - text.x) - Math.abs(spec.layers[b]!.x - text.x))[0];
       return (named ?? nearest) === person;
     });
-    return { spec: { ...keepShotLayers(spec, keep), texts }, indices, person: spec.layers[person]!.asset };
+    return { spec: { ...keepShotLayers(spec, keep), texts }, indices, person: spec.layers[person]!.asset, tallest };
   });
 }
