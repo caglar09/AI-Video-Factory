@@ -319,3 +319,139 @@ describe("diyalog alanları", () => {
     expect(down.motions.get(0)!.pose!.eyes!.ty - plain.motions.get(0)!.pose!.eyes!.ty).toBe(3);
   });
 });
+
+/** Boyları farklı iki kişi: diyalog yerleşimi meta.realHeight oranını korur. */
+describe("diyalogda gerçek boy oranı", () => {
+  const sized = (id: string, height: number | undefined, name = "editor") =>
+    VectorAsset.parse({ id, kind: "character", svg: svg(name), width: 400, height: 800, meta: { proportion: "bigHead", grounded: true, ...(height === undefined ? {} : { realHeight: height }) } });
+  const people = (a: number | undefined, b: number | undefined, c = a) => ({ a: sized("a", a), b: sized("b", b, "manager"), c: sized("c", c), box: prop("box") });
+  type Cast = ReturnType<typeof people>;
+  const layout = (dialogueLayout: VectorShot["dialogueLayout"], members: string[], cast: Cast, width: number, height: number) =>
+    shotModel(shot(dialogueLayout, members), cast, "outline", width, height, false, 5, [], height > width);
+  const panelsOf = (cast: Cast, width: number, height: number, members = ["a", "b"]) =>
+    splitPanelSpecs(shot("split", members), cast).map((panel, i) => {
+      const box = splitPanels(width, height)[i]!;
+      return { box, m: shotModel(panel.spec, cast, "outline", box.w, box.h, false, 5, [], false, i as 0 | 1, panel.tallest) };
+    });
+  const one = (m: ShotModel, asset: string) => m.placed.find((pl) => m.spec.layers[pl.index]!.asset === asset)!;
+  /** Kişilerin kutuları (scale alanı boyun kendisine bağlıdır, kutu değil). */
+  const boxesOf = (m: ShotModel) => m.placed.map((pl) => [pl.x, pl.y, pl.width, pl.height].map((v) => Math.round(v * 1000) / 1000));
+  /**
+   * Ortak zemin: en uzunun ayakları karede görünecek biçimde durduğunda (yatay kare) ayak tabanları (kutu altının %4
+   * üstü), öbür karelerde kutu altları aynı çizgidedir.
+   */
+  const sameGround = (a: ShotModel["placed"][number], b: ShotModel["placed"][number], width: number, height: number) => {
+    const sole = width > height ? 0.04 : 0;
+    expect(b.y - sole * b.height).toBeCloseTo(a.y - sole * a.height, 6);
+  };
+  const FRAMES = [[1920, 1080], [1080, 1920], [1080, 1080]] as const;
+  const RATIO = 1.4 / 1.72;
+  /** Altyazının iki satırda başladığı yer (Episode: alttan boşluk + 135 px). */
+  const captionTop = (width: number, height: number) => height - (height > width ? VERTICAL_SAFE.bottom + 20 : 90) - 135;
+
+  it.each(FRAMES)("geniş yerleşimde kısa kişi oranla kısadır ve aynı zemine basar (%i×%i)", (width, height) => {
+    for (const members of [["a", "b"], ["b", "a"]]) {
+      const m = layout("wide", members, people(1.72, 1.4), width, height);
+      expect(one(m, "b").height / one(m, "a").height).toBeCloseTo(RATIO, 6);
+      sameGround(one(m, "a"), one(m, "b"), width, height);
+      // En uzun kişi eşit boylu çiftteki yerindedir.
+      const even = layout("wide", members, people(1.72, 1.72), width, height);
+      expect(one(m, "a")).toEqual(one(even, "a"));
+    }
+  });
+
+  it("yedek geniş yerleşimler (bölünemeyen split, iki kişili close ve card_speaker) aynı kurala uyar", () => {
+    for (const kind of ["split", "close", "card_speaker"] as const) {
+      const m = layout(kind, ["a", "b"], people(1.72, 1.4), 1920, 1080);
+      expect(one(m, "b").height / one(m, "a").height).toBeCloseTo(RATIO, 6);
+    }
+  });
+
+  it.each(FRAMES)("üç kişide her yuvanın derinliği korunur, yüzler birbirini örtmez (%i×%i)", (width, height) => {
+    const cast = people(1.72, 1.4);
+    const even = layout("wide", ["a", "b", "c"], people(1.72, 1.72), width, height);
+    const m = layout("wide", ["a", "b", "c"], cast, width, height);
+    // Ortadaki yuvanın uzunu da kendi zemininde durur; kısa kişi ona göre küçülür.
+    const middle = layout("wide", ["b", "a", "c"], cast, width, height);
+    sameGround(one(middle, "a"), one(m, "b"), width, height);
+    const ratio = one(m, "b").height / one(middle, "a").height;
+    if (height > width) {
+      // Dikeyde öndeki baş zaten altyazı sınırındadır: yüz kuralı orandan önce gelir.
+      expect(ratio).toBeGreaterThan(RATIO);
+      expect(ratio).toBeLessThan(1);
+    } else expect(ratio).toBeCloseTo(RATIO, 6);
+    for (const id of ["a", "c"]) expect(one(m, id)).toEqual(one(even, id));
+    // Üçlüde saçlar bugün de hafifçe biner: boy farkı bindirmeyi artırmaz.
+    const heads = screenOf(m, width, height).heads;
+    const before = screenOf(even, width, height).heads;
+    for (let i = 1; i < heads.length; i++) for (let j = 0; j < i; j++) expect(hits(heads[i]!, heads[j]!)).toBeLessThanOrEqual(hits(before[i]!, before[j]!) + 1);
+  });
+
+  it.each([[1920, 1080], [1080, 1080]] as const)("yan yana panellerde oran ve zemin korunur (%i×%i)", (width, height) => {
+    for (const members of [["a", "b"], ["b", "a"]]) {
+      const panels = panelsOf(people(1.72, 1.4), width, height, members);
+      const at = (id: string) => one(panels[members.indexOf(id)]!.m, id);
+      expect(at("b").height / at("a").height).toBeCloseTo(RATIO, 6);
+      sameGround(at("a"), at("b"), width, height);
+    }
+  });
+
+  it("üst üste panellerde iki yarıdaki kişi aynı boyda kalır", () => {
+    const uneven = panelsOf(people(1.72, 1.4), 1080, 1920);
+    const even = panelsOf(people(1.72, 1.72), 1080, 1920);
+    expect(uneven.map((p) => boxesOf(p.m))).toEqual(even.map((p) => boxesOf(p.m)));
+  });
+
+  it("boyu yazılmayan kişi varsayılan yetişkin boyundadır", () => {
+    const m = layout("wide", ["a", "b"], people(undefined, 1.4), 1920, 1080);
+    expect(one(m, "b").height / one(m, "a").height).toBeCloseTo(1.4 / 1.7, 6);
+  });
+
+  it.each(FRAMES)("eşit boyda sonuç boyun kendisine bağlı değildir (%i×%i)", (width, height) => {
+    for (const kind of ["wide", "close", "split", "card_speaker"] as const)
+      expect(boxesOf(layout(kind, ["a", "b"], people(1.4, 1.4), width, height))).toEqual(boxesOf(layout(kind, ["a", "b"], people(1.7, 1.7), width, height)));
+  });
+
+  it("tek kişilik çekim kişinin boyuyla değişmez", () => {
+    for (const kind of ["wide", "close", "card_speaker"] as const)
+      for (const [width, height] of FRAMES)
+        expect(boxesOf(layout(kind, ["b"], people(1.72, 1.4), width, height))).toEqual(boxesOf(layout(kind, ["b"], people(1.72, 1.72), width, height)));
+  });
+
+  it("elde tutulan eşya kişiyle aynı oranda küçülür", () => {
+    const spec = VectorShot.parse({ dialogueLayout: "wide", layers: [{ asset: "a", x: 700 }, { asset: "b", x: 1100 }, { asset: "box", x: 1100, heldBy: 1 }] });
+    const held = (cast: Cast) => shotModel(spec, cast, "outline", 1920, 1080, false, 5);
+    const plain = shotModel(VectorShot.parse({ layers: spec.layers }), people(1.72, 1.4), "outline", 1920, 1080, false, 5);
+    const m = held(people(1.72, 1.4));
+    expect(one(m, "box").height / one(m, "b").height).toBeCloseTo(one(plain, "box").height / one(plain, "b").height, 6);
+  });
+
+  it.each(FRAMES)("çok kısa kişinin yüzü altyazıya ve platform alanına girmez: oran sığdığı kadar korunur (%i×%i)", (width, height) => {
+    const m = layout("wide", ["a", "b"], people(1.9, 0.8), width, height);
+    const ratio = one(m, "b").height / one(m, "a").height;
+    expect(ratio).toBeGreaterThanOrEqual(0.8 / 1.9 - 1e-6);
+    expect(ratio).toBeLessThanOrEqual(1);
+    sameGround(one(m, "a"), one(m, "b"), width, height);
+    const [, short] = screenOf(m, width, height).heads;
+    const limit = Math.min(m.dialogue!.safe.y + m.dialogue!.safe.h, captionTop(width, height));
+    expect(short!.y + short!.h).toBeLessThanOrEqual(limit + 1);
+  });
+
+  it("yuvanın baş sınırı orandan önce gelir: başı geniş kısa kişi biraz daha küçülür", () => {
+    // Aynı çizim 1,6 kat geniş: baş genişliği de 1,6 kat.
+    const wideHead = (realHeight: number) => VectorAsset.parse({ ...sized("b", realHeight), width: 640 });
+    const cast = { ...people(1.72, 1.4), a: sized("a", 1.72), b: wideHead(1.4) };
+    const m = layout("wide", ["a", "b"], cast, 1920, 1080);
+    expect(one(m, "b").height / one(m, "a").height).toBeLessThan(RATIO - 0.01);
+    const [, head] = screenOf(m, 1920, 1080).heads;
+    expect(head!.w).toBeLessThanOrEqual(m.dialogue!.slots(2)[1]!.maxHead * 1.05);
+  });
+
+  it.each(FRAMES)("kısa kişinin alt kenarı bacağını bileğin yakınından kesmez (%i×%i)", (width, height) => {
+    for (const short of [1.6, 1.4, 1.1]) {
+      const { bodies } = screenOf(layout("wide", ["a", "b"], people(1.72, short), width, height), width, height);
+      const shown = (height - bodies[1]!.y) / bodies[1]!.h;
+      expect(shown >= 0.945 || shown <= 0.86).toBe(true);
+    }
+  });
+});
