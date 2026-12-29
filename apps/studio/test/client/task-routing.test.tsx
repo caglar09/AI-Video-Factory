@@ -195,6 +195,36 @@ describe("Görev modelleri ekranı", () => {
     expect(within(row("image")).getByRole("button", { name: "Resim: değiştir" })).toBeTruthy();
   });
 
+  it("ücretli yedek kapalıyken gizlenen seçenek varsa nedenini yazar", async () => {
+    const note = tr("routing.add.hidden", { switch: tr("routing.paid") });
+    expect(note).toContain("“Ücretli yedeklere de geç”");
+    const initial = base();
+    initial.routing.tasks.image = { models: ["local:img"], allowPaidFallback: false };
+    initial.routing.tasks.speech = { models: ["local:say", "elevenlabs:v3"], allowPaidFallback: false };
+    server(initial);
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    // Kutuda başka seçenek var, biri (fiyat bildirmeyen) gizli.
+    await change("story");
+    expect(within(detail("story")).getByLabelText(tr("routing.add"))).toBeTruthy();
+    expect(detail("story").textContent).toContain(note);
+    // Hepsi gizli: kutu yok, neden yine yazar.
+    await change("image");
+    expect(within(detail("image")).queryByLabelText(tr("routing.add"))).toBeNull();
+    expect(detail("image").textContent).toContain(note);
+    // Ücretli olan zaten listede: gizlenen yok.
+    await change("speech");
+    expect(detail("speech").textContent).not.toContain(note);
+    // Asıl model seçilmemiş görevde kutu gizleme yüzünden eksik değildir.
+    await change("script");
+    expect(detail("script").textContent).not.toContain(note);
+    // Anahtar açılınca hepsi listelenir.
+    await press(paidSwitch());
+    await waitFor(() => expect(detail("story").textContent).not.toContain(note));
+    expect(within(detail("image")).getByLabelText(tr("routing.add"))).toBeTruthy();
+    expect(detail("image").textContent).not.toContain(note);
+  });
+
   it("bağlı olmayan asıl model görünür kalır; uzman bölümü alt işi ayrı seçer ve eskileri kaybetmez", async () => {
     const api = server();
     renderIn(<RoutingView />);

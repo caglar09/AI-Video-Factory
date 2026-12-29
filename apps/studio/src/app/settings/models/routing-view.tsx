@@ -130,6 +130,8 @@ function TaskDetail({ data, task, busy, onSave, remembered }: { data: RoutingSum
   const options = optionsOf(data, task);
   const listed = (model: string) => options.some((o) => o.id === model);
   const rest = options.filter((o) => !models.includes(o.id) && (allow || freeToFallback(o.billing)));
+  /** Yalnız ücretli yedek kapalı diye listelenmeyen seçenek. */
+  const hidden = !allow && options.some((o) => !models.includes(o.id) && !freeToFallback(o.billing));
   const offlineRest = remembered.filter((m) => !models.includes(m) && !listed(m) && (allow || (task.kind === "llm" && (isClaudeModel(m) || !!parseAcpChoice(m)))));
   const picks = task.kind === "llm" ? task.roles.filter((r) => data.roleModels[r]).length : 0;
   const order = (next: string[]) => onSave({ routing: setOrder(data.routing, task, next) });
@@ -188,6 +190,7 @@ function TaskDetail({ data, task, busy, onSave, remembered }: { data: RoutingSum
           <Options options={rest} text={optionText} />
         </SecimKutusu>
       )}
+      {hidden && models.length > 0 && models.length < MAX_MODELS && <p className="text-kit-small text-kit-soft">{t("routing.add.hidden", { switch: t("routing.paid") })}</p>}
       {task.kind === "media" && !options.length && !models.length ? (
         <p className="text-kit-small text-kit-red">
           {t("routing.none")} <Link className="kit-focus underline" href={CONNECTIONS_HREF}>{t("cat.goProviders")}</Link>

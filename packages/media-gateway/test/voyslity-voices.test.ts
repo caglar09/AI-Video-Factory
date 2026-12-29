@@ -125,6 +125,23 @@ describe("örnek dinleme", () => {
     expect(await ask(response(), 4).result).toBeUndefined();
   });
 
+  // 29 Ara 2026 gerçek deneme: depo 16 örneğin 5'ini "text/plain" başlığıyla verdi, içerik MP3'tü.
+  it.each([
+    ["ID3 etiketli, text/plain", "text/plain", [0x49, 0x44, 0x33, 0x04, 0x00]],
+    ["çıplak MP3 karesi, application/octet-stream", "application/octet-stream", [0xff, 0xfb, 0x90, 0x00]],
+  ])("türü yanlış yazılmış MP3 kabul edilir: %s", async (_name, type, head) => {
+    expect(await ask(sound(new Uint8Array(head), type)).result).toEqual({ bytes: new Uint8Array(head), mimeType: "audio/mpeg" });
+  });
+
+  it.each([
+    ["düz metin", "text/plain", new TextEncoder().encode("merhaba")],
+    ["UTF-16 metin", "text/plain", new Uint8Array([0xff, 0xfe, 0x61, 0x00])],
+    ["tek bayt", "text/plain", new Uint8Array([0xff])],
+    ["HTML başlığıyla MP3", "text/html", new Uint8Array([0x49, 0x44, 0x33])],
+  ])("ses olmayan reddedilir: %s", async (_name, type, bytes) => {
+    expect(await ask(sound(bytes, type)).result).toBeUndefined();
+  });
+
   it("bağlantı hatası undefined döndürür", async () => {
     expect(await fetchVoicePreview(PREVIEW, { fetch: (async () => { throw new Error("x"); }) as never, timeoutMs: 100 })).toBeUndefined();
   });
