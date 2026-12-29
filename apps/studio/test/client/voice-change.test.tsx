@@ -312,6 +312,23 @@ describe("Sesi değiştir: tutar, örnek, uygulama", () => {
     expect(send).toHaveBeenCalledWith({ type: "set-voice", providerId: "baska:tts", voiceId: "" });
   });
 
+  it("VoysLity sesi listeden seçilir: kimlik aynı alana yazılır ve uygulanacak seçim olur", async () => {
+    const voyslity = service("voyslity:v3", { billing: "paid", needsVoiceId: true });
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/voices/voyslity/names")) return json({ names: {} });
+      if (url.startsWith("/api/voices/voyslity")) return json({ voices: [{ id: "ses1", name: "Ayşe", languages: [], preview: false, usable: true }], hasMore: false });
+      return init?.method ? json(QUOTE) : json(view({ services: [voyslity] }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await show();
+    await choose(box("video-stops.voice.service"), "voyslity");
+    await press(button("voice-library.open"));
+    await press(await screen.findByRole("button", { name: tr("voice-library.pickNamed", { name: "Ayşe" }) }));
+    expect(field().value).toBe("ses1");
+    await priced();
+    expect(button("video-stops.voice.apply").disabled).toBe(false);
+  });
+
   it("iş sürerken hiçbir şey seçilemez", async () => {
     api(() => view({ impact: "rebuild" }));
     await show(state({ done: { render: "t", concept: "t" } }), { busy: true });

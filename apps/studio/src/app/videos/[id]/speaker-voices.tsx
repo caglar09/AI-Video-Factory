@@ -92,7 +92,7 @@ function SpeakerVoice({ id, speaker, services, lang, sentence, copyable, busy, a
   };
   return (
     <>
-      <SesSecici value={value} services={services} empty={t("video-stops.speaker.pick")} onChange={(next) => { setPicked(next ?? null); setError(""); setApplied(false); }} />
+      <SesSecici value={value} services={services} lang={lang} speaker={speaker.name} empty={t("video-stops.speaker.pick")} onChange={(next) => { setPicked(next ?? null); setError(""); setApplied(false); }} />
       <SesDinle voice={value} lang={lang} text={sentence} label={speaker.name} />
       {changed && (
         <div className="flex flex-wrap items-center gap-2">

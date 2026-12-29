@@ -11,6 +11,7 @@ import { voiceName } from "../../lib/voice-label";
 import { Dugme } from "../../ui/kit/button";
 import { Secenek } from "../../ui/kit/choice-group";
 import { SecimKutusu } from "../../ui/kit/select-box";
+import { useVoiceNames } from "../../ui/kit/voice-library";
 import { SesDinle, SesSecici } from "../../ui/kit/voice-pick";
 import { useI18n } from "../locale-provider";
 import { DiyalogYardimcisi } from "./dialogue-assist";
@@ -40,20 +41,25 @@ export function DiyalogAlanlari({ value, onChange, choices, services }: {
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const langs = [...new Set<string>([...VIDEO_LANGS, lang])];
   const cast = speakers.filter((s) => s.included && s.name);
+  const voiceNames = useVoiceNames(speakers.map((s) => s.own));
 
   const voiceField = (speaker: Speaker) => {
     const { key, name, own, voice } = speaker;
     // Seride hazır ses varsa yalnız adı yazar; yoksa (ya da serisizde) bu bölüm için seçilir.
     const pick = !record || !own;
+    // Adı henüz yazılmamış konuşanın anahtarı sırasıdır; ekran okuyucuya 1'den sayılarak okunur.
+    const label = name || String(Number(key) + 1);
     return (
       <div className="flex min-w-0 flex-col gap-2">
-        {record && own && <p className="text-kit-small break-words text-kit-soft">{t("dialogue-new.voiceOf", { voice: voiceName(own, services, t) })}</p>}
+        {record && own && <p className="text-kit-small break-words text-kit-soft">{t("dialogue-new.voiceOf", { voice: voiceName(own, services, t, voiceNames) })}</p>}
         {record && !own && <p role="status" className="text-kit-small text-kit-accent">{t("dialogue-new.voiceMissing", { name, lang: names.of(lang)! })}</p>}
         {pick && (
           <SesSecici
             value={value.voices[key]}
             services={services}
-            empty={own ? t("dialogue-new.useDefault", { voice: voiceName(own, services, t) }) : t("series.voice.none")}
+            lang={lang}
+            speaker={label}
+            empty={own ? t("dialogue-new.useDefault", { voice: voiceName(own, services, t, voiceNames) }) : t("series.voice.none")}
             onChange={(next) => {
               const voices = { ...value.voices };
               if (next) voices[key] = next;
@@ -62,7 +68,7 @@ export function DiyalogAlanlari({ value, onChange, choices, services }: {
             }}
           />
         )}
-        <SesDinle voice={voice} lang={lang} label={name || key} />
+        <SesDinle voice={voice} lang={lang} label={label} />
       </div>
     );
   };

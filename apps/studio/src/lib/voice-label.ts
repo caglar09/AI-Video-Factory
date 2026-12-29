@@ -13,10 +13,10 @@ export function serviceName(service: VoiceService, t: Translate): string {
 }
 
 /** "George · ElevenLabs" gibi; servis artık bağlı değilse kimliği yazılır. */
-export function voiceName(pick: { providerId: string; voiceId?: string }, services: readonly VoiceService[], t: Translate): string {
+export function voiceName(pick: { providerId: string; voiceId?: string }, services: readonly VoiceService[], t: Translate, names: Readonly<Record<string, string>> = {}): string {
   const service = services.find((one) => one.id === pick.providerId);
   const preset = service?.service === "elevenlabs" ? VOICES.find((voice) => voice.id && voice.id === pick.voiceId) : undefined;
-  const voice = preset ? t(preset.label) : pick.voiceId;
+  const voice = preset ? t(preset.label) : (pick.voiceId && names[pick.voiceId]) || pick.voiceId;
   const at = service ? serviceName(service, t) : pick.providerId;
   return voice ? `${voice} · ${at}` : at;
 }

@@ -8,6 +8,7 @@ import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
 import { useI18n } from "../../locale-provider";
 import { KonusanSesleri } from "./speaker-voices";
+import { useVoiceNames } from "../../../ui/kit/voice-library";
 import { offersVoice, VoiceChange } from "./voice-change";
 
 type VoiceRef = { providerId?: string; voiceId?: string; speakers?: { speaker: string; providerId: string; voiceId?: string }[] };
@@ -55,10 +56,13 @@ export function VersionPanel({ data, busy, act, projectId, onWatch, onWatchVersi
   };
   const pinned = view?.versions.filter((item) => item.pinned).length ?? 0;
   const date = (value: string) => Number.isNaN(Date.parse(value)) ? value : fmt.date(value);
-  // Diyalog sesi konuşan konuşan yazılır: "Ada: ses".
+  // Diyalog sesi konuşan konuşan yazılır: "Ada: ses". VoysLity kimliğinin adı biliniyorsa ad yazılır.
+  const shownVoices: (VoiceRef | undefined)[] = [...(view?.versions ?? []).map((one) => one.voice), ...(view?.renders ?? []).map((one) => one.voice), ...(view?.voices ?? [])];
+  const names = useVoiceNames(shownVoices.flatMap<{ providerId?: string; voiceId?: string } | undefined>((voice) => voice?.speakers ?? [voice]));
+  const voiceText = (voice?: { providerId?: string; voiceId?: string }) => (voice?.voiceId && names[voice.voiceId]) || voice?.voiceId || voice?.providerId || "";
   const voiceName = (voice?: VoiceRef) => voice?.speakers
-    ? voice.speakers.map((one) => `${data.state.input.dialogue?.speakers.find((s) => s.id === one.speaker)?.name ?? one.speaker}: ${one.voiceId ?? one.providerId}`).join(", ")
-    : voice?.voiceId || voice?.providerId || "";
+    ? voice.speakers.map((one) => `${data.state.input.dialogue?.speakers.find((s) => s.id === one.speaker)?.name ?? one.speaker}: ${voiceText(one)}`).join(", ")
+    : voiceText(voice);
   return <Kart part="surumler">
     <div role="tablist" aria-label={t("video-stops.history.tabs")} className="flex gap-4 border-b border-kit-line">
       {TABS.map((name, index) => <button key={name} ref={(node) => { buttons.current[index] = node; }} type="button" role="tab" id={`${group}-${name}`} aria-controls={`${group}-panel`} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)} onKeyDown={(event) => move(event, index)} className={`kit-focus min-h-11 cursor-pointer border-b-2 ${tab === name ? "border-kit-accent font-semibold" : "border-transparent text-kit-soft"}`}>{t(`video-stops.history.${name}`)}</button>)}

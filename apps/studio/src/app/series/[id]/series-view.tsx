@@ -11,6 +11,7 @@ import { voiceName } from "../../../lib/voice-label";
 import { Dugme } from "../../../ui/kit/button";
 import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
+import { useVoiceNames } from "../../../ui/kit/voice-library";
 import { SesDinle } from "../../../ui/kit/voice-pick";
 import { useI18n } from "../../locale-provider";
 import type { CastCharacter, EpisodeStatus, SeriesEpisodeRow } from "../types";
@@ -39,6 +40,7 @@ export function SeriesView({ record, episodes, characters, services, others }: {
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const byId = new Map(characters.map((c) => [c.id, c]));
   const active = record.cast.filter((m) => m.active);
+  const voiceNames = useVoiceNames(active.map((member) => voiceForLang(member.voices, record.lang)));
   const chips = [names.of(record.lang)!, t(`series.aspect.${record.aspect}`), ...(record.setting ? [record.setting] : []), t("series.page.tempo", { tempo: t(`series.tempo.${record.format.tempo}`) })];
   const newEpisode = toolHref("video", { source: "dialogue", seriesId: record.id });
 
@@ -104,7 +106,7 @@ export function SeriesView({ record, episodes, characters, services, others }: {
                       {byId.get(member.characterId) && <img src={byId.get(member.characterId)!.image} alt="" className="size-full object-cover object-top" />}
                     </span>
                     <span className="w-full truncate font-semibold">{member.name}</span>
-                    <span className="w-full text-kit-tiny break-words text-kit-soft">{voice ? voiceName(voice, services, t) : t("series.voice.none")}</span>
+                    <span className="w-full text-kit-tiny break-words text-kit-soft">{voice ? voiceName(voice, services, t, voiceNames) : t("series.voice.none")}</span>
                     <SesDinle voice={voice} lang={record.lang} label={member.name} />
                   </li>
                 );

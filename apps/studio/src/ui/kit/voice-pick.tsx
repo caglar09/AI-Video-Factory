@@ -8,6 +8,7 @@ import { serviceName } from "../../lib/voice-label";
 import { VOICES } from "../../lib/voices";
 import { Dugme } from "./button";
 import { SecimKutusu } from "./select-box";
+import { SesKutuphanesi } from "./voice-library";
 import { MetinKutusu } from "./text-field";
 
 /*
@@ -19,11 +20,15 @@ export interface VoiceValue { providerId: string; voiceId?: string }
 
 const OWN = "__own";
 
-export function SesSecici({ value, services, empty, onChange, part }: {
+export function SesSecici({ value, services, empty, lang, speaker, onChange, part }: {
   value: VoiceValue | undefined;
   services: readonly VoiceService[];
   /** Seçim yokken servis listesinde yazan satır. */
   empty: string;
+  /** Ses listesinin açılacağı dil. */
+  lang: string;
+  /** Ekran okuyucu için konuşanın adı (ses listesi düğmesi). */
+  speaker?: string;
   onChange: (value: VoiceValue | undefined) => void;
   part?: string;
 }) {
@@ -61,6 +66,7 @@ export function SesSecici({ value, services, empty, onChange, part }: {
           onChange={write}
         />
       )}
+      {current?.service === "voyslity" && <SesKutuphanesi value={voiceId} lang={lang} speaker={speaker} onPick={write} />}
     </div>
   );
 }
