@@ -23,7 +23,7 @@ import {
  * gönderilir; yanıtı belirsiz bir gönderim ve kabul edilmiş bir iş asla tekrar gönderilmez. Yanıt gövdesi (anlatım
  * metnini geri yazabilir) hiçbir hata iletisine, kayda ya da depoya girmez: yalnız durum kodu ve bizim kısa nedenimiz.
  */
-const ENDPOINT = "https://api.voyslity.com/api.php";
+export const VOYSLITY_ENDPOINT = "https://api.voyslity.com/api.php";
 
 export const VOYSLITY_MODELS = [
   "eleven_v4",
@@ -60,7 +60,7 @@ export function voyslityUsdPer1k(value: string | undefined): number {
 }
 
 export const VOYSLITY_MAX_CHARS = 5000;
-export const voyslityVoicesUrl = `${ENDPOINT}?action=voices&language=tr&page_size=1`;
+export const voyslityVoicesUrl = `${VOYSLITY_ENDPOINT}?action=voices&language=tr&page_size=1`;
 
 export interface VoysLityTiming {
   /** Durum sorgusu aralığı (belge: 3-5 sn) ve toplam bekleme. */
@@ -83,22 +83,22 @@ const ATTEMPTS = 30;
 const REQUEST_TIMEOUT_MS = 120_000;
 const JOB_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
-type Reason = "key" | "licence" | "request" | "busy" | "capacity" | "server" | "notFound" | "network" | "timeout" | "answer" | "late" | "running" | "empty" | "content" | "voice" | "failed";
+export type VoysLityReason = "key" | "licence" | "request" | "busy" | "capacity" | "server" | "notFound" | "network" | "timeout" | "answer" | "late" | "running" | "empty" | "content" | "voice" | "failed";
 
-const reasonText = (reason: Reason): Msg => msg(`gw.voyslity.reason.${reason}`);
+const reasonText = (reason: VoysLityReason): Msg => msg(`gw.voyslity.reason.${reason}`);
 
 /** Servisin gövdesi olmadan hata: durum kodu (ya da bağlantı kodu) ve bizim nedenimiz. */
 export class VoysLityError extends LocalizedError {
   readonly status?: number;
   readonly code?: string;
-  constructor(reason: Reason, detail: { status?: number; code?: string } = {}) {
+  constructor(readonly reason: VoysLityReason, detail: { status?: number; code?: string } = {}) {
     super(detail.status === undefined ? msg("gw.voyslity.error", { reason: reasonText(reason) }) : msg("gw.voyslity.http", { status: detail.status, reason: reasonText(reason) }));
     this.status = detail.status;
     this.code = detail.code;
   }
 }
 
-const statusReason = (status: number): Reason =>
+export const voyslityStatusReason = (status: number): VoysLityReason =>
   status === 401 ? "key" : status === 403 ? "licence" : status === 404 ? "notFound" : status === 429 ? "busy" : status === 503 ? "capacity" : status >= 500 ? "server" : "request";
 
 /**
@@ -109,7 +109,7 @@ function rejected(message: unknown, status: number): LocalizedError {
   // İleti "İşleminiz tamamlanamadı ... (Hata: <neden>)" biçimindedir; yalnız nedene bakılır.
   const why = /\(Hata:(.*)\)/s.exec(text)?.[1] ?? text;
   if (/politika|kurallar|küfür|şiddet/i.test(why)) return new ContentRejectedError(msg("gw.voyslity.error", { reason: reasonText("content") }));
-  const reason: Reason = /yoğun/i.test(why) ? "busy" : /voice|ses\s*id|model/i.test(why) ? "voice" : "failed";
+  const reason: VoysLityReason = /yoğun/i.test(why) ? "busy" : /voice|ses\s*id|model/i.test(why) ? "voice" : "failed";
   return new VoysLityError(reason, status === 200 ? {} : { status });
 }
 
@@ -214,7 +214,7 @@ export class VoysLityTtsAdapter implements ProviderAdapter {
       ctx.signal?.throwIfAborted();
       let reply: Reply;
       try {
-        reply = await this.send(ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }, ctx);
+        reply = await this.send(VOYSLITY_ENDPOINT, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload }, ctx);
       } catch (e) {
         // İstek sunucuya ulaşmış olabilir (zaman aşımı, kopan bağlantı, durdurma).
         throw new SubmittedJobError(msg("gw.voyslity.unclear", { error: errorText(e) }), undefined, e);
@@ -232,7 +232,7 @@ export class VoysLityTtsAdapter implements ProviderAdapter {
         continue;
       } else if (status === 503 || (status >= 400 && status < 500 && status !== 408)) {
         // Açık ret: iş başlamadı (503'te kredi iade edilir).
-        throw new VoysLityError(statusReason(status), { status });
+        throw new VoysLityError(voyslityStatusReason(status), { status });
       }
       const unclear = new VoysLityError(status >= 200 && status < 300 ? "answer" : "server", { status });
       throw new SubmittedJobError(msg("gw.voyslity.unclear", { error: errorText(unclear) }), undefined, unclear);
@@ -248,7 +248,7 @@ export class VoysLityTtsAdapter implements ProviderAdapter {
           ctx.signal?.throwIfAborted();
           let reply: Reply;
           try {
-            reply = await this.send(`${ENDPOINT}?action=status&job_id=${encodeURIComponent(jobId)}`, { method: "GET" }, ctx);
+            reply = await this.send(`${VOYSLITY_ENDPOINT}?action=status&job_id=${encodeURIComponent(jobId)}`, { method: "GET" }, ctx);
           } catch (e) {
             ctx.signal?.throwIfAborted();
             last = e as VoysLityError;
@@ -256,11 +256,11 @@ export class VoysLityTtsAdapter implements ProviderAdapter {
           }
           const { status, body } = reply;
           if (status === 404) return { missing: new VoysLityError("notFound", { status }) };
-          if (status === 401 || status === 403) throw new VoysLityError(statusReason(status), { status });
+          if (status === 401 || status === 403) throw new VoysLityError(voyslityStatusReason(status), { status });
           // Üretim hatası durum sorgusunda 200 ya da 400 ile gelir; 5xx gövdesindeki "error" işin sonucu değildir.
           if (body.status === "error" && (status === 200 || status === 400)) return { failed: rejected(body.message, status) };
           if (status !== 200) {
-            last = new VoysLityError(statusReason(status), { status });
+            last = new VoysLityError(voyslityStatusReason(status), { status });
             return undefined;
           }
           if (body.status === "success") {

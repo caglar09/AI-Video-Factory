@@ -202,7 +202,7 @@ export function SeriesForm({ record, characters, services, name: suggested }: {
                       </SecimKutusu>
                       <MetinKutusu label={t("series.cast.name")} value={member.name} onChange={(value) => update(member.key, { name: value })} />
                       <MetinKutusu label={t("series.cast.role")} value={member.role} onChange={(role) => update(member.key, { role })} />
-                      <SesSecici value={voice} services={services} empty={t("series.voice.none")} onChange={(next) => update(member.key, { edits: { ...member.edits, [voiceLang]: next ?? null } })} />
+                      <SesSecici value={voice} services={services} lang={voiceLang} speaker={member.name || String(i + 1)} empty={t("series.voice.none")} onChange={(next) => update(member.key, { edits: { ...member.edits, [voiceLang]: next ?? null } })} />
                       <SesDinle voice={voice} lang={voiceLang} label={member.name || String(i + 1)} />
                       {others.length > 0 && <p className="text-kit-tiny text-kit-soft">{t("series.cast.otherLangs", { langs: others.map((code) => names.of(code)).join(", ") })}</p>}
                     </div>

@@ -12,6 +12,7 @@ import { useI18n } from "../../locale-provider";
 import { kindLabel } from "../../../lib/episode-kind";
 import { Bar, modeOf } from "../../episodes/[id]/parts";
 import { spentText, unpricedOf } from "../../../lib/limit.ts";
+import { useVoiceNames } from "../../../ui/kit/voice-library";
 
 const LESSON_PREVIEW = 5;
 
@@ -135,10 +136,11 @@ export function Facts({ data }: { data: EpisodeResponse }) {
   const mode = modeOf(input);
   const pack = stylePackOf(state.style?.pack);
   const choice = input.voiceChoice;
+  const voiceNames = useVoiceNames([choice, ...(input.dialogue?.speakers.map((s) => s.voice) ?? [])]);
   const voice = VOICES.find((v) => v.id === (choice ? choice.voiceId : input.voiceId ?? ""));
   const typography = state.render?.typography && TYPOGRAPHY_PAIRS[state.render.typography.pair];
   // Diyalogda ses satırı konuşanları ve seslerini sayar.
-  const spoken = input.dialogue?.speakers.map((s) => `${s.name}: ${s.voice.voiceId ?? s.voice.providerId}`).join(", ");
+  const spoken = input.dialogue?.speakers.map((s) => `${s.name}: ${(s.voice.voiceId && voiceNames[s.voice.voiceId]) || s.voice.voiceId || s.voice.providerId}`).join(", ");
   const videoSec = Object.values(state.voice ?? {}).reduce((n, v) => n + v.durationMs, 0) / 1000;
   const totalUsd = data.actual.byStage.reduce((n, g) => n + g.micros, 0) / 1_000_000;
   const unpriced = unpricedOf(data.actual.byStage);
@@ -152,7 +154,7 @@ export function Facts({ data }: { data: EpisodeResponse }) {
     ...(mode === "vector" ? [[t("fact.line"), t(`line.${input.lineStyle ?? pack?.lineStyle ?? "outline"}` as MessageKey)] as [string, ReactNode]] : []),
     [t("fact.tier"), t(`form.tier.${input.tier}` as MessageKey)],
     // Anlatımsız film ve footage Short'unda ses yok.
-    [t("fact.voice"), spoken ?? ((input.motion && !input.motion.narration) || (input.footage && !input.footage.narration) ? "—" : choice ? [choice.providerId, voice ? t(voice.label) : choice.voiceId].filter(Boolean).join(" · ") : voice ? t(voice.label) : (state.voiceProviderId ?? "—"))],
+    [t("fact.voice"), spoken ?? ((input.motion && !input.motion.narration) || (input.footage && !input.footage.narration) ? "—" : choice ? [choice.providerId, voice ? t(voice.label) : (choice.voiceId && voiceNames[choice.voiceId]) || choice.voiceId].filter(Boolean).join(" · ") : voice ? t(voice.label) : (state.voiceProviderId ?? "—"))],
     [t("video.length"), videoSec ? fmt.duration(videoSec) : "—"],
     [t("video.total"), spentText(t, fmt.usd, totalUsd, unpriced)],
     [t("video.perMin"), videoSec > 0 ? spentText(t, fmt.usd, totalUsd / (videoSec / 60), unpriced) : "—"],

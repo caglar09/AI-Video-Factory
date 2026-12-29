@@ -33,6 +33,7 @@ import { fontsEn, fontsTr } from "./i18n/fonts.ts";
 import { seriesEn, seriesTr } from "./i18n/series.ts";
 import { dialogueAssistEn, dialogueAssistTr } from "./i18n/dialogue-assist.ts";
 import { dialogueNewEn, dialogueNewTr } from "./i18n/dialogue-new.ts";
+import { voiceLibraryEn, voiceLibraryTr } from "./i18n/voice-library.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -40,6 +41,7 @@ export const LOCALE_COOKIE = "ys-lang";
 
 const tr = {
   ...seriesTr,
+  ...voiceLibraryTr,
   ...dialogueNewTr,
   ...dialogueAssistTr,
   ...routingTr,
@@ -822,6 +824,7 @@ export type MessageKey = keyof typeof tr;
 
 const en: Record<MessageKey, string> = {
   ...seriesEn,
+  ...voiceLibraryEn,
   ...dialogueNewEn,
   ...dialogueAssistEn,
   ...routingEn,

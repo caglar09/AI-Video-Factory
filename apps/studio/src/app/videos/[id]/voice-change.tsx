@@ -11,6 +11,7 @@ import { VOICES } from "../../../lib/voices";
 import { Dugme } from "../../../ui/kit/button";
 import { SecimKutusu } from "../../../ui/kit/select-box";
 import { MetinKutusu } from "../../../ui/kit/text-field";
+import { SesKutuphanesi } from "../../../ui/kit/voice-library";
 import { asset, type Act } from "../../episodes/[id]/parts";
 import { useI18n } from "../../locale-provider";
 import { priceText } from "./reads-as";
@@ -108,12 +109,12 @@ function VoiceForm({ data, busy, act, projectId }: Omit<Props, "defaultOpen">) {
   const finished = Boolean(state.done.render);
   // Ayrı kopya yalnız konudan yazılan videoda (`voiceCopy`).
   const copyable = finished && Boolean(state.done.concept) && !state.input.footage && !state.input.motion;
-  return <VoicePick id={state.id} view={view} impact={view.impact} finished={finished} copyable={copyable} busy={busy} act={act} projectId={projectId} />;
+  return <VoicePick id={state.id} lang={state.input.lang} view={view} impact={view.impact} finished={finished} copyable={copyable} busy={busy} act={act} projectId={projectId} />;
 }
 
 interface Selection { providerId: string; voiceId: string; own?: boolean }
 
-function VoicePick({ id, view, impact, finished, copyable, busy, act, projectId }: { id: string; view: VoiceView; impact: Exclude<VoiceImpact, "none">; finished: boolean; copyable: boolean; busy: boolean; act: Act; projectId?: string }) {
+function VoicePick({ id, lang, view, impact, finished, copyable, busy, act, projectId }: { id: string; lang: string; view: VoiceView; impact: Exclude<VoiceImpact, "none">; finished: boolean; copyable: boolean; busy: boolean; act: Act; projectId?: string }) {
   const { t, locale, fmt } = useI18n();
   const router = useRouter();
   const { services, sentence } = view;
@@ -220,6 +221,7 @@ function VoicePick({ id, view, impact, finished, copyable, busy, act, projectId 
       {(presets.length === 0 || own) && (
         <MetinKutusu label={t("video-stops.voice.id")} value={value.voiceId} disabled={locked} onChange={(voiceId) => pick({ ...value, voiceId })} hint={t(current?.needsVoiceId ? "video-stops.voice.idRequired" : "video-stops.voice.idHint")} />
       )}
+      {service === "voyslity" && <SesKutuphanesi value={value.voiceId} lang={lang} disabled={locked} onPick={(voiceId) => pick({ ...value, voiceId })} />}
 
       {sentence ? (
         <div className="flex flex-col gap-1 text-kit-small text-kit-soft">
