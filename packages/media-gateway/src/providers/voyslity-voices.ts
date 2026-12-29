@@ -50,6 +50,13 @@ const PREVIEW_HOSTS = new Set(["storage.googleapis.com"]);
 export const VOICE_PREVIEW_MAX_BYTES = 5 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/*
+ * Depo bazı örnekleri "text/plain" başlığıyla verir (29 Ara 2026 denemesinde 16 örneğin 5'i), içerik MP3'tür. Bu genel
+ * türlerde dosyanın başına bakılır: ID3 etiketi ya da MP3 (katman III) kare başlığı.
+ */
+const GENERIC_TYPES = new Set(["text/plain", "application/octet-stream"]);
+const looksLikeMp3 = (b: Uint8Array): boolean => (b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1]! & 0xe6) === 0xe2);
+
 export function voicePreviewAllowed(address: unknown): address is string {
   if (typeof address !== "string" || address.length > 2048) return false;
   let url: URL;
@@ -151,7 +158,8 @@ export async function fetchVoicePreview(address: string, call: Call & { maxBytes
   try {
     const res = await call.fetch(address, { redirect: "error", signal: signalOf(call, timeout) });
     const mimeType = res.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase() ?? "";
-    if (res.status !== 200 || !/^audio\/[a-z0-9.+-]+$/.test(mimeType) || Number(res.headers.get("content-length") ?? 0) > max || !res.body) {
+    const audio = /^audio\/[a-z0-9.+-]+$/.test(mimeType);
+    if (res.status !== 200 || (!audio && !GENERIC_TYPES.has(mimeType)) || Number(res.headers.get("content-length") ?? 0) > max || !res.body) {
       await res.body?.cancel();
       return undefined;
     }
@@ -169,7 +177,9 @@ export async function fetchVoicePreview(address: string, call: Call & { maxBytes
       }
       parts.push(value);
     }
-    return size ? { bytes: new Uint8Array(Buffer.concat(parts)), mimeType } : undefined;
+    const bytes = new Uint8Array(Buffer.concat(parts));
+    if (!size || (!audio && !looksLikeMp3(bytes))) return undefined;
+    return { bytes, mimeType: audio ? mimeType : "audio/mpeg" };
   } catch {
     return undefined;
   }
