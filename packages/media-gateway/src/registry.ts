@@ -6,6 +6,7 @@ import { OmniRouteI2IAdapter, OmniRouteImageAdapter } from "./providers/omnirout
 import { CodexCliImageAdapter } from "./providers/codex-cli-image.ts";
 import { WhisperCppSttAdapter } from "./providers/whisper.ts";
 import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
+import { VOYSLITY_MODELS, VoysLityTtsAdapter, voyslityUsdPer1k } from "./providers/voyslity.ts";
 import { FalAdapter } from "./providers/fal.ts";
 import { FAL_MODELS } from "./providers/fal-models.ts";
 import { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
@@ -255,6 +256,14 @@ export function createProvidersFromEnv(
     );
   } else {
     skipped.push(msg("gw.skip.noKey", { scope: "elevenlabs:*", key: "ELEVENLABS_API_KEY" }));
+  }
+
+  // --- VoysLity (ElevenLabs satıcısı; yalnız seslendirme, tek hesap) ---
+  if (env.VOYSLITY_API_KEY) {
+    const usd = voyslityUsdPer1k(env.VOYSLITY_USD_PER_1K_CHARS);
+    providers.push(...VOYSLITY_MODELS.map((model) => new VoysLityTtsAdapter(env.VOYSLITY_API_KEY!, model, usd)));
+  } else {
+    skipped.push(msg("gw.skip.noKey", { scope: "voyslity:*", key: "VOYSLITY_API_KEY" }));
   }
 
   // --- OpenAI uyumlu sağlayıcı örnekleri (t2i + i2i + tts + video); eski OmniRoute alanlarının tekrarını önlemek için önce kurulur ---

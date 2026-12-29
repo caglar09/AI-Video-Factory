@@ -103,6 +103,9 @@ describe("config validation and precedence", () => {
     expect(catchErr(() => validateConfigEntry("YS_RENDER_GL", "opengl"))).toBe("api.config.invalidValue");
 
     expect(validateConfigEntry("YS_SAY_RATE", "180")).toBe("180");
+    // Ondalık alan: virgül de kabul edilir, 0 ve sayı olmayan değer reddedilir.
+    expect(["0.05", " 0,07 ", ""].map((raw) => validateConfigEntry("VOYSLITY_USD_PER_1K_CHARS", raw))).toEqual(["0.05", "0.07", ""]);
+    for (const bad of ["0", "-1", "11", "abc"]) expect(catchErr(() => validateConfigEntry("VOYSLITY_USD_PER_1K_CHARS", bad))).toBe("api.config.invalidValue");
     expect(catchErr(() => validateConfigEntry("YS_SAY_RATE", "50"))).toBe("api.config.invalidValue");
     expect(catchErr(() => validateConfigEntry("YS_SAY_RATE", "12.5"))).toBe("api.config.invalidValue");
 

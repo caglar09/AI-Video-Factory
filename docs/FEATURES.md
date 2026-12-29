@@ -185,7 +185,7 @@ the stage can be retried.
 Paid calls go through one gateway that ranks providers by quality and price for the episode's budget tier,
 caches by content hash and falls back when a provider fails. Available today: fal (FLUX, Kontext, Seedream
 4.5, Kling 3 / 2.6, MiniMax H3 Max Turbo, PixVerse V6, Vidu Q3 Turbo, Seedance 2), Gemini (Nano Banana image
-models, TTS, Omni Flash video as an opt-in), ElevenLabs (voice, sound effects, music) and a local ComfyUI. Run
+models, TTS, Omni Flash video as an opt-in), ElevenLabs (voice, sound effects, music), VoysLity (narration only, unverified) and a local ComfyUI. Run
 `pnpm ys plan` to see the ranking without spending money.
 
 ## Cost first

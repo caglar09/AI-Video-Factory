@@ -13,6 +13,7 @@ export const SECRET_KEYS = [
   "FAL_KEY",
   "GEMINI_API_KEY",
   "ELEVENLABS_API_KEY",
+  "VOYSLITY_API_KEY",
   "ANTHROPIC_API_KEY",
   "OMNIROUTE_KEY",
 ] as const;
@@ -52,6 +53,7 @@ export type ConfigFieldMeta =
   | { group: ConfigGroup; kind: "toggle"; on: string; off: string; defaultValue?: string }
   | { group: ConfigGroup; kind: "string"; maxLen: number; pattern?: RegExp; defaultValue?: string }
   | { group: ConfigGroup; kind: "int"; min: number; max: number; defaultValue?: string }
+  | { group: ConfigGroup; kind: "decimal"; min: number; max: number; defaultValue?: string }
   | { group: ConfigGroup; kind: "url"; defaultValue?: string }
   | { group: ConfigGroup; kind: "execPath" }
   | { group: ConfigGroup; kind: "enum"; options: readonly string[]; defaultValue?: string };
@@ -81,6 +83,7 @@ export const CONFIG_FIELDS = {
   ELEVENLABS_TTS_MODEL: { group: "audio", kind: "string", maxLen: 120, pattern: MODEL_ID_RE, defaultValue: "eleven_v3" },
   ELEVENLABS_MUSIC_MODEL: { group: "audio", kind: "string", maxLen: 120, pattern: MODEL_ID_RE, defaultValue: "music_v1" },
   ELEVENLABS_STT_MODEL: { group: "audio", kind: "string", maxLen: 120, pattern: MODEL_ID_RE, defaultValue: "scribe_v1" },
+  VOYSLITY_USD_PER_1K_CHARS: { group: "audio", kind: "decimal", min: 0.001, max: 10, defaultValue: "0.068" },
   YS_TTS_LOCAL: { group: "audio", kind: "toggle", on: "say", off: "", defaultValue: "" },
   YS_SAY_VOICE: { group: "audio", kind: "string", maxLen: 64, pattern: SAY_VOICE_RE },
   YS_SAY_RATE: { group: "audio", kind: "int", min: 80, max: 400 },
@@ -194,6 +197,13 @@ export function validateConfigEntry(key: string, raw: string, options: ConfigVal
     if (!Number.isInteger(n) || n < meta.min || n > meta.max) {
       throw new LocalizedError(msg("api.config.invalidValue", { key }));
     }
+    return String(n);
+  }
+  if (meta.kind === "decimal") {
+    if (trimmed === "") return "";
+    // Virgüllü yazım da kabul edilir ("0,05").
+    const n = Number(trimmed.replace(",", "."));
+    if (!Number.isFinite(n) || n < meta.min || n > meta.max) throw new LocalizedError(msg("api.config.invalidValue", { key }));
     return String(n);
   }
   if (meta.kind === "url") {

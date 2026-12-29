@@ -4,7 +4,7 @@ import { VOICES } from "./voices";
 
 /* Ses servisinin ve seçilen sesin ekranda yazan adı. */
 
-const BUILT_IN = ["omniroute", "gemini", "fal", "elevenlabs", "say", "comfy"] as const;
+const BUILT_IN = ["omniroute", "gemini", "fal", "elevenlabs", "voyslity", "say", "comfy"] as const;
 
 export function serviceName(service: VoiceService, t: Translate): string {
   if (service.name) return service.name;

@@ -11,7 +11,7 @@ import { workErrorSummaryText } from "./work-failure";
 import type { Locale } from "./i18n";
 
 /** Servis kimliğinin ekrandaki adı ("omniroute:seedream-5.5" → OmniRoute). OpenAI uyumlu örneklerde örneğin adı. */
-const SERVICE_NAMES: Record<string, string> = { omniroute: "OmniRoute", "omniroute-i2i": "OmniRoute", fal: "fal", elevenlabs: "ElevenLabs", gemini: "Gemini", "cli-image": "Codex", comfy: "ComfyUI" };
+const SERVICE_NAMES: Record<string, string> = { omniroute: "OmniRoute", "omniroute-i2i": "OmniRoute", fal: "fal", elevenlabs: "ElevenLabs", voyslity: "VoysLity", gemini: "Gemini", "cli-image": "Codex", comfy: "ComfyUI" };
 
 export function serviceOf(providerId: string): string {
   const [head = providerId, second] = providerId.split(":");

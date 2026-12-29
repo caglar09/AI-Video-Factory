@@ -80,6 +80,15 @@ After starting Studio, open **Settings → Connections** (`/settings/connections
 - **Zero-cost probes & ComfyUI workflows:** Test buttons validate presence, binary versions, and free loopback/metadata endpoints without paid media calls. Custom `t2i`/`i2i`/`t2v`/`i2v`/`depth`/`upscale` ComfyUI API-format workflows can be uploaded or reset to bundled defaults in the same view (overriding via `YS_COMFY_WORKFLOWS_DIR`).
 - **`pnpm ys doctor` alignment:** Running `pnpm ys doctor` resolves effective settings (`shell > panel > .env > defaults`) without exposing secret values.
 
+### VoysLity (Turkish ElevenLabs reseller)
+
+VoysLity is a built-in narration-only service: the ElevenLabs models (v4, v4 Turbo, v3, Multilingual v2, Turbo v2.5, Flash v2.5) paid with credit packages in Turkish lira. It has **not been verified with a real call**; it was written from [its API documentation](https://voyslity.com/docs.php).
+
+- **One key.** Add `VOYSLITY_API_KEY` under **Settings → Connections** (or in `.env`). Its terms allow one account per person, so there is no key list or account switching. *Test* reads the free voice list and spends no credit.
+- **Choosing it.** Pick it as the service of a video's voice, or put it first under **Settings → Task models → Narrator voice**, and type the voice ID. It returns no word timings (they are aligned from the audio), so while ElevenLabs is also connected and in the same order, ElevenLabs is used.
+- **Price.** 1 character = 1 credit. The default is $0.068 per 1000 characters (the smallest package); enter your own package's price in the same window. It is a paid service: it asks for spending approval and is never a fallback while paid fallback is off.
+- **Never paid twice.** A request is at most 5000 characters and is refused, never cut. It is sent again only when the service says it did not take it (429). If a result does not arrive, the job is held: **Resume** (CLI `--retry-unknown`) first asks for that job's result and sends a new paid request only when the service reports an error or an unknown job. A late job can take up to 48 hours and results are kept for 24.
+
 ### OpenAI-compatible providers
 
 OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Connections** page (`/settings/connections`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):

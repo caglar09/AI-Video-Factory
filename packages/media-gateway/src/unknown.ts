@@ -1,4 +1,4 @@
-import { msg } from "@ys/core";
+import { msg, type Text } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { SubmittedJobError } from "./types.ts";
 
@@ -12,12 +12,17 @@ export interface UnknownRequest {
   refId: string;
   jobId?: string;
   at: string;
+  /** Yalnız işi sonradan sorulabilen servislerde (`ProviderAdapter.resume`): kimin işi ve hangi isteğin. */
+  providerId?: string;
+  requestHash?: string;
 }
 
 /** Sonucu bilinmeyen istek yüzünden duran çağrı; iş "atlandı" diye geçilmez. */
 export class UnknownResultError extends SubmittedJobError {
-  constructor(request: UnknownRequest) {
-    super(msg("gw.unknownResult", { item: request.refId || request.stage || "?", job: request.jobId ?? "?", at: request.at }), request.jobId);
+  /** `reason` verilirse işin sonucu sonradan sorulabilir: ileti bunu ve nedeni söyler. */
+  constructor(request: UnknownRequest, reason?: Text) {
+    const params = { item: request.refId || request.stage || "?", job: request.jobId ?? "?", at: request.at };
+    super(reason === undefined ? msg("gw.unknownResult", params) : msg("gw.jobPending", { ...params, reason }), request.jobId);
   }
 }
 

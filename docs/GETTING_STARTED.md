@@ -78,7 +78,7 @@ Keys and switches live in `.env` (see [`.env.example`](../.env.example)). Notabl
 
 | Variable | Purpose |
 |---|---|
-| `FAL_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` | Media providers. If a key is empty, that provider is disabled. |
+| `FAL_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY`, `VOYSLITY_API_KEY` | Media providers. If a key is empty, that provider is disabled. |
 | `ANTHROPIC_API_KEY` | Claude agents. If empty, the Claude Code login is used. |
 | `YS_MODEL_CREATIVE` / `_FAST` / `_CHEAP` | Default model for each tier. Per-agent choices under Studio → Settings → Task models override these. |
 | `STORE=s3`, `LEDGER=db` | Use S3 and Postgres instead of local files. |

@@ -52,7 +52,7 @@ describe("serviceRows", () => {
     const on = { configured: true, source: "panel" } as const;
     const config = withOpenAi([openAi(), openAi({ id: "kapali", label: "", enabled: false, capabilities: { tts: true }, billing: { kind: "free" } })], {
       effectiveValues: { YS_IMAGE_CLI: "codex", YS_TTS_LOCAL: "say", COMFYUI_URL: "http://127.0.0.1:8188", YS_WHISPER: "/w" },
-      secrets: { GEMINI_API_KEY: on, FAL_KEY: on, ELEVENLABS_API_KEY: on, ANTHROPIC_API_KEY: on, OMNIROUTE_KEY: { configured: false, source: "none" } },
+      secrets: { GEMINI_API_KEY: on, FAL_KEY: on, ELEVENLABS_API_KEY: on, VOYSLITY_API_KEY: { configured: false, source: "none" }, ANTHROPIC_API_KEY: on, OMNIROUTE_KEY: { configured: false, source: "none" } },
       catalog: { skipped: [], providers: ["cli-image:codex", "gemini:tts", "fal:flux", "elevenlabs:tts", "local:say"].map((id) => ({ id, local: false, billing: "paid" as const, capabilities: [] })) },
     });
     const rows = serviceRows(config, [agy, { ...CODEX_BACKEND, models: [{ id: "g", name: "G" }] }]);
